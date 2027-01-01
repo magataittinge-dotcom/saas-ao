@@ -6,6 +6,7 @@ import zipfile
 from pathlib import Path
 from typing import Iterator, List, Optional, Tuple, Union
 
+from services import cases_dessinees
 from services.journaux import motif
 from services.mots_coupes import recoller
 from services.pdf_lecture import ERREUR_MOT_DE_PASSE, PdfIllisible, lire_document
@@ -332,6 +333,9 @@ _RETOUR = _W + "cr"
 _TRAIT_INSECABLE = _W + "noBreakHyphen"
 _VAL = _W + "val"
 _TYPE = _W + "type"
+_CASE, _COCHEE, _COCHEE_D_ORIGINE = _W + "checkBox", _W + "checked", _W + "default"
+_SYMBOLE, _POLICE, _LETTRE = _W + "sym", _W + "font", _W + "char"
+_VALEUR = _W + "val"
 
 # Sous-arbres sans texte affiché : propriétés (dont les taquets de tabulation de
 # w:pPr), texte supprimé ou déplacé ailleurs (révisions suivies), codes de
@@ -490,7 +494,7 @@ def _paragraphe(paragraphe, numeros: Numeros) -> Tuple[str, str, list]:
     morceaux: List[str] = []
     zones: list = []
     _parcourir(paragraphe, morceaux, zones)
-    return numeros.devant(paragraphe), "".join(morceaux), zones
+    return numeros.devant(paragraphe), cases_dessinees.serrer("".join(morceaux)), zones
 
 
 def _parcourir(element, morceaux: List[str], zones: list) -> None:
@@ -510,12 +514,32 @@ def _parcourir(element, morceaux: List[str], zones: list) -> None:
             morceaux.append("\n")
         elif balise == _TRAIT_INSECABLE:
             morceaux.append("-")
+        elif balise == _CASE:
+            morceaux.append(cases_dessinees.COCHEE if _cochee(enfant) else cases_dessinees.VIDE)
+        elif balise == _SYMBOLE:
+            morceaux.append(_symbole(enfant))
         elif balise == _ZONE_DE_TEXTE:
             zones.append(enfant)
         elif not isinstance(balise, str) or balise in _SANS_TEXTE:
             continue  # commentaire XML, propriétés, texte supprimé…
         else:
             _parcourir(enfant, morceaux, zones)  # passage, lien, contrôle, insertion…
+
+
+def _cochee(case) -> bool:
+    """Une case de formulaire : ce que l'on y a fait, sinon son état d'origine."""
+    etat = case.find(_COCHEE)
+    etat = case.find(_COCHEE_D_ORIGINE) if etat is None else etat
+    return etat is not None and etat.get(_VALEUR, "1") not in ("0", "false", "off")
+
+
+def _symbole(signe) -> str:
+    """La case que dessine une lettre de « Wingdings » ; rien pour un autre symbole."""
+    try:
+        code = int(signe.get(_LETTRE) or "", 16)
+    except ValueError:
+        return ""
+    return cases_dessinees.glyphe(code if code >= 0xF000 else 0xF000 + code, lambda: signe.get(_POLICE) or "") or ""
 
 
 def _lignes_tableau(tableau, numeros: Numeros) -> Iterator[str]:

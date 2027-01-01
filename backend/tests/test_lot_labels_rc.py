@@ -208,3 +208,30 @@ def test_une_colonne_etroite_ne_coupe_pas_le_nom_de_la_liste():
           "façade 45443000-4 : Travaux de façade\nLot 3 : Menuiseries \nextérieures \n45421000-4 : Travaux de menuiserie\n")
     assert [lot.nom for lot in _detect_lots_from_rc_text(rc, "rc")] == [
         "Lot 1 — Démolition", "Lot 2 — RAVALEMENT DE FACADE", "Lot 3 — MENUISERIES EXTERIEURES ALUMINIUM"]
+
+
+def _noms(rc: str) -> list:
+    return [lot.nom for lot in _detect_lots_from_rc_text("REGLEMENT DE LA CONSULTATION\n" + rc, "rc")]
+
+
+def test_la_colonne_des_numeros_puis_celle_des_noms():
+    """Le PDF rend le tableau colonne par colonne. Sans la seconde, le lot 1 prenait son nom d'une phrase lue bien plus loin."""
+    rc = ("Le CCTP comporte 3 lots :\nLots NATURE DES TRAVAUX\nLOT N°01 \nLOT N°02\nLOT N°03\nDESAMIANTAGE\nGROS OEUVRE\nCOUVERTURE ARDOISES\n"
+          "Les entreprises peuvent répondre à un ou plusieurs lots.\n")
+    exige = "-Pour le lot 01 – Désamiantage et 03 – Couverture Ardoise : l’entreprise devra fournir une \ncertification\n"
+    attendus = ["Lot 01 — DESAMIANTAGE", "Lot 02 — GROS OEUVRE", "Lot 03 — COUVERTURE ARDOISES"]
+    assert _noms(rc) == attendus and _noms(rc + exige) == attendus
+    assert _noms(rc.replace("DESAMIANTAGE", "Désamiantage").replace("GROS OEUVRE", "Gros œuvre")) == [
+        "Lot 01 — Désamiantage", "Lot 02 — Gros œuvre", "Lot 03 — COUVERTURE ARDOISES"]
+
+
+def test_une_colonne_de_noms_qui_n_a_pas_le_compte_ne_se_recoud_pas():
+    """Un nom sur deux lignes décalerait tous les suivants : mieux vaut aucun nom."""
+    rc = "LOT N°01\nLOT N°02\nLOT N°03\nDESAMIANTAGE\nMENUISERIES INTERIEURES\nET EXTERIEURES\nPEINTURE\nLes entreprises répondent.\n"
+    assert _noms(rc)[:2] == ["Lot 01", "Lot 02"]
+
+
+def test_le_nom_du_premier_lot_s_arrete_au_second_que_la_phrase_cite():
+    assert _noms("Pour le lot 01 – Désamiantage et 04 – Couverture : une certification est demandée\n") == ["Lot 01 — Désamiantage"]
+    assert _noms("Lot 2 : Voirie et réseaux, 3 : Espaces verts\n") == ["Lot 2 — Voirie et réseaux"]
+    assert _noms("Lot 2 : Chauffage et 12 radiateurs\n") == ["Lot 2 — Chauffage et 12 radiateurs"]

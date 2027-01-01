@@ -34,6 +34,7 @@ from lxml.etree import XMLSyntaxError
 from services import cases_word
 from services import docx_exporter as exporteur
 from services import memoire_markdown as md
+from services.cadre_bordures import en_cases
 from services.docx_greffe import Greffe
 from services.garde_archives import MO, controler_cadre
 from services.listes_texte import (
@@ -42,7 +43,7 @@ from services.listes_texte import (
 from services.marque_ia import marquer_word
 from services.memoire_criteres import _racines_precises
 from services.renvois_memoire import dans_le_memoire, numeros_de
-from services.structure_memoire import Chapitre, Section, chapitre_de, chapitres_du_memoire, parties_suivies
+from services.structure_memoire import Chapitre, Section, chapitre_de, chapitres_du_memoire, parties_suivies, texte_de
 from services.texte_libre import sans_controles
 from services.word_conforme import enregistrer
 
@@ -70,6 +71,8 @@ _RENVOI = 1400              # vingtièmes de point : « Voir ci-dessous » sur u
 _MARGES_CELLULE = 216       # vingtièmes de point, des deux côtés d'une cellule quand le tableau n'en dit rien
 # Une ligne faite de ces mots seulement se signe : « Date et signature du candidat », « Cachet de l'entreprise »
 _SIGNER = frozenset("date signature cachet tampon approuve signataire".split())
+_BLANC = re.compile(r"(?P<libelle>[^:]{3,90}?)\s*:\s*[._…]{3,}\s*")
+_VALEUR = 60                   # lettres d'une valeur qui tient sur la ligne laissée pour elle
 _AUTOUR_DE_SIGNER = _SIGNER | frozenset("lieu le la l du de et a lu nom prenom qualite fonction candidat entreprise societe representant legal "
                                         "habilite soumissionnaire titulaire mention manuscrite".split())
 
@@ -91,6 +94,7 @@ class _Ligne:
     vierge: bool = False                # rien d'écrit
     debuts: tuple[str, ...] = ()        # de même, jusqu'au deux-points : « 2.1 Méthodologie : phasage, modes opératoires, contraintes du site… »
     ecarte: bool = False                # le titre d'un chapitre que le mémoire ne traite pas
+    groupe: bool = False                # « II/ Démarche environnementale », au-dessus du titre d'un chapitre
 
     @property
     def vide(self) -> bool:
@@ -129,6 +133,7 @@ def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], 
         _se_nommer(marge, len(marge), candidat, lot)
     cases_word.cocher_le_lot([(p, _texte(p)) for ligne in lignes[:_debut(lignes, reperes)] for p in ligne.el.iter(_P)],
                              champs_du_lot(lot)["numero"])
+    _dire_les_valeurs(lignes, reperes, contenu)
     _dire_les_annexes(lignes, annexes)
     en_tete = _Place("avant", premiere.tableau if premiere.tableau is not None else premiere.el, _largeur_page(cible, premiere.el),
                      [[] if nommes else _carte_de_visite(candidat, lot), _preambule(contenu)])
@@ -150,15 +155,18 @@ def verifier(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str],
     cible, lignes, reperes = _lire(cadre, contenu, libelles, visuels)
     places = _places(cible, lignes, reperes, contenu, False, visuels)
     _se_nommer(lignes, _debut(lignes, reperes), candidat, lot)
+    _dire_les_valeurs(lignes, reperes, contenu)
     _dire_les_annexes(lignes, ())
-    return _restes(lignes, [el for p in places for el in (p.el, *(_places_dessous(p.el) if p.genre == "apres" else ()))])
+    titres = [lignes[i].el for i, _, _ in reperes if lignes[i].tableau is None]
+    return _restes(lignes, [ligne for ligne in _a_resserrer(lignes, reperes) if not any(ligne.el is titre for titre in titres)],
+                   [el for p in places for el in (p.el, *(_places_dessous(p.el) if p.genre == "apres" else ()))])
 
 
 # ─── Lire le cadre ────────────────────────────────────────────────────────────────
 
 def _lire(cadre: bytes, contenu, libelles, visuels: Sequence):
     """(le document, ses lignes, où il écrit chaque titre du plan)."""
-    cible = _ouvrir(cadre)
+    cible = ouvrir_le_cadre(cadre)
     lignes = _toutes_les_lignes(cible)
     return cible, lignes, _reperer(lignes, contenu, libelles, visuels)
 
@@ -179,6 +187,13 @@ def _ouvrir(cadre: bytes):
         return document
     except (ValueError, KeyError, OSError, BadZipFile, OpcError, PythonDocxError, XMLSyntaxError) as exc:
         raise CadreIllisible(type(exc).__name__) from exc
+
+
+def ouvrir_le_cadre(cadre: bytes):
+    """Un cadre de mémoire : ses encadrés de paragraphes y sont des cases où répondre."""
+    cible = _ouvrir(cadre)
+    en_cases(cible.element.body, lambda el: _page_en_twips(cible, el))
+    return cible
 
 
 def cle_de(texte: str) -> str:
@@ -275,12 +290,45 @@ def _reperer(lignes: list[_Ligne], contenu, libelles: dict[str, str], visuels: S
             raise CadreInadapte(chapitre.titre)
         if i is not None:
             i -= bool(i) and not _titre_seul(cle, lignes[i]) and _titre_seul(cle, lignes[i - 1])       # cette ligne commence la consigne
+            if section is None:
+                i = _au_dessus_de_l_encadre(lignes, i, cle, [autre for c, s, autre, _ in voulus if s is None and c is not chapitre])
             trouves.append((i, chapitre, section))
             fin = i
     if not trouves:
         raise CadreInadapte("aucun chapitre")
     _ecarter(lignes, {chapitre.id: i for i, chapitre, section in trouves if section is None}, libelles)
+    _grouper(lignes, sorted(i for i, _, section in trouves if section is None))
     return trouves[::-1]
+
+
+def _au_dessus_de_l_encadre(lignes: list[_Ligne], i: int, cle: str, autres: Collection[str]) -> int:
+    """Le titre, ce que l'acheteur en attend, puis un encadré qui redit ce titre : le chapitre commence au premier."""
+    if lignes[i].tableau is None or len(_cellules(lignes[i].el)) != 1:
+        return i
+    for j in range(i - 1, max(i - 2 * _CONSIGNES, 0) - 1, -1):
+        if lignes[j].tableau is not None or any(_est_le_titre(autre, texte) for autre in autres for texte in lignes[j].cles):
+            return i
+        if any(_est_le_titre(cle, texte) for texte in lignes[j].cles):
+            return j
+    return i
+
+
+def _grouper(lignes: list[_Ligne], chapitres: list[int]) -> None:
+    """« I/ Valeur technique », « II/ Démarche environnementale », chacun juste au-dessus du titre de son premier chapitre, et nulle part
+    ailleurs dans le cadre : la réponse du chapitre d'avant s'arrête au-dessus du second."""
+    def signes(i: int) -> dict[str, int]:
+        return {r.genre: r.rang for r in reperes_de(_texte(lignes[i].el))[0] if r.rang and r.genre[0] in "IA"} if lignes[i].tableau is None else {}
+
+    for ligne in lignes:
+        ligne.groupe = False
+    dessus = [next((k for k in range(i - 1, -1, -1) if not lignes[k].vide), None) for i in chapitres]
+    vus = {k: signes(k) for k in dict.fromkeys(dessus) if k is not None}
+    for genre in {g for s in vus.values() for g in s}:
+        siens = [k for k in vus if genre in vus[k]]
+        partout = [k for k in range(min(siens), max(siens) + 1) if genre in signes(k)]
+        if len(siens) > 1 and partout == siens and [vus[k][genre] for k in siens] == list(range(1, len(siens) + 1)):
+            for k in siens:
+                lignes[k].groupe = True
 
 
 def _rappel_des_criteres(lignes: list[_Ligne], voulus: list[tuple]) -> frozenset[int]:
@@ -353,6 +401,8 @@ def _porte_ce_numero(numero: str, titre: str, texte: str) -> bool:
 def _debut(lignes: list[_Ligne], reperes: list[Repere]) -> int:
     """La ligne du premier titre ; celle d'avant quand elle n'en porte que le numéro et les points (« Sous-critère 2.1 (10 points) »)."""
     debut = min(i for i, _, _ in reperes)
+    if (groupe := next((k for k in range(debut - 1, -1, -1) if not lignes[k].vide), None)) is not None and lignes[groupe].groupe:
+        return groupe
     if not debut or lignes[debut - 1].tableau is not None:
         return debut
     numeros, reste = reperes_de(_texte(lignes[debut - 1].el))
@@ -513,6 +563,8 @@ def _fin(lignes: list[_Ligne], debut: int, suivant: int) -> int:
     dernier = next((k for k in range(suivant - 1, debut, -1) if not lignes[k].vide), debut)
     if dernier == debut:
         return suivant
+    if lignes[dernier].groupe:
+        return dernier
     texte, titre = _texte(lignes[dernier].el).strip(), _texte(lignes[suivant].el)
     detache = lignes[dernier].tableau is None and lignes[dernier - 1].muette and not lignes[dernier].vierge
     en_grand = detache and len(texte) <= INTITULE_MAX and en_capitales(texte) and not en_capitales(titre) and not a_remplir(texte)
@@ -632,6 +684,10 @@ def _attend(tc) -> bool:
 
 
 def _largeur_page(cible, el) -> float:
+    return min(_page_en_twips(cible, el) * Twips(1) / Cm(1), exporteur.LARGEUR_UTILE_CM)
+
+
+def _page_en_twips(cible, el) -> int:
     """La largeur du texte sur la page où se trouve cet élément du corps."""
     corps = cible.element.body
     while el.getparent() is not corps:
@@ -640,7 +696,7 @@ def _largeur_page(cible, el) -> float:
     sect = next(s for e in suivants for s in ([e] if e.tag == _SECT else e.iter(_SECT)))
     page, marges = sect.find(qn("w:pgSz")), sect.find(qn("w:pgMar"))
     largeur = _entier(page) - _entier(marges, "w:left") - _entier(marges, "w:right")
-    return min(largeur * Twips(1) / Cm(1), exporteur.LARGEUR_UTILE_CM) if largeur > 2000 else exporteur.LARGEUR_UTILE_CM
+    return largeur if largeur > 2000 else round(exporteur.LARGEUR_UTILE_CM * Cm(1) / Twips(1))
 
 
 # ─── Se nommer ────────────────────────────────────────────────────────────────────
@@ -685,7 +741,7 @@ def _se_nommer(lignes: list[_Ligne], debut: int, candidat: Sequence[tuple[str, s
             valeur = valeurs.get(champ)
             if not valeur or not any(motif.match(cle) for cle in cles):
                 continue
-            if _remplir_le_champ(ligne, motif, valeur):
+            if _remplir_le_champ(ligne, motif, valeur, valeurs["intitule"] if champ == "numero" else ""):
                 en_tete.add(ecrit)
                 nomme = nomme or champ == "nom"
                 if champ == "nom" and ligne.tableau is None:
@@ -713,12 +769,53 @@ def _dire_les_annexes(lignes: list[_Ligne], annexes: Sequence[str]) -> None:
                 break
 
 
-def _restes(lignes: list[_Ligne], ecrites: list) -> list[str]:
-    """Les « [À compléter] » que rien ne remplit, chacun par ce que l'acheteur écrit devant : sur la ligne, dans la première case de la
-    rangée, à défaut au-dessus."""
+def _blancs(lignes: Iterable[_Ligne]) -> Iterator[tuple[Any, str]]:
+    """« Intervention urgente : __________ » : (le paragraphe, son libellé). Une date et une signature restent à la main ; « Réponse : ____ »
+    attend celle du chapitre."""
+    for p in (p for ligne in lignes for p in ligne.el.iter(_P)):
+        if (m := _BLANC.fullmatch(_texte(p))) and not se_signe(cle_de(m["libelle"])) and not a_remplir(f"{m['libelle']} :"):
+            yield p, m["libelle"].strip()
+
+
+def _dire_les_valeurs(lignes: list[_Ligne], reperes: list[Repere], contenu: dict[str, Any]) -> None:
+    """Sous un titre du plan, chaque blanc prend la valeur que le mémoire donne sous le même mot, dans ce chapitre."""
+    titres = [(i, chapitre) for i, chapitre, section in reperes if section is None]
+    for (i, chapitre), suivant in zip(titres, [*(i for i, _ in titres[1:]), len(lignes)]):
+        if blancs := list(_blancs(lignes[i + (lignes[i].tableau is None):suivant])):
+            valeurs = _valeurs(contenu, chapitre)
+            for p, libelle in blancs:
+                if valeur := valeurs.get(cle_de(libelle)):
+                    _ajouter_au_paragraphe(p, f" {valeur}")
+
+
+def _valeurs(contenu: dict[str, Any], chapitre: Chapitre) -> dict[str, str]:
+    """« Intervention urgente | porte palière bloquée | sous 24 heures » et « Intervention urgente : sous 24 heures » : la valeur de chaque
+    mot, quand elle est brève et que l'entreprise n'a plus à la compléter. Le premier dit l'emporte."""
+    dites: dict[str, str] = {}
+    for bloc in chain.from_iterable(md.analyser(texte_de(contenu, section)) for section in chapitre.sections):
+        if isinstance(bloc, md.Tableau):
+            paires = [(_dit(rangee[0]), _dit(rangee[-1])) for rangee in bloc.lignes if len(rangee) > 1]
+        else:
+            textes = [e.segments for e in bloc.elements] if isinstance(bloc, md.Liste) else [bloc.segments]
+            paires = [(mot, valeur) for mot, _, valeur in (_dit(segments).partition(":") for segments in textes)]
+        for mot, valeur in paires:
+            if 0 < len(valeur := valeur.strip(" \u00a0.;")) <= _VALEUR and "[" not in valeur:
+                dites.setdefault(cle_de(mot), valeur)
+    return dites
+
+
+def _dit(segments: Iterable) -> str:
+    return "".join(s.texte for s in segments)
+
+
+def _restes(lignes: list[_Ligne], du_plan: list[_Ligne], ecrites: list) -> list[str]:
+    """Les « [À compléter] » que rien ne remplit, et les blancs laissés sous les titres du plan, chacun par ce que l'acheteur écrit devant :
+    sur la ligne, dans la première case de la rangée, à défaut au-dessus."""
     restes: dict[str, None] = {}
+    blancs = {p: libelle for p, libelle in _blancs(du_plan)}
     dessus = ""
     for ligne in lignes:
+        restes |= dict.fromkeys(blancs[p][:_RESTE_MAX] for p in ligne.el.iter(_P) if p in blancs)
         dit = ""
         for el in _cellules(ligne.el) if ligne.tableau is not None else [ligne.el]:
             texte = " ".join(chain.from_iterable(_en_lignes(p).split() for p in el.iter(_P)))
@@ -730,11 +827,11 @@ def _restes(lignes: list[_Ligne], ecrites: list) -> list[str]:
     return [r for r in restes if r]
 
 
-def _remplir_le_champ(ligne: _Ligne, motif: re.Pattern[str], valeur: str) -> bool:
+def _remplir_le_champ(ligne: _Ligne, motif: re.Pattern[str], valeur: str, ensuite: str = "") -> bool:
     if ligne.tableau is None:
         ecrit = ligne.el
         if ":" not in _texte(ecrit):
-            return False
+            return _remplir_le_blanc(ecrit, valeur, ensuite)
         if next(ecrit.iter(qn("w:fldChar"), qn("w:fldSimple")), None) is not None:
             _ecrire_apres_le_libelle(ecrit, valeur)
         else:
@@ -746,6 +843,17 @@ def _remplir_le_champ(ligne: _Ligne, motif: re.Pattern[str], valeur: str) -> boo
             _ajouter_au_paragraphe(next(suivante.iter(_P)), valeur)
             return True
     return False
+
+
+def _remplir_le_blanc(p, valeur: str, ensuite: str) -> bool:
+    """« LOT N° _____ », sans deux-points ; « LOT N° _____ - ______________ » attend le numéro, puis l'intitulé."""
+    texte = _texte(p)
+    blancs = [m.span() for m in re.finditer(r"[._…]{3,}", texte)]
+    if not blancs or len(blancs) > (2 if ensuite else 1):
+        return False
+    for (debut, fin), dit in reversed(list(zip(blancs, (valeur, ensuite)))):
+        _remplacer(p, debut, fin, f"{'' if texte[debut - 1:debut].isspace() else ' '}{dit}{' ' if texte[fin:fin + 1] in tuple('-–—') else ''}")
+    return True
 
 
 def _ecrire_apres_le_libelle(p, valeur: str) -> None:
@@ -874,6 +982,7 @@ def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption:
     for p in [p for p in cellule if p.tag == _P]:
         cellule.remove(p)
     cellule.extend(ecrits)
+    _sans_en_tete_repete(cellule)
     if ecrits[-1].tag != _P:
         cellule.append(OxmlElement("w:p"))                      # une cellule finit par un paragraphe
     if ecrits[0].tag == _P:
@@ -930,6 +1039,13 @@ def _aerer(cellule) -> None:
             marge.set(qn("w:type"), "dxa")
             marges.append(marge)
         pr.append(marges)
+
+
+def _sans_en_tete_repete(cellule) -> None:
+    """Dans une case, Word ne répète pas l'en-tête d'un tableau ; LibreOffice, qui fait le PDF, le répétait, et perdait parfois toutes les
+    rangées d'après au bas de la page (`tests/test_tableaux_dans_le_pdf.py`)."""
+    for en_tete in list(cellule.iter(qn("w:tblHeader"))):
+        en_tete.getparent().remove(en_tete)
 
 
 def _oublier_les_proprietes(doc) -> None:

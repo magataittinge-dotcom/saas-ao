@@ -33,7 +33,7 @@ from services.sujets_memoire import Sujet, dans_le_temps, sujets
 
 _MIN_RUBRIQUES = 3                          # une liste plus courte ne fait pas un plan ; deux suffisent à un cadre joint
 _MAX_SOUS, _MAX_SOUS_A_PUCES = 15, 8        # au-delà, les sous-rubriques restent dans la demande du chapitre
-_MAX_RUBRIQUES = 30                         # chapitres et sous-rubriques réunis
+_MAX_RUBRIQUES = 36                         # chapitres et sous-rubriques réunis (vu : dix chapitres et vingt-cinq puces, dans quarante pages)
 _MAX_PROPOSEES = 50                         # sur les 60 parties d'un plan : l'entreprise peut encore en ajouter
 
 
@@ -94,8 +94,11 @@ def titre_court(libelle: str, exact: bool = False) -> str:
         fins += [incise.start()] if incise else []
         if fins and (detail := _DETAIL.search(plie, 25)):     # « Planning par phase, avec chemin critique, cadences… » : rien de l'énumération
             fins = [f for f in fins if f <= detail.start()] or fins
-        if fins:
-            titre = titre[:max((f for f in fins if f <= _TITRE_LONG), default=fins[0])]
+        court = titre[:max((f for f in fins if f <= _TITRE_LONG), default=fins[0])] if fins else ""
+        if court and exact and not titre.endswith("…") and sujets(titre) and not sujets(court):
+            pass                            # « Dispositions arrêtées par l'entreprise | pour garantir la qualité des prestations… » : lesquelles ?
+        elif court:
+            titre = court
         elif titre.endswith("…") and (fin := plie.rfind(" et ", 25)) > 0:          # « … correspondant aux produits et prestations… »
             titre = titre[:fin]
         if titre.count("(") > titre.count(")"):

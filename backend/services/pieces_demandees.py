@@ -77,6 +77,15 @@ _SON_MODELE = re.compile(
 _FORMULAIRE_NATIONAL = re.compile(r"\bdc ?\d|\bdume\b|ministere|economie\.gouv|commission europeenne")
 
 
+# « La décomposition détaillée du prix global et forfaitaire ou devis » : sans tableau de l'acheteur pour ce lot, l'entreprise remet le sien.
+_OU_DEVIS = re.compile(r"(?<=\w)[\s)]+ou\s+(?:(?:un|le|son|votre)\s+)?devis\b", re.IGNORECASE)
+OU_DEVIS = " ou devis"
+
+
+def devis_accepte(*dits: Optional[str]) -> bool:
+    return any(_OU_DEVIS.search(dit or "") for dit in dits)
+
+
 def modele_de_l_acheteur(extrait: Optional[str]) -> bool:
     """« Déclaration sur l'honneur, modèle de la Région » : le règlement impose son propre modèle, pas le formulaire national."""
     plie = " ".join(fond(extrait or "").split())

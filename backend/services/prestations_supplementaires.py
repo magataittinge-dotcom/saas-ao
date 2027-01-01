@@ -8,14 +8,18 @@ Synorix dit lesquelles et où c'est écrit ; il n'en dit jamais le prix."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from bisect import bisect_right
+from collections.abc import Callable, Iterable
 from itertools import islice, takewhile
 from typing import Optional
 
 from models.project import types_portant
-from services.listes_texte import Texte, fond, ligne_de_sommaire, suit
+from services.ai.cahier_des_lots import lots_par_page
+from services.document_tagger import est_commune
+from services.listes_texte import FIN_DE_PHRASE, Texte, fond, ligne_de_sommaire, suit
 from services.rc_article import phrase_entiere
 from services.texte_libre import abreger
+from services.titre_de_piece import PAGE
 
 # Toutes ces expressions se lisent sur un texte sans accents ni capitales, aux positions de l'original.
 _CITEES = re.compile(r"\bprestations?\s+supplementaires?\b(?!\s+(?:ou|et)\s+modificati)|\bp\.?s\.?e\b")
@@ -47,6 +51,16 @@ _PAS_AU_MEMOIRE = re.compile(r"\b(?:ne|pas|sans|hors|aucune?)\b")
 _AU_CAHIER = re.compile(r"^[^\w\n]{0,4}(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?\s*[-–—]?\s*)?(?P<mot>options?|p\.?s\.?e\.?|prestations?\s+supplementaires?(?:\s+eventuelles?)?)\s*(?:n\s?[°o]?\s?)?(?P<n>\d{1,2})\s*[:–—-]\s*(?=[^\W\d_])", re.M)
 _SA_PAGE = re.compile(r"\D\s\d{1,3}\s*$")             # un sommaire sans points de suite : ce titre et le suivant finissent par leur page
 _NUMEROTEE = re.compile(r"\s*(?:\d|$)")                    # le titre suivant, ou une ligne vide : le nom s'arrête avant
+# Sans numéro à elles, un article du cahier les réunit : « 6.6 PRESTATIONS SUPPLÉMENTAIRES ÉVENTUELLES », puis « 6.6.1 Portes palières », une par
+# sous-article. Ou son titre en est une : « 1.12.13. PSE : contrôle d'accès des locaux vélos ».
+_PRESTATIONS = r"(?:prestations?\s+sup+lementaires?(?:\s+eventuelles?)?|p\.?s\.?e\.?)"
+_ARTICLE_DES_PSE = re.compile(rf"^[^\w\n]{{0,4}}(?P<article>\d{{1,2}}(?:\.\d{{1,2}}){{0,3}})\.?[^\S\n]*[-–—]?[^\S\n]*(?:les\s+)?{_PRESTATIONS}[^\S\n]*"
+                              r"(?:\([^)\n]{1,30}\)[^\S\n]*)?(?:$|[:–—-][^\S\n]*(?P<nom>$|(?=[^\W\d_])))", re.M)
+_SOUS_ARTICLE = re.compile(r"^[^\w\n]{0,4}(\d{1,2}(?:\.\d{1,2}){0,4})\.?[^\S\n]*[-–—:]?[^\S\n]*(?=[^\W\d_])", re.M)
+# « En PSE, l'entrepreneur devra la fourniture de douches », « L'entreprise proposera en PSE une finition prépeinte »
+_TITULAIRE = r"(?:l.\s?entrepr\w+|le\s+(?:titulaire|present\s+lot|candidat))(?:\s+du\s+present\s+lot)?"
+_DEVRA = r"(?:doit|devra|proposera|chiffrera|prevoira)(?:\s+(?:chiffrer|prevoir|proposer|fournir))?"
+_EN_PSE = re.compile(rf"\ben\s+{_PRESTATIONS}\s*,?\s+{_TITULAIRE}\s+{_DEVRA}\s+|\b{_TITULAIRE}\s+{_DEVRA}\s*,?\s+en\s+{_PRESTATIONS}\s*,?\s+")
 # « Des options sont prévues : », puis une ligne par option : « 2. Lot 6 : Bancs », « Option n° 1 – Lot 3 : Portail ».
 _OPTIONS = re.compile(r"\boptions?\b[^.:\n]{0,40}\b(?:prevue?s?|demandee?s?|suivantes?|ci-(?:dessous|apres))\b[^.:\n]{0,40}:[^\S\n]*$", re.M)
 _OPTION = re.compile(r"^[^\w\n]{0,4}(?:(?P<rang>\d{1,2})\s?[.)]\s*)?(?:option\s*(?:n\s?[°o]?\s?)?(?P<n>\d{1,2})\s*[:–—-]\s*)?"
@@ -169,7 +183,8 @@ def _prestations(t: Texte, debut: int, fin: int) -> list[dict]:
 
 
 def _des_cahiers(pieces: list) -> list[dict]:
-    """« L'ensemble des PSE définies dans le CCTP du lot » : celles que son cahier, sinon son tableau de prix, nomme et numérote en titre."""
+    """« L'ensemble des PSE définies dans le CCTP du lot » : celles que son cahier, sinon son tableau de prix, nomme et numérote en titre ; à
+    défaut, celles qu'un article de son cahier réunit, ou qu'une phrase y demande."""
     trouvees: dict[tuple, dict] = {}
     for type_ in _CAHIERS:
         for piece in pieces:
@@ -186,7 +201,79 @@ def _des_cahiers(pieces: list) -> list[dict]:
                     continue
                 if nom := _nom(t.brut[titre.end():ligne.fin], [l.brut.strip() for l in takewhile(lambda l: not _NUMEROTEE.match(l.brut), dessous)], libre=True):
                     trouvees[cle] = {"code": f"{'Option' if titre['mot'].startswith('o') else 'PSE'} {cle[0]}", "nom": nom, "lot": lot}
-    return list(trouvees.values())
+    return list(trouvees.values()) or _sans_numero(pieces)
+
+
+def _sans_numero(pieces: list) -> list[dict]:
+    """Les articles et les phrases du cahier de chaque lot, ou des pages de chaque lot dans un cahier qui les réunit tous. Quand ces pages ne
+    disent pas leur lot, rien si plusieurs articles se les partagent : ceux d'un autre lot passeraient pour les siens."""
+    lues: list[dict] = []
+    for piece in pieces:
+        texte = getattr(piece, "extracted_text", None)
+        if not texte or (getattr(piece, "type", "") or "") not in types_portant("cctp"):
+            continue
+        t = Texte(texte)
+        articles = [m for m in islice(_ARTICLE_DES_PSE.finditer(t.plie), _REGARDEES) if not _au_sommaire(t, m.start("article"))]
+        phrases = list(islice(_EN_PSE.finditer(t.plie), _REGARDEES))
+        if not articles and not phrases:
+            continue
+        lot_de = _lot_de_chaque_place(piece, texte)
+        if lot_de is None and len(articles) + len(phrases) > 1 and est_commune(getattr(piece, "related_lots", None)):
+            continue
+        servis = set()
+        for m in articles:
+            lot = lot_de(m.start()) if lot_de else None
+            siennes = _de_l_article(t, m, lot)
+            servis |= {lot} if siennes else set()
+            lues += siennes
+        for m in phrases:
+            lot = lot_de(m.start()) if lot_de else None
+            if lot not in servis and (nom := _nom_dans_la_phrase(t, m.end())):
+                lues.append({"code": "PSE", "nom": nom, "lot": lot})
+    return lues[:_TROP * 3]
+
+
+def _lot_de_chaque_place(piece, texte: str) -> Optional[Callable[[int], Optional[str]]]:
+    """De quel lot parle le cahier à cette place ; None si rien ne le dit."""
+    siens = [str(lot) for lot in getattr(piece, "related_lots", None) or []]
+    if len(siens) == 1 and siens[0][:1].isdigit() and siens[0].strip("0"):
+        return lambda place: f"lot{siens[0]}"
+    lots = lots_par_page(texte)
+    if not any(lots):
+        return None
+    debuts = [0, *(m.end() for m in re.finditer(PAGE, texte))]
+    return lambda place: (lot := lots[bisect_right(debuts, place) - 1]) and f"lot{lot}"
+
+
+def _au_sommaire(t: Texte, place: int) -> bool:
+    ligne, *dessous = t.lignes(t.brut.rfind("\n", 0, place) + 1, 2)
+    return ligne_de_sommaire(ligne) or all(_SA_PAGE.search(l.plie) for l in (ligne, *dessous))
+
+
+def _de_l_article(t: Texte, m: re.Match, lot: Optional[str]) -> list[dict]:
+    """Ses sous-articles, jusqu'à l'article suivant ; lui-même quand son titre nomme la prestation."""
+    article = m["article"]
+    if m["nom"] is not None and (nom := _nom(t.brut[m.end():t.lignes(m.end(), 1)[0].fin], [], libre=True)):
+        return [{"code": f"PSE {article}", "nom": nom, "lot": lot}]
+    lues: dict[str, dict] = {}
+    for titre in islice(_SOUS_ARTICLE.finditer(t.plie, m.end()), _REGARDEES):
+        if not titre[1].startswith(f"{article}."):
+            if "." in titre[1]:
+                break
+            continue                                                     # « 5 couches », « 20 mm » : une ligne du descriptif
+        if titre[1].count(".") == article.count(".") + 1 and titre[1] not in lues:
+            nom = _nom(t.brut[titre.end():t.lignes(titre.end(), 1)[0].fin], [], libre=True)
+            if nom:
+                lues[titre[1]] = {"code": f"PSE {titre[1]}", "nom": nom, "lot": lot}
+    return list(lues.values())[:_TROP]
+
+
+def _nom_dans_la_phrase(t: Texte, debut: int) -> Optional[str]:
+    """« la fourniture et la pose de douches 90x90 » : ce que la phrase demande, sans son article."""
+    fin = FIN_DE_PHRASE.search(t.plie, debut, debut + _EXTRAIT)
+    dite = " ".join(t.brut[debut:fin.start() if fin else debut + _EXTRAIT].split())
+    dite = re.sub(r"^(?:l[ea]s?\s+|l['’]\s?|une?\s+|des?\s+)", "", dite, flags=re.I)
+    return abreger(dite[:1].upper() + dite[1:], _NOM) if dite[:1].isalpha() else None
 
 
 def _variantes(t: Texte, debut: int, fin: int) -> list[dict]:

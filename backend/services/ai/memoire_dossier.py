@@ -22,6 +22,7 @@ from services.ai.cahier_des_lots import separer
 from services.ai.dtu_autorises import LotCible, decouper_articles, lot_cible, rattache_article
 from services.document_tagger import d_un_seul_lot, mots_du_nom
 from services.exigences_du_lot import texte_du_lot
+from services.options_cochees import consigne
 from services.piece_scannee import avis, marque
 from services.pieces_en_double import sans_les_doubles
 from services.pieces_lues import envoyable
@@ -195,4 +196,4 @@ def texte_du_dossier(pieces: list, ouvrages: Optional[str] = None, *, lot: Optio
         noms = [*non_lues[:_NOMS_MAX], *([f"et {n} autres"] if (n := len(non_lues) - _NOMS_MAX) > 0 else [])]
         parts.append(_NON_LUES.format("\n".join(f"- {nom}" for nom in noms)))
     texte = "\n\n".join(parts)
-    return avis(texte) + texte
+    return avis(texte) + consigne(texte) + texte

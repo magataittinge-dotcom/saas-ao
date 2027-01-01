@@ -471,7 +471,7 @@ def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
 def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
     """Les lots que le texte cite : « Lot 1 : Gros œuvre », « Lot A », « Lot 3 et 4 ». Le nom vient d'un titre, sinon de la ligne d'en dessous
     (dans un règlement), sinon de la première phrase qui cite le lot."""
-    lignes = [morceau for ligne in _numero_a_cote(lignes) for morceau in _un_lot_par_ligne(ligne)]
+    lignes = [morceau for ligne in _colonnes_recousues(_numero_a_cote(lignes)) for morceau in _un_lot_par_ligne(ligne)]
     dessous = _noms_dessous(lignes) if reglement else {}
     lots: Dict[str, LotDetection] = {}
     rangs: Dict[str, int] = {}      # 2 : un titre ; 1 : la ligne d'en dessous ; 0 : une phrase, ou rien
@@ -491,7 +491,7 @@ def _lots_cites(lignes: List[str], reglement: bool) -> List[LotDetection]:
                     ids_lot.append((suite.group(1), autre))
                 reste = reste[suite.end():]
 
-            nom = reste.lstrip(' \t.:—-–')
+            nom = _ET_LE_LOT.sub("", reste.lstrip(' \t.:—-–'))
             nomenclature = bool(_CODE_CPV.match(nom))
             if nomenclature:
                 nom = next(filter(None, (morceau.strip(' /') for morceau in _CODE_CPV.split(nom))), "")
@@ -539,6 +539,8 @@ _FIN_DE_PHRASE = re.compile(r'(?<!\d)(?<!\b[A-Z])\.(?!\d)|(?<=\b[A-Z]\.)\s+(?=[A
 # « Lot 3 et 4 », « Lot 3 et lot 4 » : la suite « et 4 » après le premier numéro.
 _LOT_ET_SUIVANT = re.compile(r'\s+(?:et|&)\s+(?:lot\s*n?°?\s*)?(\d{1,2}[A-Za-z]?)\b', re.IGNORECASE)
 
+# « Pour le lot 01 – Désamiantage et 04 – Couverture : … » : le nom du premier s'arrête au second.
+_ET_LE_LOT = re.compile(r'(?:\s(?:et|&)|[,/])\s(?:n°\s?)?\d{1,2}[A-Za-z]?\s?[:–—]\s.*')
 # « Lot 2 : », « lot n° 2 – », « lot 2 « » : un numéro suivi de son intitulé.
 _TETE_DE_LOT = re.compile(r'(?<![^\W\d_])lot(?![^\W\d_])\s*[nN°º]*\s*\d{1,2}(?:\.\d{1,2})?[A-Za-z]?\s*[:–—«-]\s*(?=\S)', re.IGNORECASE)
 
@@ -562,6 +564,28 @@ def _numero_a_cote(lignes: List[str]) -> List[str]:
             sortie[-1] = f"{sortie[-1].rstrip()} {ligne.strip()}"
         else:
             sortie.append(ligne)
+    return sortie
+
+
+def _colonnes_recousues(lignes: List[str]) -> List[str]:
+    """« LOT N°01 ⏎ LOT N°02 ⏎ LOT N°03 ⏎ DÉSAMIANTAGE ⏎ GROS ŒUVRE ⏎ PEINTURE » : la colonne des numéros, puis celle des noms. Chaque nom revient
+    à côté de son numéro s'il y en a autant que de lots, ni plus ni moins."""
+    def est_un_nom(ligne: str) -> bool:
+        nom = ligne.strip()
+        return (3 <= len(nom) <= 90 and nom[0].isupper() and nom[-1] not in ".:;" and not _LOT_LINE.match(nom)
+                and not _PAS_UN_NOM.match(nom) and not _MOTS_NON_METIER.match(nom))
+    sortie, i = list(lignes), 0
+    while i < len(sortie):
+        fin = i
+        while fin < len(sortie) and len(sortie[fin]) <= 40 and (seul := _LOT_SEUL.fullmatch(sortie[fin])) and seul.group("numero"):
+            fin += 1
+        nombre = fin - i
+        noms = sortie[fin:fin + nombre]
+        if nombre >= 2 and len(noms) == nombre and all(map(est_un_nom, noms)):
+            apres = sortie[fin + nombre] if fin + nombre < len(sortie) else ""
+            if not est_un_nom(apres) or all(nom.isupper() for nom in noms) and not apres.isupper():
+                sortie[i:fin + nombre] = [f"{numero.strip()} : {nom.strip()}" for numero, nom in zip(sortie[i:fin], noms)]
+        i = max(fin, i + 1)
     return sortie
 
 

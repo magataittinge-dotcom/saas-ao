@@ -13,6 +13,7 @@ from alembic.operations import Operations
 
 from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
+from models.project import Project, ProjectDocument
 from routers import analysis
 from schemas.compliance import RequirementFromAI
 from services.ai import dce_analyzer, prompts
@@ -22,7 +23,7 @@ from services.cahiers_acheteur import a_signer, types_demandes
 from services.checklist_builder import generate_checklist_from_db
 from services.checklist_typology import PIECES, classer, plan_checklist
 from services.mots_cles import motif
-from services.pieces_demandees import AUCUNE, CODES, CONDITIONS, NOM_MAX, modele_de_l_acheteur, piece_lue
+from services.pieces_demandees import AUCUNE, CODES, CONDITIONS, NOM_MAX, devis_accepte, modele_de_l_acheteur, piece_lue
 from services.vault_classifier import detect_vault_type
 from tests import test_couts_ia_c03_client_simule as client_du_sdk
 from tests.test_dossier_modifie import AO, _analyser, ao, ia  # noqa: F401 — l'appel d'offres à deux lots
@@ -238,11 +239,49 @@ def test_les_cv_de_l_equipe_ne_se_demandent_qu_une_fois(autre, combien):
     assert len(lignes) == combien and lignes[0][1] == "Curriculums vitae des intervenants"
 
 
+def test_la_decomposition_des_prix_et_la_copie_du_jugement_ne_se_disent_qu_une_fois():
+    """Vu sur un vrai dossier : « les bordereaux DPGF », « la décomposition détaillée ou devis », puis, au CCAP, celle « par ouvrage »."""
+    prix = [_demande(nom, _piece(type_, nom)) for type_, nom in (
+        ("dpgf", "Décomposition du Prix Global et Forfaitaire (DPGF)"), ("autre", "Décomposition détaillée du prix global et forfaitaire ou devis"),
+        ("autre", "Décomposition du prix global et forfaitaire par ouvrage"))]
+    assert [type_ for type_, *_ in _lignes(*prix)] == ["dpgf"]
+    for a_part in ("Décomposition en tantièmes du prix global et forfaitaire", "Devis détaillé"):
+        assert _lignes(*prix, _demande(a_part, _piece("autre", a_part)))[1][1] == a_part
+    jugements = [_demande(nom, _piece("autre", nom, quand=quand, si="autre")) for nom, quand in (
+        ("Copie des jugements de redressement judiciaire", "attribution"), ("Copie du jugement de redressement judiciaire", "depot"))]
+    assert [(nom, quand) for _, nom, quand, _ in _lignes(*jugements)] == [("Copie des jugements de redressement judiciaire", "depot")]
+
+
+@pytest.mark.parametrize("dit, accepte", [
+    ("La décomposition détaillée du prix global et forfaitaire ou devis", True), ("La DPGF (cadre joint) ou un devis détaillé", True), ("DPGF ou son devis", True),
+    ("Compléter le cadre de DPGF", False), ("Un devis descriptif ou un plan", False), ("Le bon de commande vaut devis", False), (None, False)])
+def test_un_devis_remplace_le_tableau_que_l_acheteur_ne_donne_pas(dit, accepte):
+    """Vu sur un vrai dossier de treize lots, qui ne donne un tableau de prix qu'à deux d'entre eux : « à demander à l'acheteur », disait l'écran."""
+    assert devis_accepte(dit) is accepte
+    cadre = _demande("Compléter la DPGF", _piece("dpgf", "DPGF"), extrait="Compléter les bordereaux DPGF joints au DCE")
+    assert [l.devis_accepte for l in plan_checklist([cadre, _demande("Prix", _piece("dpgf", "DPGF"), extrait=dit or "DPGF")]).lines] == [accepte]
+
+
+@pytest.mark.parametrize("lot_du_tableau, nom, a_demander", [
+    ("2", "Décomposition du prix global et forfaitaire (DPGF) ou devis", False), ("1", "Décomposition du prix global et forfaitaire (DPGF)", True)])
+def test_le_devis_ne_se_propose_que_sans_tableau_pour_ce_lot(client, db_session, test_org, lot_du_tableau, nom, a_demander):
+    db_session.add(Project(id="p-devis", organization_id=test_org.id, name="AO", status="analyzed", selected_lot="lot1",
+                           lots_detectes=[{"id": "lot1", "nom": "Bois"}, {"id": "lot2", "nom": "Plomberie"}]))
+    db_session.add(ProjectDocument(id="devis-t", project_id="p-devis", type="dpgf_template", file_name=f"DPGF lot {lot_du_tableau}.xlsx", file_url="/uploads/x.xlsx",
+                                   related_lots=[lot_du_tableau]))
+    for n, extrait in enumerate(("Compléter les bordereaux DPGF joints au DCE", "La décomposition détaillée du prix global et forfaitaire ou devis")):
+        db_session.add(ComplianceItem(id=f"devis-{n}", project_id="p-devis", exigence_text=extrait, category="offre", priority="obligatoire", status="non_couvert",
+                                      lot="_commun", source_excerpt=extrait, source_document="RC.pdf", piece=_piece("dpgf", "DPGF")))
+    db_session.commit()
+    [ligne] = [l for l in client.get("/api/projects/p-devis/checklist").json() if l["document_type_required"] == "dpgf_template"]
+    assert (ligne["details"], ligne["modele_acheteur"], bool(ligne["template_project_doc_id"])) == (nom, a_demander, a_demander)
+
+
 def test_les_attestations_d_assurance_sont_la_rc_et_la_decennale():
     """Le règlement les demande en bloc, le CCAP une à une : trois lignes pour deux fichiers."""
     rc, decennale = (_demande(t, _piece(t, quand="attribution"), extrait=t) for t in ("rc_civile", "decennale"))
     for nom in ("Attestations d'assurance", "Les attestations d’assurances en cours de validité", "attestation des assurances professionnelles",
-                "Attestations d'assurances avec mise à jour des cotisations"):
+                "Attestations d'assurances avec mise à jour des cotisations", "Attestations d’assurances nécessaires à l’exécution du marché"):
         generale = _demande("Produire les attestations d'assurance", _piece("autre", nom), extrait="Les attestations d'assurance")
         plan = plan_checklist([rc, generale, decennale])
         # demandées au dépôt par le règlement : les deux y passent, avec son passage

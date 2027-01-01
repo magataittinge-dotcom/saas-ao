@@ -20,6 +20,7 @@ from services.critical_fields import (
     parse_french_date,
 )
 from services.heure_paris import aujourdhui
+from services.options_cochees import retenues
 from services.version_de_piece import recentes_d_abord
 
 _PLIS = r"(?:plis?|offres?|candidatures?|enveloppes?|propositions?)"
@@ -327,7 +328,7 @@ def du_dossier(pieces: Collection, jour: Optional[date] = None) -> tuple[Optiona
         for piece in recentes_d_abord(pieces):
             texte = piece.extracted_text or ""
             if piece.type in types_portant(porteuse) and not texte.startswith(TEXTE_PROVISOIRE):
-                lue = lire(_strip_accents(texte.lower()), jour, sans_sujet=porteuse == "rc")
+                lue = lire(_strip_accents(retenues(texte).lower()), jour, sans_sujet=porteuse == "rc")
                 lues += [(lue, piece.file_name, texte)] if lue else []
         if any(lue.heure for lue, *_ in lues):
             break

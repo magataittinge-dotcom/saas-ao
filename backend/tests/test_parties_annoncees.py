@@ -441,6 +441,71 @@ def test_des_listes_numerotees_sous_les_rubriques_en_restent_les_sous_listes():
 
 # ── Un cadre à deux colonnes : la question, et la case de la réponse ──────────────
 
+# Deux critères en chiffres romains, des numéros qui recommencent sous chacun, et la case sous chaque numéro. Saisi en petites capitales.
+PAR_CRITERE = """MEMOIRE TECHNIQUE
+L'entreprise devra le compléter.
+I/ Valeur technique/20
+1. Moyens humains et materiels affectes au chantier (NOTE/4)
+Il s'agit de connaître les dispositions prises.
+- Organigramme de l'équipe
+- Matériels les plus adaptés
+MOYENS HUMAINS ET MATERIELS : (NOTE/4)
+[Cadre à remplir par l'entreprise)
+2. Dispositions arretees par l'entreprise pour garantir la qualite des prestations a realiser et le respect des delais d'execution
+- Procédés d'exécution envisagés
+- Autres…
+[Cadre à remplir par l'entreprise]
+II/ Démarche environnementale/20
+1 Politique environnementAle de l'entreprise (NOTE/4)
+- Formation du personnel
+Dispositions en matière d'environnement : (note /4) – [Cadre à remplir par l'entreprise]
+2. dispositions arretees par l'entreprise pour diminuer les nuisances (NOTE/4)
+- Bruit : appareils, heures d'utilisation
+[Cadre à remplir par l'entreprise]
+3. Prévention et élimination des déchets (note/4)
+[Cadre à remplir par l'entreprise]
+"""
+
+
+def test_la_case_sous_chaque_numero_fait_le_chapitre_meme_quand_les_numeros_recommencent():
+    """Vu sur un vrai cadre noté sur 40 : les cinq rubriques de la « Démarche environnementale », 20 points, n'étaient pas dans le plan."""
+    def lues(texte):
+        return [(p["numero"], p["libelle"], [s["libelle"] for s in p["sous"]]) for p in _listes(texte, cadre=True)[0]["parties"]]
+    assert lues(PAR_CRITERE) == [
+        ("I.1", "Moyens humains et matériels affectés au chantier", ["Organigramme de l'équipe", "Matériels les plus adaptés"]),
+        ("I.2", "Dispositions arrêtées par l'entreprise pour garantir la qualité des prestations à réaliser et le respect des délais d'exécution",
+         ["Procédés d'exécution envisagés"]),
+        ("II.1", "Politique environnementale de l'entreprise", ["Formation du personnel"]),
+        ("II.2", "Dispositions arrêtées par l'entreprise pour diminuer les nuisances", ["Bruit"]), ("II.3", "Prévention et élimination des déchets", [])]
+    assert [numero for numero, *_ in lues(PAR_CRITERE[:PAR_CRITERE.index("II/")])] == ["1", "2"]      # un seul groupe : rien ne recommence
+    sans_case = PAR_CRITERE.replace("[Cadre à remplir par l'entreprise", "[Voir la notice")
+    assert [numero for numero, *_ in lues(sans_case)][:2] != ["I.1", "I.2"]
+
+
+def test_toutes_les_precisions_necessaires_n_est_pas_une_partie():
+    """Vu : le plan avait une partie « Toutes les précisions nécessaires, pour traduire son savoir-faire »."""
+    phrase = ("Le mémoire technique sera complété avec soin, le candidat apportant toutes les précisions nécessaires, pour traduire son savoir-faire et la bonne "
+              "compréhension de la prestation à réaliser et ses contraintes.")
+    assert _lus(phrase) and not any("précisions" in dit for dit in _lus(phrase))
+    assert pa._hors_memoire("Informations utiles") and not pa._hors_memoire("Informations utiles sur la sécurité du chantier")
+
+
+@pytest.mark.parametrize("ecrit, place", [
+    ("Moyens : [Cadre à remplir par l'entreprise)", "[Cadre à remplir par l'entreprise)"), ("Délai (à compléter] en jours", "(à compléter]"),
+    ("Délai (en jours, à compléter)", None), ("[À compléter par l'entreprise", None)])
+def test_la_place_a_remplir_se_lit_meme_fermee_de_travers(ecrit, place):
+    assert [ecrit[debut:fin] for debut, fin in places_a_remplir(ecrit)] == ([place] if place else [])
+
+
+@pytest.mark.parametrize("dit, titre", [
+    ("Moyens pour garantir la sante et la securité du chantier", "Moyens pour garantir la santé et la sécurité du chantier"),
+    ("Véhicules que l'entreprise utilise a proximité", "Véhicules que l'entreprise utilise a proximité"),
+    ("Délais proposes et materiels utilises", "Délais proposés et matériels utilisés"), ("PowerPoint de la Sécurité", "PowerPoint de la Sécurité"),
+    ("RECEPTION ET LEVEE DES RESERVES", "Réception et levée des réserves"), ("Securite, puis levée des réserves", "Sécurité, puis levée des réserves")])
+def test_un_titre_repasse_en_minuscules_retrouve_ses_accents(dit, titre):
+    assert pa.libelle(dit) == titre
+
+
 def _parties_du_word(octets: bytes) -> list[dict]:
     [liste] = pa.listes_du_memoire([{"texte": texte_docx(io.BytesIO(octets)), "source": {}, "cadre": True}])
     return liste["parties"]

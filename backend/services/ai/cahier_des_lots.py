@@ -91,10 +91,22 @@ def _lots_des_pages(pages: list[str], numeros: list[str]) -> list[Optional[str]]
     return lots if len(nommes) == len(set(nommes)) > 1 else [None] * len(pages)
 
 
+def lots_par_page(texte: str) -> list[Optional[str]]:
+    """Le lot de chaque page d'un cahier de tous les lots, parmi ceux que le bord de ses pages nomme ; None pour une page commune, ou partout si
+    les pages ne disent pas leur lot."""
+    pages = texte.split(PAGE)
+    numeros = {cites[0] for page in pages for ligne in _lignes_du_bord(page) if len(cites := lots_cites(ligne)) == 1}
+    return _lots_des_pages(pages, sorted(numeros, key=_rang))
+
+
+def _lignes_du_bord(page: str) -> set[str]:
+    lignes = [ligne.strip() for ligne in page.split("\n") if ligne.strip()]
+    return {*lignes[:_EN_HAUT], *lignes[-_EN_BAS:]}
+
+
 def _bords(page: str, numeros: list[str]) -> set[tuple[str, str]]:
     """(lot, ligne sans ses chiffres) des lignes du bord de la page qui ne nomment qu'un lot, « Page 3 / 12 » à part."""
-    lignes = [ligne.strip() for ligne in page.split("\n") if ligne.strip()]
-    return {(lot, re.sub(r"\d+", "", ligne)) for ligne in {*lignes[:_EN_HAUT], *lignes[-_EN_BAS:]} if (lot := _seul_lot(ligne, numeros))}
+    return {(lot, re.sub(r"\d+", "", ligne)) for ligne in _lignes_du_bord(page) if (lot := _seul_lot(ligne, numeros))}
 
 
 def _seul_lot(ligne: str, numeros: list[str]) -> Optional[str]:

@@ -157,7 +157,7 @@ _INFORMATIONS = _regles(
                    r"| etudes? (?:hydro ?)?geo\w* | itv | inspections? (?:tele(?:visuelles?|visees?)|video) "
                    r"| (?:reperages?|rapports?|dossiers?|constats?) (?:\w+ ){0,3}(?:amiante|plomb) | (?:reperages?|amiante|plomb) avant "),
     ("cctp", r" notices? (?:descriptives?|techniques?) (?:des? |du )?(?:travaux|ouvrages?|lots?) "),
-    ("notice", r" notices? "),
+    ("notice", r" notices? | etudes? (?:thermiques?|energetiques?|acoustiques?|hydrauliques?|d eclairement|(?:de )?(?:stabilite|desenfumage)) "),
     # « 2649082380.264901RDT02-20261207.pdf », « RE_DT.58112903.1.envoi.pdf » : les récépissés des concessionnaires
     ("dt", r"^ (?:\d+ )*dt (?:[a-z]{3}|$)| \d+r(?:dt|dict)\d\d |^ re (?:dt|dict) \d"),
     ("planning", r" plannings? "),
@@ -171,7 +171,11 @@ _AMIANTE = _regles(("diagnostic", r" (?:amiante|plomb) "))
 _IMPACT = r" etudes? (?:d )?impacts? "
 _VOIRIE = r" dpv | (?:demandes? (?:de )?)?permissions? (?:de )?voirie "           # « DPV » : le sigle du téléservice qui les envoie aux mairies
 _URBANISME = r" permis (?:de )?(?:construire|demolir|amenager) | declarations? prealables? (?!de sous ?traitance )| autorisations? (?:d )?urbanisme "
-_AUTORISATIONS = _regles(("information", rf" cerfa |{_URBANISME}| recepisses? (?:de |du )?depot | non opposition |{_IMPACT}|{_VOIRIE}"))
+# « arrêté_DP_0350932600205.pdf », « prescriptions_ABF.pdf » : la réponse de la mairie, les réserves de l'architecte des bâtiments de France.
+_ARRETES = r" arretes? (?:de |du |d )?(?:dp|pc|pa|pd|non opposition)(?![a-z])| (?:dp|pc|pa|pd) ?0?\d{2} ?\d{3} ?\d{2} ?\w?\d{4} | abf | batiments de france | udap "
+_AUTORISATIONS = _regles(("information", rf" cerfa |{_URBANISME}|{_ARRETES}| recepisses? (?:de |du )?depot | non opposition |{_IMPACT}|{_VOIRIE}"))
+# Ce qu'un fabricant ou un concessionnaire explique de ses produits : « Guide GRDF 3CEp.pdf ».
+_GUIDES = _regles(("information", r" guides? (?!.*(?:candidat|reponse|memoire|offre|depot|remplissage))"))
 
 # Le CCTP d'un lot, « lot 01 Demolition_DCE.pdf » ou « DCE-GO01.pdf », et les carnets de détails ou de menuiseries.
 _CCTP_D_UN_LOT = _regles(("cctp", r" lots? ?(?:n )?\d.* dce $|carnet.{0,4}(?:de.{0,4})?(?:detail|menuiserie|plan)"
@@ -247,7 +251,7 @@ def _d_apres_ses_mots(nom: str) -> str:
         return TYPE_REUNIES
     if _CDC.search(mots):
         return TYPE_CCP
-    return _premier(mots, _CCTP_D_UN_LOT, _PLANS) or "autre"
+    return _premier(mots, _CCTP_D_UN_LOT, _PLANS, _GUIDES) or "autre"
 
 
 # ─── Les ouvrages existants ───────────────────────────────────────────────────

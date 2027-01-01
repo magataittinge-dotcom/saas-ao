@@ -53,20 +53,37 @@ _LIEN_DE_LISTE = re.compile(r"^(?:\(?(?:[A-Za-z]|\d{1,2})\)\s+)?(?:(?:et|ou|puis
 _SIGLES = frozenset("BIM BSD BTP CV DICT DOE DTU EDF EPI GPA HQE ISO OPR PAC PAE PAQ PGC PPSPS PRE QSE RSE SAV SOGED SOPAQ SOPRE "
                     "SPS TCE VRD VMC".split())
 # Un titre en capitales perd souvent ses accents : ceux des mots du métier sont rendus.
-_ACCENTS = {fond(m): m for m in (
+_JUSTES = (
     "méthodologie méthode méthodes sécurité qualité déchets déchet exécution délai délais matériel matériels matérielle "
     "matérielles matériaux référence références hygiène santé équipe équipes présentation opératoire opératoires contrôle "
     "contrôles autocontrôle autocontrôles démarche développement période phasage prévisionnel planification prévention "
     "réalisation réception réserves propreté préparation compréhension spécifique spécifiques général générale généraux "
     "intégration mémoire procédés procédé protégé réemploi réseaux traçabilité société sociétés œuvre désamiantage détaillé "
     "détaillée énergie énergies étanchéité étude études évacuation expérience expériences compétence compétences affectés "
-    "affectées dédié dédiés dédiée dédiées proposé proposés proposée proposées réservé réservés réservée réservées réponse réponses "
+    "affectées dédié dédiés dédiée dédiées proposé proposés proposée proposées réservé réservés réservée réservées levée réponse réponses "
     "apporté apportés apportée apportées réalisé réalisés réalisée réalisées employé employés employée employées utilisé utilisés "
     "utilisée utilisées démarrage déroulement démolition dépose échafaudage échafaudages électricité électrique électriques "
     "élément éléments état bâtiment bâtiments tâche tâches maîtrise maître précaution précautions préalable préalables "
     "précision précisions spécificité spécificités difficulté difficultés responsabilité responsabilités capacité capacités "
     "proximité réactivité disponibilité conformité continuité activité activités nécessaire nécessaires modalité modalités "
-    "entité numérique numériques écologique écologiques économie économies efficacité intérêt à après").split()}
+    "arrêté arrêtés arrêtée arrêtées élimination matière matières équipement équipements réaliser "
+    "entité numérique numériques écologique écologiques économie économies efficacité intérêt à après").split()
+_ACCENTS = {fond(m): m for m in _JUSTES}
+# Ceux qui, sans accent, sont un autre mot : « les véhicules que l'entreprise utilise ».
+_AMBIGUS = frozenset("a affectes apporte apportes employe employes propose proposes reserve reserves utilise utilises".split())
+_MOT = re.compile(r"[^\W\d_]+")
+
+
+def _accentue(titre: str) -> str:
+    """« Moyens humains et materiels affectes au chantier », « garantir la sante et la securité » : un titre saisi en capitales, puis repassé en
+    minuscules. Un seul mot du métier sans son accent le dit, et tous reprennent le leur."""
+    def rendu(m: re.Match) -> str:
+        mot = m[0].lower() if re.fullmatch(r"[a-zà-ÿ]{4,}[A-ZÀ-Ý][a-zà-ÿ]+", m[0]) else m[0]         # « environnementAle »
+        juste = _ACCENTS.get(fond(mot)) if sans_accent and mot.lower() not in _JUSTES else None
+        return mot if juste is None else juste[0].upper() + juste[1:] if mot[0].isupper() else juste
+    mots = [mot.lower() for mot in _MOT.findall(titre)]
+    sans_accent = any(mot not in _AMBIGUS and mot not in _JUSTES and fond(mot) in _ACCENTS for mot in mots)
+    return re.sub(r"\b(des|les) réservés\b", r"\1 réserves", _MOT.sub(rendu, titre), flags=re.I)
 
 
 def _sans_fin(motif: re.Pattern[str], texte: str) -> str:
@@ -88,6 +105,7 @@ def libelle(brut: str) -> str:
         return ""
     if en_capitales(t):
         t = re.sub(r"[^\W\d_]+", lambda m: m[0] if m[0] in _SIGLES else _ACCENTS.get(fond(m[0]), m[0].lower()), t)
+    t = _accentue(t)
     t = t[0].upper() + t[1:]
     if len(t) > MAX_LIBELLE:
         t = t[: MAX_LIBELLE - 1].rsplit(" ", 1)[0].rstrip(" ,;:-–") + "…"
@@ -114,6 +132,8 @@ _HORS_MEMOIRE = re.compile(
     # la suite du règlement
     r"jugement|negociation|voies (?:et delais )?de recours|conditions? (?:d'envoi|de remise|de participation)|"
     r"renseignements complementaires|delai de validite|"
+    # « apportant toutes les précisions nécessaires, pour traduire son savoir-faire » : comment le remplir, pas de quoi parler
+    r"(?:toute?s? )?(?:les )?(?:precisions|informations|indications|elements|explications|justifications?|renseignements) (?:necessaires?|utiles?)\b(?! (?:sur|relati|concernant))|"
     # l'identité et la signature
     r"signature|date\b|cachet|fait a\b|nom commercial|raison sociale|denomination|siret|"
     r"adresse(?! de l'(?:agence|atelier|antenne|depot))|objet (?:du|de la|de l')|intitule (?:du|de l)|lots? (?:n|concerne|vise)|"
@@ -676,6 +696,21 @@ def _listes_qui_recommencent(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
     return [r for g in gardes for r in g]
 
 
+def _cases_par_groupe(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
+    """« I/ Valeur technique/20 », puis 1 à 5, « II/ Démarche environnementale/20 », puis encore 1 à 5, et sous chaque numéro « [Cadre à remplir
+    par l'entreprise] » : la réponse s'écrit au numéro, qui fait le chapitre ; le groupe n'est que le critère. Vide si les cases sont ailleurs."""
+    ecrites = [x for x in lignes if x.brut]
+    debut = next((i for i, (x, suivante) in enumerate(zip(ecrites, ecrites[1:])) if any(r.rang == 1 and r.ecrit.isalpha() for r in x.reperes)
+                  and any(r.ecrit == "1" for r in suivante.reperes)), None)
+    lues = [r for r in lire_liste(t, ecrites[debut:], cadre=True) if r.numero or r.niveau > 1] if debut is not None else []
+    numerotees = [r for r in lues if r.numero and r.niveau <= 1]
+    fins = [*(r.debut for r in numerotees[1:]), len(t.brut)]
+    a_repondre = [bool(places_a_remplir(t.brut[r.debut:fin])) for r, fin in zip(numerotees, fins) if r.niveau == 1]
+    if 3 * sum(a_repondre) < 2 * len(a_repondre):
+        return []
+    return [replace(r, niveau=r.niveau - 1) for r in lues if r.niveau]
+
+
 def _rangees_a_remplir(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
     """« Modes opératoires Décrire les méthodes… | [À compléter par l'entreprise] » : chaque rangée d'un tableau à deux colonnes, l'une dite
     par l'acheteur, l'autre laissée à l'entreprise. Vide, la seconde ne laisse rien dans le texte : c'est l'en-tête (« | Réponse du
@@ -789,6 +824,9 @@ def rubriques_du_cadre(t: Texte) -> list[Rubrique]:
         recommencees = _listes_qui_recommencent(t, lignes)
         if _parties_de(recommencees) > note[1]:
             meilleure = recommencees
+        groupees = _cases_par_groupe(t, lignes)
+        if _parties_de(groupees) > max(note[1], _parties_de(recommencees)):
+            meilleure = groupees
     meilleure = _cases_sous_la_grille(t, lignes, meilleure) or meilleure
     rangees = _rangees_a_remplir(t, lignes)
     return _avec_leurs_rangees(t, meilleure, rangees) if meilleure else rangees
@@ -816,12 +854,15 @@ def _condition(e: _Element) -> str | None:
     return next((dite for dite in dites if "variante" in fond(e.libelle) and _SI_VARIANTE.fullmatch(fond(dite.strip()))), None)
 
 
+_FOURRE_TOUT = frozenset(("autre", "autres", "autres elements", "autres informations", "autres precisions", "autres points"))      # « - Autres… », au bout d'une liste
+
+
 def _parties(t: Texte, elements: Iterable[_Element], source: dict, annonce: int, chemin: str = "") -> list[dict]:
     sortie: dict[str, dict] = {}
     precedent = annonce
     for e in elements:
         cle = _cle(e.libelle)
-        if len(cle) >= 3 and cle not in sortie and not _hors_memoire(e.libelle):
+        if len(cle) >= 3 and cle not in sortie and not _hors_memoire(e.libelle) and (e.case or cle not in _FOURRE_TOUT):
             sortie[cle] = {
                 "id": "att_" + hashlib.sha1((chemin + cle).encode(), usedforsecurity=False).hexdigest()[:10],
                 "libelle": e.libelle, "numero": e.numero, "details": "\n".join(e.lignes)[:MAX_DETAILS],
