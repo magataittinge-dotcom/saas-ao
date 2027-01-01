@@ -252,6 +252,16 @@ REGLE = "Références, personnes et matériel donnés sous une partie : l'entrep
 COCHEES = ["Références à mettre en avant :", "- Mairie de Lorval (2024)"]
 
 
+def test_aucun_texte_ne_releve_une_contradiction_du_dossier_dans_l_offre():
+    """Sept mémoires d'essai sur vingt-cinq portaient « Points du dossier à confirmer » (« notre DPGF ne comporte pas de poste correspondant ») :
+    l'acheteur y lit une réserve. La fiche fixe la valeur retenue, toutes les parties l'écrivent sans parler de l'écart."""
+    appels = [*ma.appels_du_memoire(_suite(5, 4, 1)), ma.appel_pour_refaire({}, "partie_c", "delai", _plan())]
+    assert len(appels) == 4
+    for appel in appels:
+        assert appel.consigne.count("n'émet aucune réserve, sauf dans une partie où l'acheteur demande ces remarques") == 1, appel.segment
+    assert [("la valeur que tout le mémoire retient" in a.consigne) for a in appels] == [True, False, False, False]
+
+
 def test_la_regle_des_moyens_va_a_la_fiche_commune_et_a_l_appel_qui_en_presente():
     plan = _suite(5, 4, 1)
     plan[6]["lignes"] = COCHEES
