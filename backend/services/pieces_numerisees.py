@@ -20,8 +20,9 @@ from services.tableur_formules import que_des_formules
 
 logger = logging.getLogger(__name__)
 
-# Ce que lisent l'analyse et le plan du mémoire. Pas les tableaux de prix : un chiffre mal reconnu ne s'y verrait pas.
-TYPES_RECONNUS = (TYPES_PIECES_CLES - TYPES_GRILLES_DE_PRIX) | {TYPE_CADRE}
+# Ce que lisent l'analyse et le plan du mémoire, et les notices que lit la rédaction (sécurité, accessibilité : les pièces d'un permis sont
+# souvent numérisées). Pas les tableaux de prix : un chiffre mal reconnu ne s'y verrait pas.
+TYPES_RECONNUS = (TYPES_PIECES_CLES - TYPES_GRILLES_DE_PRIX) | {TYPE_CADRE, "notice"}
 INCONNU = "autre"
 
 _ILLISIBLE_EN_PARTIE = "Document numérisé en partie : pas de texte à lire "

@@ -143,6 +143,14 @@ def test_une_annexe_scannee_dans_un_cahier_qui_se_lit_est_lue_sans_bruit(client,
     assert "ANNEXE SIGNEE" in _lue(db_session, "CCTP.pdf").extracted_text and _dit(client) == ([], [])
 
 
+def test_la_notice_de_securite_d_un_permis_se_lit_pour_la_redaction(client, db_session, test_org, disque, tesseract):
+    _ao(db_session, test_org.id)
+    tesseract.textes = {1: f"NOTICE DESCRIPTIVE DE SECURITE\n{SUITE}"}
+    _deposer(client, "PC40_notice_securite.pdf", pdf_numerise([LONGUE]))
+    piece = _lue(db_session, "PC40_notice_securite.pdf")
+    assert piece.type == "notice" and "NOTICE DESCRIPTIVE" in piece.extracted_text
+
+
 @pytest.mark.parametrize("nom", ["DPGF.pdf", "BPU.pdf", "Plan masse.pdf", "Diagnostic amiante.pdf"])
 def test_ni_les_prix_ni_ce_que_l_analyse_ne_lit_pas(client, db_session, test_org, disque, tesseract, nom):
     """Un chiffre mal reconnu dans un tableau de prix ne se verrait pas."""
