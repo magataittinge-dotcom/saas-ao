@@ -1,4 +1,4 @@
-"""Les exigences communes qui ne visent que certains lots.
+"""Les exigences qui ne visent que certains lots.
 
 Le règlement et le CCAP se lisent une seule fois, pour tous les lots : ce qu'ils demandent est rangé avec les exigences communes, même
 « Lot 3 : justifier de la qualification Qualibat 3211 ». Le lot 2 n'a rien à en faire, ni à l'écran, ni dans sa liste de pièces, ni dans
