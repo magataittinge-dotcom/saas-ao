@@ -200,7 +200,7 @@ class ProjetDeLaListe(ProjectResponse):
 
     @field_serializer("lots_detectes")
     def _le_nom_des_lots(self, lots: Optional[List[Any]]):
-        return lots and [{"id": lot.get("id"), "nom": lot.get("nom")} for lot in lots if isinstance(lot, dict)]
+        return lots and [{k: lot.get(k) for k in ("id", "nom", "hors_consultation") if k != "hors_consultation" or lot.get(k)} for lot in lots if isinstance(lot, dict)]
 
     @field_serializer("infos_marche")
     def _la_remise_et_l_avis(self, infos: Optional[Any]):

@@ -246,6 +246,20 @@ def test_un_long_planning_ne_coute_pas_deux_pages_a_un_memoire_de_trois(client, 
     assert [vu(pages) for pages in (30, 6)] == [(5, True, True, False), (1, False, False, True)]
 
 
+def test_le_planning_dessine_d_apres_le_texte_ne_fait_jamais_depasser_la_limite(client, db_session, memoire_illustre, monkeypatch):
+    """Personne ne l'a saisi : sa place n'a pas été gardée avant d'écrire. Il ne reste que si le mémoire tient avec lui, à l'écran comme dans le Word."""
+    monkeypatch.setattr("routers.memoire.generate_location_map", lambda *a, **k: (None, None))
+    calendrier = "| Phase | Semaines |\n|---|---|\n" + "\n".join(f"| Façade {n} | S{n} à S{n + 1} |" for n in range(1, 9))
+    texte = [calendrier, *["Nous tenons ce délai avec une équipe de quatre compagnons, présents du premier au dernier jour."] * 120]
+
+    def vu(pages, phrases):
+        memoire_illustre(pages)
+        db_session.query(MemoireTechnique).one().content_json = {**ECRIT, "partie_c": {**ECRIT["partie_c"], "delai": "\n\n".join(texte[:phrases])}}
+        db_session.commit()
+        return client.get(f"/api/projects/{PID}/export/memoire-info").json()["pages"], "Façade 8 (S8 à S9" in _word(client), "le dessin du planning" in _retires(client)
+    assert [vu(30, 115), vu(7, 115), vu(7, 100)] == [(8, True, False), (7, False, True), (7, True, False)]
+
+
 def test_un_planning_reste_debout_des_que_l_acheteur_compte_les_pages_d_un_chapitre():
     par_chapitre = {"pages": 20, "chapitres": [{"id": "att_1", "nom": "Méthodologie", "pages": 20}]}
     assert [_debout(limite, None) for limite in (None, {"pages": 20}, {"pages": 6}, par_chapitre)] == [False, False, True, True]

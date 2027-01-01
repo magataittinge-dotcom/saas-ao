@@ -4,9 +4,11 @@
 
 export const TOUS = 'all'
 
-/** `lotRetenu` : le lot ouvert, ou « l'ensemble » quand c'est lui que l'entreprise a déjà lancé (lib/lotsSuivis.ts, lotRetenu). */
-export function choixParDefaut(lotRetenu: string | null | undefined, nbLots: number): Set<string> {
-  if (lotRetenu) return new Set([lotRetenu])
+/** `lotRetenu` : le lot ouvert, ou « l'ensemble » quand c'est lui que l'entreprise a déjà lancé (lib/lotsSuivis.ts, lotRetenu).
+ *  `seulConsulte` : le seul des lots de l'opération que cette consultation attribue (« relance du lot 5 »). */
+export function choixParDefaut(lotRetenu: string | null | undefined, nbLots: number, seulConsulte?: string | null): Set<string> {
+  const coche = lotRetenu || seulConsulte
+  if (coche) return new Set([coche])
   return nbLots >= 2 ? new Set() : new Set([TOUS])
 }
 

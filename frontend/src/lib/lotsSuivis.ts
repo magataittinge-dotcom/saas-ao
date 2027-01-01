@@ -1,6 +1,7 @@
 // Les lots d'un appel d'offres auxquels l'entreprise répond. Le serveur en tient un OUVERT (`selected_lot`), celui que montrent tous
 // les écrans ; les autres gardent leur avancée, leur plan et leur mémoire (backend/services/lots_suivis.py). Pur, sans réseau.
 import { TOUS } from '@/lib/choixLots'
+import { lotsConsultes } from '@/lib/lotsSource'
 import type { LotOption, LotSuivi, Project } from '@/types'
 
 type ProjetALots = Pick<Project, 'selected_lot' | 'mes_lots' | 'lots_analyses'>
@@ -66,7 +67,7 @@ export const avecLotsSuivis = <L extends LotOption>(lots: readonly L[], p: Proje
 
 /** Un lot du dossier n'est pas encore commencé (« !! » : un tableur protégé par un mot de passe, pas un lot). */
 export const resteUnLot = (p: Pick<Project, 'lots_detectes' | 'mes_lots'>): boolean =>
-  !!p.lots_detectes?.some((l) => l.id !== '!!' && !p.mes_lots?.some((s) => s.id === l.id))
+  lotsConsultes(p.lots_detectes).some((l) => l.id !== '!!' && !p.mes_lots?.some((s) => s.id === l.id))
 
 const nomCourt = ({ nom }: LotSuivi): string => nom === null ? TOUT_LE_DOSSIER : numeroDuLot(nom) ?? 'Un autre lot'
 

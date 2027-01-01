@@ -61,6 +61,21 @@ def test_une_quantite_que_l_acheteur_laisse_vide_est_a_l_entreprise(face_a):
     assert face_a(_chiffre(RESEAUX), trame) == ([], [])
 
 
+def test_une_ligne_sans_unite_chez_l_acheteur_n_est_pas_un_oubli_de_l_entreprise(tmp_path):
+    """Vu sur trois vrais tableaux : « Soffites » a une unité au premier bâtiment et n'en a pas au dernier, où rien n'est à chiffrer."""
+    def batiment(n, *soffites):
+        return [[f"{n}", f"BATIMENT {n}"], [f"{n}.1", "Plafonds", "m²", 20], [f"{n}.2", "Soffites", *soffites]]
+    trame = [ENTETE, *batiment(1, "m²", 5), *batiment(2, "m²", 8), *batiment(3)]
+    rendu = _chiffre(trame)
+    for nom, lignes in (("trame", trame), ("rendu", rendu), ("vierge", [ENTETE, *batiment(1), *batiment(2), *batiment(3)])):
+        (tmp_path / f"{nom}.xlsx").write_bytes(_xlsx({"DPGF": lignes}))
+    oubliee = "1 ligne sans prix : ligne 10 (Soffites)"
+    assert check_dpgf(tmp_path / "rendu.xlsx")["warnings"] == [oubliee]                     # sans le fichier de l'acheteur, rien ne le dit
+    compare = check_dpgf(tmp_path / "rendu.xlsx", None, tmp_path / "trame.xlsx")
+    assert (compare["warnings"], compare["nb_lignes"], compare["nb_lignes_vides"]) == ([], 5, 0)
+    assert oubliee in check_dpgf(tmp_path / "rendu.xlsx", None, tmp_path / "vierge.xlsx")["warnings"]     # l'acheteur n'a mis d'unité nulle part
+
+
 def test_une_ligne_retiree_se_dit_a_son_numero_chez_l_acheteur(face_a):
     rendu = [l for i, l in enumerate(_chiffre(RESEAUX)) if i != 6]
     assert face_a(rendu, RESEAUX) == (
@@ -68,6 +83,14 @@ def test_une_ligne_retiree_se_dit_a_son_numero_chez_l_acheteur(face_a):
     long = [ENTETE, *([str(n), f"Ouvrage {chr(65 + n)}", "u", n] for n in range(1, 21))]
     rendu = [l for i, l in enumerate(_chiffre(long)) if i not in (2, 3, 4, 9)]
     assert face_a(rendu, long)[0] == ["4 lignes du fichier de l'acheteur ne se retrouvent pas dans ce tableau : lignes 3 à 5 et 10 de son fichier"]
+
+
+def test_une_quantite_seule_sous_son_intitule_se_retrouve_par_lui(face_a):
+    """L'unité et la quantité sur leur propre ligne, sous l'intitulé (logiciels de métré) : la ligne retirée se nomme."""
+    trame = [ENTETE, *(l for n, nom in enumerate(("Installation", "Formation", "DOE"), 1) for l in ([f"1.{n}", nom], [None, None, "ENS", 1]))]
+    assert face_a(_chiffre(trame), trame) == ([], [])
+    rendu = [l for i, l in enumerate(_chiffre(trame)) if i not in (3, 4)]
+    assert face_a(rendu, trame)[0] == ["1 ligne du fichier de l'acheteur ne se retrouve pas dans ce tableau : ligne 5 (Formation)"]
 
 
 def test_une_ligne_passee_dans_un_autre_chapitre_n_y_change_pas_les_autres(face_a):

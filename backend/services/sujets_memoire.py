@@ -127,13 +127,18 @@ def dans_le_temps(titre: str) -> bool:
     return bool(_DANS_LE_TEMPS.match(" ".join(_sans_accents(titre).split())))
 
 
+# « Fourniture de l'organigramme de la société, des CV… » : ce qu'il y a à remettre, pas une fourniture du chantier.
+_A_REMETTRE = re.compile(r"\W*(?:fourniture|remise|production) (?:d(?:e|u|es|'une?)? ?(?:la |l')?)(?=(?:organigramme|cv|curriculum|planning|calendrier|plan|schema|"
+                         r"reference|qualification|certificat|attestation|note|notice|liste|photo|memoire|so[gs]ed)s?\b)")
+
+
 def sujets(titre: str) -> list[Sujet]:
     """De quoi parle une rubrique, dans l'ordre où son titre le dit ; vide quand aucune partie du modèle n'en traite. « Effectifs et
     moyens humains » : un seul sujet, le plus large."""
     plie = " ".join(_sans_accents(titre).split())
     if dans_le_temps(plie):
         return []
-    plie = _POSES.sub(lambda m: f"{m['dit'] or ''}produits", plie)
+    plie = _POSES.sub(lambda m: f"{m['dit'] or ''}produits", _A_REMETTRE.sub("", plie, count=1))
     pour = _POUR.match(plie)
     return pour and _dits(plie[pour.end():]) or _dits(plie)
 

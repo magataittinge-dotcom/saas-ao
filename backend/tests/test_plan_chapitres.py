@@ -367,6 +367,8 @@ def test_un_sous_critere_que_la_liste_du_reglement_ne_dit_pas_a_son_chapitre():
 @pytest.mark.parametrize("fichiers, critere, servis", [
     (("26-032 CRT.odt", "26-032 PAE.odt"), "Valeur environnementale de l'offre (PAE)", 3),
     (("Annexe 1.docx", "Cadre performance environnementale.docx"), "Performance environnementale", 3),
+    (("CADRE TECHNIQUE.docx", "CADRE ENVIRONNEMENTAL.docx"), "Performance environnementale – gestion des déchets de chantier", 3),      # un mot, et lui seul l'a
+    (("CADRE ENVIRONNEMENT 1.docx", "CADRE ENVIRONNEMENT 2.docx"), "Performance environnementale – gestion des déchets de chantier", 2),
     (("26-032 CRT.odt", "Annexe 2.odt"), "Valeur environnementale de l'offre (PAE)", 1),                 # rien ne dit que c'est ce cadre
     (("CRT et PAE.odt", "PAE bis.odt"), "Valeur environnementale de l'offre (PAE)", 1),                  # ni lequel
     (("26-032 CRT.odt", "26-032 PAE.odt"), "Gestion des déchets (PAE)", 1),                              # un chapitre porte son nom
@@ -942,6 +944,15 @@ def test_changer_de_plan_garde_les_fiches_et_les_parties_de_l_entreprise():
     assert all("chapitre" not in p for p in retour)
 
 
+@pytest.mark.parametrize("titre, sujet", [
+    ("Fourniture de l’organigramme général de la société", "partie_a.organigramme"), ("Fourniture d'un planning détaillé", "partie_c.delai"),
+    ("Production d'un plan d'installation de chantier", "partie_b.demarrage"),
+    ("Fourniture des matériaux", "partie_a.fournisseurs"), ("Fourniture de béton", "partie_a.fournisseurs")])
+def test_fourniture_d_un_document_ne_parle_pas_des_fournisseurs(titre, sujet):
+    """Brest : l'organigramme que le cadre demande recevait les fiches des fournisseurs."""
+    assert sujets(titre)[0].principale == sujet
+
+
 # ── Un cadre par critère ──────────────────────────────────────────────────────────
 
 def _cadre_lu(octets: bytes, nom: str, groupe=(True, False)) -> dict:
@@ -963,6 +974,14 @@ def test_un_cadre_par_critere_avec_un_seul_chapitre_chacun():
     listes = [_cadre_lu(cadre([("Question", "Réponse du candidat"), (question, "")]), nom) for question, nom in (("Moyens humains", "A"), ("Planning", "B"))]
     assert _noms(pc.cadres_reunis(listes)) == ["A", "B"]
     assert pc.cadres_reunis(listes[:1]) == [] and pc.cadres_reunis([]) == []
+
+
+def test_le_memoire_environnemental_vient_apres_le_memoire_technique():
+    """Brest : deux cadres sans numéro, l'environnemental lu en premier."""
+    environnement = _cadre_lu(cadre("- les catégories de déchets", "- les filières de recyclage"), "Cadre de mémoire environnemental.docx")
+    technique = _cadre_lu(cadre("- Moyens humains", "- Méthodologie"), "Cadre de mémoire technique.docx")
+    assert _noms(pc.cadres_reunis([environnement, technique])) == _noms(pc.cadres_reunis([technique, environnement])) == [
+        "Cadre de mémoire technique.docx", "Cadre de mémoire environnemental.docx"]
 
 
 @pytest.mark.parametrize("second", [

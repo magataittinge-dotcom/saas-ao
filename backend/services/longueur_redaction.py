@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from services.limite_pages import PRESENTATION_COURTE, presentation
 from services.memoire_criteres import _racines_precises
 from services.structure_memoire import MODELE, chapitre_de, cle_entiere, parties_suivies, plan_range
+from services.visuels.assemblage import PLANNING_ECRIT
 
 PREAMBULE = "preambule"
 
@@ -42,12 +43,12 @@ _MARGE = 0.97                   # l'IA compte les mots à peu près, et plutôt 
 
 # Ce qu'un mémoire très court laisse de côté, dans cet ordre. L'organigramme et les références n'y sont pas : l'acheteur les attend. Le
 # planning non plus, sauf quand il l'a demandé dans son propre fichier (`planning_remis`).
-_DESSINS = {
+DESSINS = {
     "carte": "la carte", "moyens matériels": "le dessin des matériels", "schéma de méthodologie": "le schéma de la méthodologie",
-    "moyens humains": "le dessin des effectifs",
+    "moyens humains": "le dessin des effectifs", PLANNING_ECRIT: "le dessin du planning",
 }
 _PLANNING = {"gantt": "le planning, remis dans son propre fichier"}
-_DEJA_AILLEURS = {"moyens matériels", *_PLANNING}       # le texte nomme les matériels ; l'autre fichier porte le planning
+_DEJA_AILLEURS = {"moyens matériels", PLANNING_ECRIT, *_PLANNING}       # le texte nomme les matériels, et donne le calendrier ; l'autre fichier porte le planning
 _PART_DES_DESSINS = 1 / 4
 
 
@@ -94,8 +95,8 @@ class _Tailles:
 
 def _points(plan: list[dict], d_ordinaire: dict[str, float]) -> dict[str, float]:
     """Les points des sous-critères du règlement, partie par partie ; sans pondération, chacun compte autant. Au plan de l'acheteur, ceux
-    d'un sous-critère vont au chapitre qui lui répond ou qui en porte le nom, à défaut à ceux dont une partie le sert ; au plan habituel, aux parties qui le
-    servent. La méthodologie, qui touche à tout, n'y prend pas plus qu'une partie ordinaire."""
+    d'un sous-critère vont au chapitre qui lui répond ou qui en porte le nom ; quand plusieurs le portent, à tous ceux qui ne servent que lui (les huit
+    questions d'un cadre environnemental, dont cinq disent « déchets ») ; à défaut à ceux dont une partie le sert ; au plan habituel, aux parties qui le servent. La méthodologie, qui touche à tout, n'y prend pas plus qu'une partie ordinaire."""
     groupes: dict[str, list[dict]] = {}
     for p in plan:
         groupes.setdefault(p["chapitre"]["id"] if p.get("chapitre") else cle_entiere(p), []).append(p)
@@ -104,9 +105,11 @@ def _points(plan: list[dict], d_ordinaire: dict[str, float]) -> dict[str, float]
     points: dict[str, float] = {}
     for identifiant, nom, poids in criteres:
         racines = _racines_precises(nom)
-        siens = ([groupes[identifiant]] if identifiant in groupes else
-                 [g for g in groupes.values() if g[0].get("chapitre") and racines & _racines_precises(g[0]["chapitre"]["titre"])]
-                 or [g for g in groupes.values() if any((c.get("id"), c["nom"]) == (identifiant, nom) for p in g for c in p.get("criteres") or ())])
+        servent = {id(g): [any((c.get("id"), c["nom"]) == (identifiant, nom) for c in p.get("criteres") or ()) for p in g] for g in groupes.values()}
+        du_nom = [g for g in groupes.values() if g[0].get("chapitre") and racines & _racines_precises(g[0]["chapitre"]["titre"])]
+        entiers = [g for g in groupes.values() if all(servent[id(g)])]
+        siens = ([groupes[identifiant]] if identifiant in groupes else entiers if len(du_nom) > 1 and all(g in entiers for g in du_nom) else
+                 du_nom or [g for g in groupes.values() if any(servent[id(g)])])
         poids_des_groupes = [sum(min(d_ordinaire[cle_entiere(p)], _AJOUT) for p in g) for g in siens]
         for groupe, du_groupe in zip(siens, poids_des_groupes):
             de_ses_parties = sum(d_ordinaire[cle_entiere(p)] for p in groupe)
@@ -170,7 +173,7 @@ def dessins_de_trop(limite: dict | None, places: dict[str, float], corps: float 
         devant = presentation(limite)
         corps = limite["pages"] - (devant.garde and "garde" not in limite["sans"]) - (devant.sommaire and "sommaire" not in limite["sans"])
     reste, de_trop = sum(places.values()), {}
-    for nom, libelle in {**_DESSINS, **(_PLANNING if planning_a_part else {})}.items():
+    for nom, libelle in {**DESSINS, **(_PLANNING if planning_a_part else {})}.items():
         if nom in places and (reste > corps * _PART_DES_DESSINS or court and nom in _DEJA_AILLEURS):
             reste -= places[nom]
             de_trop[nom] = libelle

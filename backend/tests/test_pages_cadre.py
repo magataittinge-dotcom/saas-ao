@@ -55,6 +55,13 @@ def _en_colonnes(critere: tuple) -> tuple[bytes, dict, dict]:
 
 # ── Celles du fichier remis ─────────────────────────────────────────────────
 
+def test_le_compte_ne_change_pas_d_une_fois_sur_l_autre():
+    """Une ligne de l'acheteur se reconnaît à son objet : relu, il portait parfois le numéro d'un autre, et la ligne sa hauteur."""
+    questions = [[(f"Question {n} " + "détail " * (17 * n % 90), "¶".join(["Consigne " * (n % 7 + 1)] * (n % 4 + 1)))] for n in range(60)]
+    octets = cadre(TITRES[0], [("",)], *(rangee for question in questions for rangee in (question, "")), TITRES[1], [("",)])
+    assert len({_compter(octets, _long(200)) for _ in range(6)}) == 1
+
+
 @pytest.mark.skipif(not soffice_available(), reason="LibreOffice absent de cet environnement")
 def test_ce_sont_celles_du_fichier_rempli_et_converti():
     page = cadre(*GARDE, TITRES[0], "Décrire l'équipe.", "", "", "", TITRES[1], "Décrire les phases.", "", preparer=_page_apres(1))

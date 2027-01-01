@@ -43,7 +43,7 @@ _RE_NUMERO_EN_CASES = re.compile(r"\s*(\d{1,2})\t(\d{1,2})\t\s*(?=[^\W\d_a-z]|[�
 _RE_SOUS_LETTRE = re.compile(r"\s*((?:[A-Z]|[IVX]{2,5})(?:\.\d{1,2}){1,3})(?:\s*[.)/:–—-])?[\s.)/:–—-]+(?=[^\W\d_]|[«\"“(\[])")
 _RE_LETTRE = re.compile(r"\s*\(?([A-Za-z])\s?([.)/–—-])(?:\s+|$)")
 _RE_ROMAIN = re.compile(r"\s*([IVX]{1,5})\s*(?:([.)/:–—-])[\s.)/:–—-]*|\s+(?=[A-ZÀ-Ý]{2}))")
-_RE_MOT = re.compile(r"\s*(chapitre|partie|rubrique|thematique|theme|point|volet|section|item|paragraphe|(?:sous[- ]?)?critere)\s+(?:n\s?°\s?)?"
+_RE_MOT = re.compile(r"\s*(chapitre|partie|rubrique|thematique|theme|point|volet|section|item|paragraphe|(?:sous\s?-?\s?)?critere)\s+(?:n\s?°\s?)?"
                      r"(\d{1,2}(?:\.\d{1,2}){0,2}|[ivx]{1,4}|[a-h])(?![\w'])[\s.:)–—-]*")
 
 
@@ -94,7 +94,7 @@ def reperes(ligne: str) -> tuple[list[Repere], str]:
         mot, ecrit = m.groups()
         dernier = ecrit.rpartition(".")[2]
         rang = int(dernier) if dernier.isdigit() else _romain(ecrit) if set(ecrit) <= set("ivx") else ord(ecrit) - 96
-        return [Repere(mot, rang, ecrit.upper())], ligne[m.end():].strip()
+        return [Repere("sous-critere" if mot.startswith("sous") else mot, rang, ecrit.upper())], ligne[m.end():].strip()       # « Sous- critère »
     trouves, reste = [], ligne.strip()
     if m := _RE_ROMAIN.match(ligne):
         trouves.append(Repere(f"I{m.group(2) or ' '}", _romain(m.group(1)), m.group(1)))

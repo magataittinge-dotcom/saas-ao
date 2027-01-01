@@ -1,5 +1,6 @@
 import { espacesFr } from '@/lib/espacesFr'
 import { developper } from '@/lib/lexique'
+import type { LotOption } from '@/types'
 
 // R8 — d'où vient un lot : une phrase que le patron comprend, jamais un mot isolé (« FICHIER »).
 // Le serveur note la provenance de chaque lot dans `sources` (backend/services/lot_detector.py).
@@ -28,6 +29,17 @@ export interface LotsEcartes {
   ia_plafond?: 'jour' | 'mois'
   /** Une pièce (« le règlement ») écrit que le marché n'est pas alloti, une autre (« le CCAP ») le découpe en lots. */
   non_alloti?: { selon: string; lots_selon: string }
+  /** La phrase du règlement qui n'attribue ici qu'une partie des lots de l'opération (`hors_consultation` marque les autres). */
+  autre_consultation?: { phrase: string }
+}
+
+/** Ceux que cette consultation attribue. Le règlement liste souvent toute l'opération : les lots déjà attribués, ou d'une autre consultation. */
+export const lotsConsultes = <L extends Pick<LotOption, 'hors_consultation'>>(lots: readonly L[] | null | undefined): L[] => (lots ?? []).filter((l) => !l.hors_consultation)
+
+/** Pourquoi les autres lots de l'opération sont repliés : les mots de l'acheteur. */
+export const phraseAutreConsultation = (e: Partial<LotsEcartes> | null | undefined): string => {
+  const phrase = e?.autre_consultation?.phrase.trim()
+  return phrase ? `Le règlement écrit\u00a0: «\u00a0${espacesFr(phrase)}\u00a0»` : 'Le règlement ne les attribue pas dans cette consultation.'
 }
 
 /** Ce que les pièces se disputent sur les lots, à lire avant d'en choisir un. */

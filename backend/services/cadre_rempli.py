@@ -35,6 +35,7 @@ from services import cases_word
 from services import docx_exporter as exporteur
 from services import memoire_markdown as md
 from services.cadre_bordures import en_cases
+from services.cadre_questions import en_rangees
 from services.docx_greffe import Greffe
 from services.garde_archives import MO, controler_cadre
 from services.listes_texte import (
@@ -42,6 +43,7 @@ from services.listes_texte import (
 )
 from services.marque_ia import marquer_word
 from services.memoire_criteres import _racines_precises
+from services.parties_annoncees import sans_ses_points
 from services.renvois_memoire import dans_le_memoire, numeros_de
 from services.structure_memoire import Chapitre, Section, chapitre_de, chapitres_du_memoire, parties_suivies, texte_de
 from services.texte_libre import sans_controles
@@ -55,6 +57,7 @@ _MARQUES = frozenset(qn(f"w:{nom}") for nom in ("rStyle", "i", "iCs", "color", "
 _LARGE = 0.35               # part de la largeur du tableau à partir de laquelle une cellule vide attend un texte, pas un numéro
 _AUTOUR = 45                # lettres de plus, au plus, sur la ligne d'un titre : son numéro, ses points
 _COUPE = 50                 # lettres d'un titre que le mémoire a raccourci : le cadre peut le continuer aussi loin qu'il veut
+_EN_TETE = 35               # de même, d'une ligne qui commence par lui
 _AVANT = 20                 # dont celles qui le précèdent
 _VIDES_POUR_ECRIRE = 2      # lignes vides de suite qui font une place
 _POINTILLES = 300           # points de suite, deux lignes environ : une place pour écrire, pas un champ
@@ -190,9 +193,11 @@ def _ouvrir(cadre: bytes):
 
 
 def ouvrir_le_cadre(cadre: bytes):
-    """Un cadre de mémoire : ses encadrés de paragraphes y sont des cases où répondre."""
+    """Un cadre de mémoire : ses encadrés de paragraphes y sont des cases où répondre, une par question."""
     cible = _ouvrir(cadre)
     en_cases(cible.element.body, lambda el: _page_en_twips(cible, el))
+    for tableau in [el for el in _corps(cible.element.body) if el.tag == _TBL]:
+        en_rangees(tableau, lambda p: _vierge(p) and not _porte(p))
     return cible
 
 
@@ -240,11 +245,14 @@ def _en_lignes(p) -> str:
 
 
 def _cles(p) -> list[str]:
-    """Le texte d'un paragraphe, et chacune de ses lignes ; et son titre seul, quand la consigne le suit sur la même."""
+    """Le texte d'un paragraphe, et chacune de ses lignes ; et son titre seul, quand la consigne le suit sur la même, ou que ses points le
+    précèdent (« Sous-critère n° 4 (5 points) : Sécurité du chantier »)."""
     texte = _sans_places(_en_lignes(p))
     lignes = texte.split("\n")
     titre, consigne = titre_et_consigne(lignes[0])
-    return [cle_de(x) for x in (texte, *(lignes if len(lignes) > 1 else ()), *([titre] if consigne else ()))]
+    rubrique = reperes_de(lignes[0])[1]
+    seuls = [x for x, seul in ((titre, consigne), (sans_ses_points(rubrique), sans_ses_points(rubrique) != rubrique)) if seul]
+    return [cle_de(x) for x in (texte, *(lignes if len(lignes) > 1 else ()), *seuls)]
 
 
 def _debuts(p) -> list[str]:
@@ -461,7 +469,7 @@ def saut_de_page(el) -> str:
 
 def _est_le_titre(cle: str, texte: str) -> bool:
     place = f" {texte} ".find(f" {cle} ") if cle else -1
-    return 0 <= place <= _AVANT and (len(texte) - len(cle) <= _AUTOUR or len(cle) >= _COUPE)
+    return 0 <= place <= _AVANT and (len(texte) - len(cle) <= _AUTOUR or len(cle) >= (_COUPE if place else _EN_TETE))
 
 
 def _titre_seul(cle: str, ligne: _Ligne) -> bool:
@@ -701,13 +709,15 @@ def _page_en_twips(cible, el) -> int:
 
 # ─── Se nommer ────────────────────────────────────────────────────────────────────
 
+_NUMERO, _INTITULE = r"(?:n|no|numero)", r"(?:intitule|designation|nom|libelle|objet)"
 CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?(?:et adresse )?(?:sociale )?(?:du |de l |de la )?"
                               r"(?:candidat|entreprise|societe|soumissionnaire|raison sociale)(?: candidate?| soumissionnaire)?$")),
            ("siret", re.compile(r"(?:n |no |numero )?(?:de )?siret$")),
            ("adresse", re.compile(r"adresse(?: (?:du |de l |de la )(?:candidat|entreprise|societe|siege))?$")),
-           ("lot", re.compile(r"(?:offre )?(?:pour )?(?:le )?lot$")),
-           ("numero", re.compile(r"(?:n |no |numero )(?:de |du )?lot$|(?:offre )?(?:pour )?(?:le )?lot (?:n|no|numero)$")),
-           ("intitule", re.compile(r"(?:intitule|designation|nom|libelle|objet) du lot$")))
+           ("lot", re.compile(rf"(?:offre )?(?:pour )?(?:le )?lot(?: concerne| vise)?(?: {_NUMERO} et {_INTITULE})?$|"
+                              rf"(?:{_NUMERO} et {_INTITULE}|{_INTITULE} et {_NUMERO}) (?:de |du )?lot(?: concerne| vise)?$")),
+           ("numero", re.compile(rf"{_NUMERO} (?:de |du )?lot$|(?:offre )?(?:pour )?(?:le )?lot {_NUMERO}$")),
+           ("intitule", re.compile(rf"{_INTITULE} du lot$")))
 
 # « Identification du candidat », puis « Nom : » : celui de l'entreprise, et non d'une personne
 _IDENTITE = re.compile(r"(?:\w+ )?(?:identification|identite|coordonnees|presentation) (?:du |de l |de la )?(?:candidat|entreprise|societe|soumissionnaire)$")
@@ -1092,7 +1102,8 @@ def _resserrer(lignes: list[_Ligne], reperes: list[Repere], ecrites: set[int]) -
     for p in _vides_de_trop(lignes, serrees, ecrites):
         p.getparent().remove(p)
     for ligne in _avec_leur_reponse(lignes, reperes, ecrites):
-        _solidaire(ligne.el, True)
+        for p in ligne.el.iter(_P):
+            _solidaire(p, True)
 
 
 def _a_resserrer(lignes: list[_Ligne], reperes: list[Repere]) -> list[_Ligne]:
@@ -1103,13 +1114,17 @@ def _a_resserrer(lignes: list[_Ligne], reperes: list[Repere]) -> list[_Ligne]:
 
 
 def _avec_leur_reponse(lignes: list[_Ligne], reperes: list[Repere], ecrites: set[int]) -> list[_Ligne]:
-    """Chaque titre et ses consignes, jusqu'à celle qui précède la réponse : ils restent sur la page de celle-ci."""
+    """Chaque titre et ses consignes, jusqu'à celle qui précède la réponse : ils restent sur la page de celle-ci. Une question dans sa rangée
+    (`cadre_questions`) tient à celle d'après ; pas la première d'un tableau, que LibreOffice ne couperait plus."""
     solidaires = []
     for i, _, _ in reperes:
         for ligne in takewhile(lambda ligne: ligne.tableau is None, lignes[i:i + _CONSIGNES]):
             solidaires.append(ligne)
             if id(ligne.el) in ecrites:
                 break
+        tableau, ecrite = lignes[i].tableau, [any(id(tc) in ecrites for tc in _cellules(ligne.el)) for ligne in lignes[i:i + 2]]
+        if tableau is not None and i and lignes[i - 1].tableau is tableau and ecrite == [False, True] and lignes[i + 1].tableau is tableau:
+            solidaires.append(lignes[i])
     return solidaires
 
 

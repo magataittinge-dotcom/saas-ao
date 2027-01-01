@@ -277,6 +277,22 @@ def test_un_critere_que_sert_un_autre_chapitre_que_celui_de_son_nom():
     assert points["partie_c.delai"] == 20 and points["partie_c.ajout_1"] == pytest.approx(20)
 
 
+def test_les_questions_d_un_cadre_que_le_meme_critere_note_ont_la_meme_place():
+    """Cinq chapitres sur huit disent « déchets » : les trois autres recevaient le tiers des mots."""
+    titres = ("Quantités de déchets", "Mélange des déchets", "Filières de recyclage")
+    note = ("Performance environnementale – gestion des déchets", 20)
+    plan = _plan() + [_partie(f"partie_b.ajout_{n}", {"id": f"d{n}", "titre": titre}, "", note) for n, titre in enumerate(titres, 2)]
+    plan[1]["criteres"] = [{"nom": note[0], "poids": note[1]}]                   # la sécurité le sert aussi, dans un chapitre qui parle d'autre chose
+    ordinaire = {f"{p['partie']}.{p['sous_cle']}": 100 for p in plan}
+    points = lr._points(plan, ordinaire)
+    assert [points[f"partie_b.ajout_{n}"] for n in (2, 3, 4)] == pytest.approx([20 / 3] * 3) and points["partie_b.securite"] == 10
+    plan[-1]["criteres"] = []                                                    # celui qui ne le sert pas n'en reçoit rien
+    assert "partie_b.ajout_4" not in lr._points(plan, ordinaire)
+    plan[-1]["criteres"] = [{"nom": "Planning", "poids": 20}]                    # un seul chapitre en porte le nom : il garde tout
+    points = lr._points(plan, ordinaire)
+    assert points["partie_c.delai"] == 20 and "partie_b.ajout_4" not in points
+
+
 # ── Les dessins ───────────────────────────────────────────────────────────────
 
 PLACES = {"organigramme": 0.3, "schéma de méthodologie": 0.5, "gantt": 0.2, "moyens humains": 0.45, "moyens matériels": 0.5,

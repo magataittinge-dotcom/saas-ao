@@ -21,6 +21,7 @@ from __future__ import annotations
 import ctypes
 import io
 import re
+import struct
 import textwrap
 from pathlib import Path
 from typing import Optional
@@ -398,3 +399,55 @@ def photographie(page: str, format_: str = "JPEG", couchee: bool = True, resolut
     tampon = io.BytesIO()
     image.save(tampon, format_, exif=exif)
     return tampon.getvalue()
+
+
+def police_jointe(numeros: dict[str, int], format_: int = 4) -> bytes:
+    """Un programme TrueType réduit à sa table Unicode (``cmap``) : lettre → numéro de glyphe."""
+    lettres = sorted((ord(lettre), numero) for lettre, numero in numeros.items())
+    if format_ == 12:
+        table = struct.pack(">HHIII", 12, 0, 16 + 12 * len(lettres), 0, len(lettres)) + b"".join(struct.pack(">III", c, c, n) for c, n in lettres)
+    else:
+        # un segment par lettre (écart), sauf la dernière, lue par renvoi ; puis le segment de fin
+        segments = len(lettres) + 1
+        fins = [c for c, _ in lettres] + [0xFFFF]
+        ecarts = [(n - c) & 0xFFFF for c, n in lettres[:-1]] + [0, 1]
+        renvois = [0] * (segments - 2) + [4, 0]            # du renvoi lui-même à la première place de la table des glyphes
+        corps = (struct.pack(f">{segments}H", *fins) + b"\0\0" + b"".join(struct.pack(f">{segments}H", *colonne) for colonne in (fins, ecarts, renvois))
+                 + struct.pack(">H", lettres[-1][1]))
+        table = struct.pack(">7H", 4, 14 + len(corps), 0, 2 * segments, 0, 0, 0) + corps
+    index = struct.pack(">HHHHI", 0, 1, 3, 10 if format_ == 12 else 1, 12)
+    return struct.pack(">IHHHH", 0x00010000, 1, 0, 0, 0) + b"cmap" + struct.pack(">III", 0, 28, len(index + table)) + index + table
+
+
+def pdf_lettres_decalees(pages: list[list[str]], dit_ses_lettres: bool = True, format_: int = 4) -> bytes:
+    """Un PDF comme en écrit un Word pour Mac : texte rangé par numéro de glyphe, table des caractères (``/ToUnicode``) vide. L'œil lit le
+    texte, un programme lit les numéros. ``dit_ses_lettres`` : la police jointe garde sa table Unicode, d'où les lettres se retrouvent."""
+    numeros = {lettre: 0x100 + rang for rang, lettre in enumerate(sorted(set("".join(ligne for page in pages for ligne in page))))}
+    objets = [b"<</Type/Catalog/Pages 2 0 R>>",
+              b"<</Type/Pages/Count %d/Kids[%s]>>" % (len(pages), b" ".join(b"%d 0 R" % (8 + 2 * n) for n in range(len(pages)))),
+              b"<</Type/Font/Subtype/Type0/BaseFont/AAAAAA+Calibri/Encoding/Identity-H/DescendantFonts[4 0 R]/ToUnicode 7 0 R>>",
+              b"<</Type/Font/Subtype/CIDFontType2/BaseFont/AAAAAA+Calibri/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>"
+              b"/FontDescriptor 5 0 R/DW 500/CIDToGIDMap/Identity>>",
+              b"<</Type/FontDescriptor/FontName/AAAAAA+Calibri/Flags 4/FontBBox[0 -250 1000 750]/ItalicAngle 0/Ascent 750/Descent -250"
+              b"/CapHeight 640/StemV 80/FontFile2 6 0 R>>",
+              _flux(police_jointe(numeros, format_) if dit_ses_lettres else b"rien"), _flux(b"")]
+    for n, lignes in enumerate(pages):
+        ecrit = "".join(f"<{''.join(f'{numeros[c]:04x}' for c in ligne)}> Tj 0 -16 Td " for ligne in lignes)
+        objets += [b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents %d 0 R>>" % (9 + 2 * n),
+                   _flux(f"BT /F1 11 Tf 60 780 Td {ecrit}ET".encode("ascii"))]
+    return _assembler(objets)
+
+
+def _flux(contenu: bytes) -> bytes:
+    return b"<</Length %d>>stream\n" % len(contenu) + contenu + b"\nendstream"
+
+
+def _assembler(objets: list[bytes]) -> bytes:
+    """Un PDF fait de ces objets, numérotés dans l'ordre ; le premier est le catalogue."""
+    sortie, places = bytearray(b"%PDF-1.4\n"), []
+    for n, objet in enumerate(objets, 1):
+        places.append(len(sortie))
+        sortie += b"%d 0 obj" % n + objet + b"\nendobj\n"
+    debut = len(sortie)
+    sortie += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objets) + 1) + b"".join(b"%010d 00000 n \n" % place for place in places)
+    return bytes(sortie + b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (len(objets) + 1, debut))

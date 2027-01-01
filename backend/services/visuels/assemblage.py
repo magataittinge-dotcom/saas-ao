@@ -24,6 +24,7 @@ HOTES = {
     "moyens matériels": ("partie_c.materiels", "partie_a.materiel", "partie_a.vehicules"),
     "gantt": ("partie_c.delai", "partie_b.respect_planning", "partie_c.methodologie"),
 }
+PLANNING_ECRIT = "planning écrit"           # dessiné d'après le calendrier du texte : le tableau reste quand la place manque au dessin
 
 
 # Ce que ces dessins disent déjà, et ce qu'il reste au texte à dire : l'IA le sait avant d'écrire (``memoire_appels``).
@@ -86,10 +87,16 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
     except Exception as exc:
         logger.warning("Schéma de méthodologie omis : %s", type(exc).__name__)
 
-    if variables.get("gantt_phases"):
+    if variables.get("gantt_phases") or content_json:
         try:
+            from services.calendrier_ecrit import a_dessiner
+
             from .gantt import construire as gantt
-            _placer(gantt(variables["gantt_phases"], th, debout=debout), "gantt", visuels, gardees)
+            if variables.get("gantt_phases"):
+                _placer(gantt(variables["gantt_phases"], th, debout=debout), "gantt", visuels, gardees)
+            elif (ecrit := a_dessiner(content_json)) and (dessine := gantt(ecrit.phases, th, debout=debout)):
+                dessine.section, dessine.nom = tuple(ecrit.section.split(".")), PLANNING_ECRIT
+                visuels.append(dessine)
         except Exception as exc:
             logger.warning("Gantt omis : %s", type(exc).__name__)
 

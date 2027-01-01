@@ -297,10 +297,14 @@ def detailles(criteres: Any) -> bool:
     return not generales
 
 
+def _racines_de_tete(nom: str) -> frozenset[str]:
+    return _racines_precises(re.split(r"[:(]", nom, maxsplit=1)[0])
+
+
 def _chapitre_du_critere(nom: str, titres: dict[str, frozenset[str]]) -> str | None:
     """Le chapitre dont le titre redit le sous-critère : au moins deux mots précis, et les deux tiers de ce qu'il annonce avant « : » ou
     « ( ». Le détail qui suit peut courir sur plusieurs chapitres (« déchets, provenance des matériaux, nuisances »)."""
-    racines = _racines_precises(re.split(r"[:(]", nom, maxsplit=1)[0])
+    racines = _racines_de_tete(nom)
     communs = {chapitre: len(racines & mots) for chapitre, mots in titres.items()}
     proche = max(communs, key=communs.__getitem__, default=None)
     return proche if proche and communs[proche] >= 2 and 3 * communs[proche] >= 2 * len(racines) else None
@@ -308,11 +312,16 @@ def _chapitre_du_critere(nom: str, titres: dict[str, frozenset[str]]) -> str | N
 
 def _cadre_du_critere(nom: str, documents: Iterable[str]) -> str | None:
     """Des cadres que l'acheteur donne à remplir, celui que ce critère note en entier : son nom de fichier en a le sigle (« Valeur
-    environnementale (PAE) », « 26-032 PAE.odt »), ou en redit les mots."""
+    environnementale (PAE) », « 26-032 PAE.odt »), ou en redit les mots ; ou il est le seul à en porter un (« Performance environnementale de
+    l'offre », « CADRE DE MEMOIRE ENVIRONNEMENTAL.docx »)."""
     noms = {document: _plat(PurePath(document).stem) for document in documents}
     sigles = {s.lower() for s in _SIGLE.findall(nom)}
     portes = [document for document, plat in noms.items() if sigles & set(re.findall(r"[a-z]+", plat))]
-    return portes[0] if len(portes) == 1 else _chapitre_du_critere(nom, {document: _racines_precises(plat) for document, plat in noms.items()})
+    if len(portes) == 1:
+        return portes[0]
+    mots = {document: _racines_precises(plat) for document, plat in noms.items()}
+    porteurs = [document for document, siens in mots.items() if siens & _racines_de_tete(nom)]
+    return _chapitre_du_critere(nom, mots) or (porteurs[0] if len(porteurs) == 1 else None)
 
 
 def qui_servent(gardees: list[dict], attendues: Iterable[dict] = ()) -> Callable[[str, str, frozenset[str]], list[str]]:

@@ -13,7 +13,7 @@ NOMS = {
         RC exploitation du chauffage.pdf""",
     "ccap": """C.C.A.P..pdf|C_C_A_P.pdf|02 - C.C.A.P. commun.pdf|CCAPv2.pdf|CCAP01.pdf|CCAP - Retenue de garantie.pdf|Annexe 1 au CCAP.pdf
         Cahier des clauses administratives particulières.pdf|CCAP travaux de retrait plomb.pdf|CCAP valant acte d'engagement.pdf""",
-    "cctp": """NOTES COMMUNES A TOUS LES CORPS D_ETAT.pdf|Lot 00 - Clauses communes.pdf|ANNEXE AU CCTP (DETAIL DES POSTES DE LA DPGF).pdf|C.C.T.P. Lot 01.pdf|C C T P lot 2.pdf|CCTPLot03.pdf|LOT1CCTP.pdf|CCTC Lot 00.pdf|CCT Commun.pdf|Cahier des clauses techniques communes.pdf
+    "cctp": """CCTP - Répartition des prestations niveau de finition.pdf|NOTES COMMUNES A TOUS LES CORPS D_ETAT.pdf|Lot 00 - Clauses communes.pdf|ANNEXE AU CCTP (DETAIL DES POSTES DE LA DPGF).pdf|C.C.T.P. Lot 01.pdf|C C T P lot 2.pdf|CCTPLot03.pdf|LOT1CCTP.pdf|CCTC Lot 00.pdf|CCT Commun.pdf|Cahier des clauses techniques communes.pdf
         Cahier des prescriptions techniques.pdf|Cahier des charges techniques.pdf|Spécifications techniques détaillées.pdf|Lot 00 - Généralités.pdf
         Descriptif des travaux.pdf|Devis descriptif lot 3.pdf|Descriptif quantitatif lot 4.pdf|Notice descriptive des travaux.pdf
         CCTP Lot 1 Retrait amiante.pdf|CCTP lot 8 Façades ITE.pdf|CCTP - Notice acoustique.pdf|CCTP–DPGF lot 3.pdf|CCTP - Annexe 2 - Plans.pdf
@@ -38,9 +38,9 @@ NOMS = {
     "diagnostic": """54493913_RIT_2.pdf|RCT phase PRO.pdf|RICT.pdf|Etude de sols.pdf|Etude geo.pdf|Rapport géotechnique.pdf|G2-PRO.pdf|DTA.pdf|Sondages.pdf|Repérage amiante avant travaux.pdf
         Annexe CCTP - Diagnostic amiante.pdf|Dossier amiante travaux.pdf|Amiante.pdf|Additif 1 - Etude de sol.pdf""",
     "pgc_sps": "PGC.pdf|P.G.C..pdf|Plan général de coordination.pdf",
-    "dt": """DT-DICT.pdf|05 - DT GRDF.pdf|DT.pdf|2026050312345A07_DT_Regie-des-Eaux--Val-Sud_412345678.pdf|2026050312345A07_Reponse_Regie-des-Eaux_412345679.pdf
+    "dt": """DT-DICT.pdf|RDT.pdf|RDT réseau de chaleur.pdf|GRDF.pdf|05 - DT GRDF.pdf|DT.pdf|2026050312345A07_DT_Regie-des-Eaux--Val-Sud_412345678.pdf|2026050312345A07_Reponse_Regie-des-Eaux_412345679.pdf
         Récépissé_2026050312345TPF.pdf|2649011111.264901RDT02-20260507-101112.pdf|RE_DT.12345678.1.envoi.pdf|2026050312345A07_Tableau_recapitulatif partie 1.pdf|Investigations complémentaires réseaux.pdf|19-991_Détection_Réseaux.pdf""",
-    "plan": """Elévations.pdf|Profil en long.pdf|Implantation.pdf|Façades et coupes.pdf|DCE 04 - PLAN DE REPERAGE - Réseaux.pdf|Plan RC.pdf|Plans du RC et étage.pdf
+    "plan": """Elévations.pdf|DCE 48  REPARTITION CCTP - Niv 1.pdf|Limites des prestations CCTP RDC.pdf|Profil en long.pdf|Implantation.pdf|Façades et coupes.pdf|DCE 04 - PLAN DE REPERAGE - Réseaux.pdf|Plan RC.pdf|Plans du RC et étage.pdf
         CCTP.dwg|Plan R+1.pdf|6-Détail casquette brise soleil.pdf|Détails.pdf|Synoptique ventilation.pdf
         Schéma électrique.pdf|Forum - RDC - localisation BSO.pdf|11. PRO_pièce-graphique.pdf|Documents graphiques.pdf""",
     "notice": "Notice descriptive.pdf|Notice paysagère.pdf|ETUDE THERMIQUE - RESIDENCE DES TILLEULS - DCE.pdf|Étude acoustique.pdf",

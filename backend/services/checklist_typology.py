@@ -540,9 +540,14 @@ def _annexes(nom: str) -> set[str]:
     return set(_ANNEXE.findall(_norm(nom)))
 
 
+# « Annexe à l'acte d'engagement « Action d'insertion » » au règlement, « Annexe « Action d'insertion » » au CCAP : ce que disent les guillemets.
+_ANNEXE_NOMMEE = re.compile(r"(?:l['’]|une |les? )?annexes?\b[^«»\"“”]{0,50}[«\"“]\s*([^«»\"“”]{6,}?)\s*[»\"”]\s*")
+
+
 def _nom_seul(nom: str) -> str:
     """« Désignation d'un interlocuteur (annexe 1 du CCAP) » et « Annexe 1 : désignation d'un interlocuteur » : le même nom, d'une pièce à l'autre."""
     entier = _norm(nom)
+    entier = nommee[1] if (nommee := _ANNEXE_NOMMEE.fullmatch(entier)) else entier
     seul = " ".join(_PETITS_MOTS.sub(" ", _ANNEXE.sub(" ", entier)).split())
     return seul if " " in seul else entier
 

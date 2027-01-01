@@ -32,9 +32,11 @@ fonction qu'exécute le processus PDFium (``services/pdfium_processus.py``).
 """
 from __future__ import annotations
 
+import contextlib
 import re
 from typing import Iterable, NamedTuple, Optional
 
+from services import pdf_lecture
 from services import pdf_positions as pp
 
 __all__ = [
@@ -329,13 +331,27 @@ def calculer_ancres(source, doc_id: str, demandes: Iterable[dict]) -> dict[str, 
 
     ``demandes`` : des ``{"id", "page", "extrait"}``. Rend ``{id: ancre ou None}``. Une
     exigence dont le calcul échoue donne None, jamais d'exception. Lève ``PdfIllisible``
-    (``pdf_lecture``) si le PDF lui-même ne s'ouvre pas, ``OSError`` pour un chemin absent."""
-    resultat: dict[str, Optional[dict]] = {}
+    (``pdf_lecture``) si le PDF lui-même ne s'ouvre pas, ``OSError`` pour un chemin absent.
+
+    Un passage introuvable dans un PDF aux lettres décalées se cherche dans la copie dont le texte
+    a été lu au dépôt (``polices_pdf``) : même page, mêmes boîtes, seules les lettres changent."""
+    demandes = list(demandes)
     with pp.ouvrir(source) as pdf:
-        for demande in demandes:
-            try:
-                resultat[demande["id"]] = construire_ancre(
-                    pdf, doc_id, demande.get("page"), demande.get("extrait"))
-            except Exception:
-                resultat[demande["id"]] = None
+        resultat = _ancres(pdf, doc_id, demandes)
+        perdues = [d for d in demandes if d.get("extrait") and (resultat[d["id"]] or {}).get("niveau") != "passage"]
+        lues = (page.texte for n in range(pdf.nombre_pages if perdues else 0) if (page := pdf.page(n)) is not None)
+        copie = pdf_lecture.copie_lisible(source, lues)
+    if copie is not None:
+        with contextlib.suppress(pdf_lecture.PdfIllisible), pp.ouvrir(copie) as pdf:
+            resultat |= _ancres(pdf, doc_id, perdues)
+    return resultat
+
+
+def _ancres(pdf: pp.LecturePdf, doc_id: str, demandes: list[dict]) -> dict[str, Optional[dict]]:
+    resultat: dict[str, Optional[dict]] = {}
+    for demande in demandes:
+        try:
+            resultat[demande["id"]] = construire_ancre(pdf, doc_id, demande.get("page"), demande.get("extrait"))
+        except Exception:
+            resultat[demande["id"]] = None
     return resultat

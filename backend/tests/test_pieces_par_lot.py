@@ -241,6 +241,23 @@ def test_la_dpgf_du_reglement_est_le_dqe_de_l_acheteur(demande, donne):
         assert {l[1] for l in lignes} == {demande, donne, type_}
 
 
+@pytest.mark.parametrize("dqe_dit_par, avec_bordereau, gardes", [
+    ({"CCTP.pdf"}, False, ["dpgf"]),
+    ({"CCTP.pdf", "RC.pdf"}, False, ["dpgf", "dqe"]), ({"RC.pdf"}, False, ["dpgf", "dqe"]),       # le règlement veut les deux
+    ({"CCTP.pdf"}, True, ["dpgf", "bpu", "dqe"]), (set(), False, ["dpgf", "dqe"])])               # celui du bordereau ; on ne sait d'où
+def test_le_devis_quantitatif_du_cahier_est_la_dpgf_du_reglement(dqe_dit_par, avec_bordereau, gardes):
+    """Brest : « l'offre devra comporter un devis quantitatif estimatif détaillé établi sur le cadre joint », au cahier des charges ; l'acheteur
+    n'en joint qu'un, la DPGF que son règlement demande."""
+    dites = {"dpgf": {"RC.pdf"}, **({"bpu": {"RC.pdf"}} if avec_bordereau else {}), "dqe": dqe_dit_par}
+    lues = [ChecklistLine(None, PIECES[t][0], t, PIECES[t][1], f"Remettre : {t}", "p", demandee_par=frozenset(d)) for t, d in dites.items()]
+    remises = {"dpgf": [SimpleNamespace(id="x", file_name="DPGF lot 6.xlsx", related_lots=["6"])]}
+    for lot_ouvert in ("lot6", None):
+        lignes = decliner(lues, remises, lots=["lot6"], lot_ouvert=lot_ouvert, lots_du_rc=["lot6"], reglements=["RC.pdf"])
+        assert [l.canonical_type for l in lignes if l.scope == "lot6"] == gardes
+    sans_fichier = decliner(lues, {}, lots=["lot6"], lot_ouvert="lot6", lots_du_rc=["lot6"], reglements=["RC.pdf"])
+    assert {l.canonical_type for l in sans_fichier} == set(dites)                                  # sans fichier, rien ne dit qu'ils n'en font qu'un
+
+
 def test_un_tableau_donne_aussi_a_part_garde_sa_ligne():
     remises = {"dpgf": [SimpleNamespace(id="x", file_name=TROIS[0], related_lots=["1"])],
                "bpu": [SimpleNamespace(id="b", file_name="BPU lot 1.xlsx", related_lots=["1"])]}

@@ -214,6 +214,10 @@ def test_deux_pieces_inconnues_de_meme_nom_sont_la_meme():
     ("Désignation d'un interlocuteur unique (annexe 1 du CCAP)", "Annexe 1 : Désignation d'un interlocuteur unique", 1),
     ("Copie du ou des jugements de redressement", "Copie des jugements de redressement", 1),
     ("Désignation d'un interlocuteur (annexe n°2)", "Désignation d’un interlocuteur", 1),
+    # Brest : ce que disent les guillemets est le nom de l'annexe
+    ("Annexe à l’acte d’engagement « Action d’insertion professionnelle »", "Annexe « Action d’insertion professionnelle »", 1),
+    ("Annexe « Action d’insertion professionnelle »", "Annexe « Liste des sous-traitants »", 2),
+    ("Annexe 1 « Action d’insertion »", "Annexe 2 « Action d’insertion »", 2),
     ("Annexe 1 : attestation sur l'honneur", "Annexe 2 : attestation sur l'honneur", 2),
     ("Annexe 1", "Annexe 2", 2), ("Annexe A du règlement", "Annexe B du règlement", 2), ("Note 1", "Note 2", 2),
     ("Liste des salariés étrangers", "Liste des salariés", 2)])

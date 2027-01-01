@@ -2,6 +2,7 @@
 // Calculées depuis ce que le tableau de bord reçoit déjà (/projects et /dashboard/stats) :
 // aucun changement côté serveur, aucun appel IA. Libellés positifs, sans conseil de prix.
 import { avancementAO, echeanceAO, estEnCours, etatEcheance, type Echeance } from '@/lib/echeance'
+import { lotsConsultes } from '@/lib/lotsSource'
 import type { DashboardStats, Project } from '@/types'
 import { aDecider, classerParUrgence, ficheDepuisProjet, ficheVide, libelleRemise, prochaineAction, type FicheAction } from './action'
 
@@ -112,7 +113,7 @@ export function calculerBulles(
     compte: String(aLots.length), nombre: aLots.length, ton: 'calme', vide: aLots.length === 0,
     aria: aLots.length ? `${aLots.length} ${pluriel(aLots.length, 'lot à choisir', 'lots à choisir')}` : 'Aucun lot à choisir',
     fiche: aLots.length
-      ? { ...ficheDepuisProjet(aLots[0], maintenant, 'Lot à choisir'), meta: [aLots[0].maitre_ouvrage, aLots[0].lots_detectes?.length ? `${aLots[0].lots_detectes.length} lots repérés` : null].filter(Boolean).join(' · ') || null }
+      ? { ...ficheDepuisProjet(aLots[0], maintenant, 'Lot à choisir'), meta: [aLots[0].maitre_ouvrage, aLots[0].lots_detectes?.length ? `${lotsConsultes(aLots[0].lots_detectes).length} lots repérés` : null].filter(Boolean).join(' · ') || null }
       : ficheVideAO('Lot à choisir', 'Aucun lot à choisir', 'Le choix du lot apparaîtra ici après le dépôt d’un dossier de consultation à plusieurs lots.'),
   }
 

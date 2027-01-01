@@ -37,6 +37,7 @@ _REMARQUES = 20
 _TOTAUX = 300               # totaux vérifiés par onglet, chacun contre autant de blocs au plus (un fichier hostile en aurait des milliers)
 _SOUS_TITRE = 80            # au-delà, une phrase sous l'en-tête est une consigne, pas le titre d'une colonne
 _ENTETES = 200              # lignes sans aucun nombre où un second en-tête est cherché
+_CODE = re.compile(r"\d\.&")     # « 9 », « 9.& », « 9.T » : la colonne masquée d'un logiciel de métré, à côté des vrais numéros
 
 # En-têtes, en texte normalisé (`norm` : minuscules, sans accents ni ponctuation ; « P.U.H.T. » devient « p u h t »).
 _INTITULE = re.compile(r"^(?:n\w* (?:et )?)?(?:designations?|descripti(?:f|fs|on|ons)|libelles?|intitules?|natures?|ouvrages?|prestations?|denominations?)\b")
@@ -64,6 +65,7 @@ _SOUS_TOTAL_DE = re.compile(r"^(?:sous |s )?tota(?:l|ux)\b(?: (?:h ?t|hors taxes
 
 # Ce qu'une cellule dit sans nombre.
 _SANS_OBJET = re.compile(r"^(?:p ?m|pour memoire|memoire|sans objet|s ?o|neant|inclus\w*|compris\w*|offert\w*|gratuit\w*|voir|cf|hors lot|non concerne\w*)\b")
+_NOTE = re.compile(r"^(?:localisations?|nota|n ?b|y compris)\b")     # sous un intitulé, avant sa ligne de quantité : ne la nomme pas
 _NE_PAS_CHIFFRER = re.compile(r"^ne pas (?:chiffrer|remplir|renseigner|completer)\b")
 _A_REMPLIR = re.compile(r"^(?:a (?:completer|remplir|renseigner|chiffrer|preciser|definir)|non chiffre\w*|n ?c)\b")
 _BORDEREAU = re.compile(r"\b(?:bpu|bordereau)\b")          # à côté d'une DPGF ou d'un DQE, ses prix y sont déjà comptés
@@ -400,6 +402,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     if debut is None:
         return None
     i, colonnes = debut
+    _sans_codes(lignes, colonnes.designation)
     onglet = _Onglet(nom, word)
     sommes: Dict[int, _Sommes] = defaultdict(_Sommes)       # une par colonne de montants (bâtiments, tranches)
     sans_quantite: List[Tuple[int, str]] = []               # un prix unitaire, ni quantité ni montant
@@ -472,7 +475,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
             a_chiffrer = False
         elif hors_prix and rangee.numero_de_prix.startswith(f"{hors_prix}.") and not any(chiffres + nombres):
             a_chiffrer = False
-        if a_chiffrer and not any(chiffres + nombres) and _titre_du_suivant(ligne, lignes[i:i + 1], colonnes):
+        if a_chiffrer and not any(chiffres + nombres) and (_titre_du_suivant(ligne, lignes[i:i + 1], colonnes) or _est_une_consigne(ligne, colonnes)):
             a_chiffrer = False                                  # « 1.2.1 Sécurité | ens | 1 », puis « 1.2.1.1 » : ses lignes portent les prix
         if not a_chiffrer:                                      # un titre, une note, un forfait sans unité
             for j, montant in additionnes.items():
@@ -483,11 +486,14 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
             elif len(nombres) == 1 and abs(sous_totaux.get(rangee.cle, nombres[0]) - nombres[0]) > 1.0:
                 onglet.totaux_faux.append(f"{'Au' if word else f'Ligne {numero} : au'} récapitulatif, « {libelle} » ({_euros(nombres[0])}) n'est pas "
                                           f"son sous-total ({_euros(sous_totaux[rangee.cle])})")
-            intitule = libelle or intitule
+            if libelle and not _NOTE.match(rangee.cle):
+                intitule = libelle
             rangee.muette = all(v in (None, "") for j, v in enumerate(ligne) if j > colonnes.designation and j not in colonnes.intitules)
             continue
 
         rangee.a_chiffrer = True
+        if not rangee.cle and intitule:                         # l'unité et la quantité seules, sous l'intitulé : c'est lui qui la nomme
+            rangee.libelle, rangee.cle = intitule, re.sub(r"^(?:\d+ )+", "", norm(intitule))
         onglet.lignes += 1
         for j, titre in colonnes.a_l_entreprise:
             onglet.a_l_entreprise[titre] = onglet.a_l_entreprise.get(titre, False) or (j < len(ligne) and str(ligne[j] or "").strip() != "")
@@ -532,6 +538,22 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     return onglet
 
 
+def _sans_codes(lignes: List[list], designation: int) -> None:
+    """Retire la colonne de codes qu'un logiciel de métré laisse, masquée, devant le tableau : « 9.& » n'est ni un numéro ni un libellé."""
+    for j in range(designation):
+        if sum(1 for l in lignes if j < len(l) and isinstance(l[j], str) and _CODE.fullmatch(l[j].strip())) >= 3:
+            for l in lignes:
+                if j < len(l):
+                    l[j] = None
+
+
+def _est_une_consigne(ligne: list, colonnes: _Colonnes) -> bool:
+    """« L'entrepreneur devra signaler avant la signature du marché… », dans la colonne des numéros : des mots restés sous la case fusionnée,
+    dont un dans la colonne des unités, ne font pas une ligne à chiffrer."""
+    return (any(len(v) > _SOUS_TITRE for v in ligne[:colonnes.designation] if isinstance(v, str))
+            and not any(_nombre(ligne[j]) for j in colonnes.mesures))
+
+
 def _oubliees(suite: List[_Rangee]) -> List[Tuple[int, str]]:
     """Les lignes laissées vides d'une trame sans unité ni quantité : même libellé et même voisine qu'une ligne chiffrée (« DOE », après
     « Installation de chantier », dans quatre tranches sur cinq). Un titre, lui, revient aussi souvent que les lignes qu'il annonce."""
@@ -549,7 +571,7 @@ def _oubliees(suite: List[_Rangee]) -> List[Tuple[int, str]]:
         chiffré plus bas, après son descriptif, en « 1.3.2.1 Sous carports » et « 1.3.2.2 Hors carports »."""
         suivante = suite[k + 1] if k + 1 < len(suite) else None
         return suite[k].libelle.rstrip().endswith(":") or suite[k].numero_de_prix in parents - {""} or bool(
-            suite[k].numero_de_prix and suivante and suivante.a_chiffrer and not suivante.numero_de_prix)
+            suivante and suivante.a_chiffrer and (suivante.cle == suite[k].cle or suite[k].numero_de_prix and not suivante.numero_de_prix))
     return [(r.numero, r.libelle) for k, r in enumerate(suite)
             if r.muette and vides[r.cle] < fois[r.cle] and voisines(k) & connues and not un_titre(k)]
 
@@ -783,14 +805,31 @@ def _remarques(o: _Onglet) -> List[str]:
     return dites + ([f"{_pluriel(len(vides), 'colonne', 'colonnes')} à remplir par l'entreprise : {', '.join(vides)}"] if vides else []) + o.totaux_faux
 
 
+def _sa_trame(o: _Onglet, trame: List[_Onglet]) -> Tuple[Optional[int], _Onglet]:
+    """La feuille de l'acheteur que cet onglet remplit ; son rang est None quand aucune ne lui ressemble."""
+    meme = [t for t in trame if norm(t.nom) == norm(o.nom)] or trame
+    k = trame_des_prix.la_plus_proche(o.rangees, [t.rangees for t in meme])
+    return k, meme[k or 0]
+
+
+def _sans_les_oublis_de_l_acheteur(remplis: List[_Onglet], trame: List[_Onglet]) -> None:
+    """« Soffites » a une unité dans une tranche et n'en a pas dans une autre : l'acheteur n'y attend pas de prix, l'entreprise n'a rien oublié."""
+    for o in remplis if trame else []:
+        sienne = _sa_trame(o, trame)[1].rangees
+        avec_unite = {r.cle for r in sienne if r.a_chiffrer}
+        nues = {(r.numero_de_prix, r.cle) for r in sienne if r.muette and r.cle in avec_unite}
+        vues = {r.numero for r in o.rangees if r.muette and (r.numero_de_prix, r.cle) in nues}
+        o.lignes -= sum(numero in vues for numero, _ in o.sans_prix)
+        o.sans_prix = [citee for citee in o.sans_prix if citee[0] not in vues]
+
+
 def _face_a_la_trame(remplis: List[_Onglet], trame: List[_Onglet]) -> Tuple[Dict[str, List[str]], List[str]]:
     """Par onglet rempli, ce qui n'est plus le tableau de l'acheteur : (à relire, à savoir)."""
     a_relire: Dict[str, List[str]] = {}
     a_savoir: List[str] = []
     for o in remplis if trame else []:
-        meme = [t for t in trame if norm(t.nom) == norm(o.nom)] or trame
-        k = trame_des_prix.la_plus_proche(o.rangees, [t.rangees for t in meme])
-        ecarts = trame_des_prix.comparer(o.rangees, meme[k or 0].rangees)
+        k, sienne = _sa_trame(o, trame)
+        ecarts = trame_des_prix.comparer(o.rangees, sienne.rangees)
         if k is None and len(remplis) > 1:              # une feuille de l'entreprise, à côté de celle de l'acheteur
             continue
         if ecarts.un_autre_tableau:
@@ -813,6 +852,7 @@ def _assembler(releves: List[_Onglet], sans_valeur: int, trame: List[_Onglet], a
     comptent pas, et le rapport le dit."""
     remplis = [o for o in releves if o.prix or o.forfaits]
     comptes = remplis or releves
+    _sans_les_oublis_de_l_acheteur(remplis, trame)
     additions = additions or {}
     lignes = sum(o.lignes for o in comptes)
     alertes: List[str] = []

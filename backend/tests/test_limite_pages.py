@@ -275,6 +275,19 @@ def test_un_cadre_se_nomme_par_son_titre(phrase, pages):
     assert _pages(texte, cadre=True) == pages and _pages(texte) is None
 
 
+@pytest.mark.parametrize("titre, pages", [("CADRE DE MEMOIRE ENVIRONNEMENTAL", 3), ("TRAME CADRE DE MÉMOIRE ENVIRONNEMENTAL", 3), ("Mémoire environnemental", 3),
+                                          ("CADRE DE MEMOIRE TECHNIQUE", None)])
+def test_le_cadre_du_memoire_environnemental_dit_sa_propre_limite(titre, pages):
+    """Brest : vingt pages dans un cadre, trois dans l'autre ; la seconde n'était pas lue."""
+    texte = f"Extension du groupe scolaire\n{titre}\nLe mémoire environnemental ne devra pas dépasser 3 pages.\nNom de la société\n- les déchets"
+    assert _pages(texte, cadre=True) == pages and _pages(texte) is None
+
+
+def test_dite_deux_fois_la_limite_garde_ce_qui_ne_compte_pas():
+    lue = _lue("Le mémoire technique ne devra pas dépasser 20 pages.\n\nLe mémoire technique est remis renseigné : il ne devra pas dépasser 20 pages A4 hors annexes.")
+    assert (lue["pages"], lue["precision"]) == (20, "hors annexes")
+
+
 def test_le_passage_deja_cite_par_l_analyse_est_garde():
     """Le texte d'une exigence est de l'IA : la source garde les mots de la pièce."""
     lue = limite_de_pages([{"texte": "Le mémoire technique est limité à 20 pages.", "source": {"id": "e1", "extrait": "Mémoire : 20 p. maxi"}}])

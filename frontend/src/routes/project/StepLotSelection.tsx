@@ -1,7 +1,7 @@
 import { useState, useRef, type ReactNode } from 'react'
 import { choixParDefaut, basculerLot, lotAOuvrir, peutLancer, TOUS } from '@/lib/choixLots'
 import { delaiRelecture, etatDesLots, lotsAAfficher, rechercheFinie, type ReponseRouteLots } from '@/lib/etatLots'
-import { etiquettesSourceLot, phraseLotsEcartes, phraseNonAlloti } from '@/lib/lotsSource'
+import { etiquettesSourceLot, lotsConsultes, phraseAutreConsultation, phraseLotsEcartes, phraseNonAlloti } from '@/lib/lotsSource'
 import { Link } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check as CheckIcon, CircleHelp, Pencil, Plus, X } from 'lucide-react'
@@ -354,8 +354,12 @@ export default function StepLotSelection({ project }: Props) {
   }
   const lots: (LotOption & { _manual?: boolean })[] =
     lotsInitialized || etatLots?.etat === 'trouves' ? avecLotsSuivis(lotsDeLaListe, project) : lotsDeLaListe
+  // Le règlement liste toute l'opération, et n'attribue ici qu'une partie des lots : les autres restent à portée, repliés.
+  const consultes = lotsConsultes(lots)
+  const horsConsultation = lots.filter((l) => l.hors_consultation)
+  const seulConsulte = horsConsultation.length > 0 && consultes.length === 1 ? consultes[0].id : null
   const arretes = lotsARelancer(project)
-  const selectedIds = choix ?? (arretes.length > 0 ? new Set(arretes) : choixParDefaut(lotRetenu(project), lots.length))
+  const selectedIds = choix ?? (arretes.length > 0 ? new Set(arretes) : choixParDefaut(lotRetenu(project), lots.length, seulConsulte))
   // Un seul choix, déjà commencé : il se rouvre sans être relu ni décompter d'unité (rapport E2E-2 : l'Export d'un second lot lu
   // n'était atteignable qu'en le relisant). Le relire reste possible.
   const ouverture = useOuvrirLot(project)
@@ -423,10 +427,12 @@ export default function StepLotSelection({ project }: Props) {
     staleTime: 60_000,
   })
   const piecesDuLot = (lotId: string) => repartirDocuments(documents, lotId, lots.map((l) => l.id)).analyses
-  const { dansVosMetiers, autres, separes } = repartirLotsParMetiers(lots, profil?.metiers)
+  const { dansVosMetiers, autres, separes } = repartirLotsParMetiers(consultes, profil?.metiers)
   const [autresOuverts, setAutresOuverts] = useState(false)
   // Un lot déjà choisi parmi les autres ne reste jamais caché
   const autresVisibles = autresOuverts || autres.some((l) => selectedIds.has(l.id))
+  const [horsOuverts, setHorsOuverts] = useState(false)
+  const horsVisibles = horsOuverts || horsConsultation.some((l) => selectedIds.has(l.id))
   const nbChoisis = selectedIds.has('all') ? lots.length : selectedLotIds.length
 
   // Le coût en direct des lots cochés : l'estimation du serveur (aucun effet), 400 ms après le dernier clic (30 appels par
@@ -493,7 +499,7 @@ export default function StepLotSelection({ project }: Props) {
   const ecartes = phraseLotsEcartes(ditDesLots)
   const nonAlloti = phraseNonAlloti(ditDesLots)
   // Le compte, en une ligne sous le titre de la liste (plus de cases « Lots détectés 13 / Lots choisis 1 » avec une jauge).
-  const compte = `${lots.length} ${lots.length > 1 ? 'lots repérés' : 'lot repéré'} dans le dossier de l’acheteur · ${nbChoisis === 0 ? 'cochez au moins un lot pour lancer l’analyse' : nbChoisis > 1 ? `${nbChoisis} choisis` : '1 choisi'}`
+  const compte = `${consultes.length} ${consultes.length > 1 ? 'lots' : 'lot'} ${horsConsultation.length > 0 ? 'dans cette consultation' : `${consultes.length > 1 ? 'repérés' : 'repéré'} dans le dossier de l’acheteur`} · ${nbChoisis === 0 ? 'cochez au moins un lot pour lancer l’analyse' : nbChoisis > 1 ? `${nbChoisis} choisis` : '1 choisi'}`
 
   return (
     <>
@@ -516,7 +522,7 @@ export default function StepLotSelection({ project }: Props) {
 
       <GabaritEtape
         titre="Lots"
-        utilite={enDetection || sansDepot || chargementEchoue || rechercheArretee ? UTILITE : phraseCoutLots(lots.length)}
+        utilite={enDetection || sansDepot || chargementEchoue || rechercheArretee ? UTILITE : phraseCoutLots(consultes.length, horsConsultation.length > 0)}
         actionPrincipale={peutLire ? actionLire : undefined}
         actionsSecondaires={!peutLire || !aOuvrir ? undefined : seRouvre ? boutonAnalyser('secondaire') : boutonOuvrir('secondaire')}
         message={ouverture.isError
@@ -583,20 +589,35 @@ export default function StepLotSelection({ project }: Props) {
                 </SectionEtape>
               </>
             ) : (
-              <SectionEtape titre="Lots du dossier" description={compte}><ListeLots>{lots.map(carteLot)}</ListeLots></SectionEtape>
+              <SectionEtape titre="Lots du dossier" description={compte}><ListeLots>{consultes.map(carteLot)}</ListeLots></SectionEtape>
             )}
-            <SectionEtape titre="Ou tout le dossier">
-              <ListeLots>
-                <LotCard
-                  lot={{ id: 'all', nom: 'Analyser l’ensemble du dossier (tous les lots)' }}
-                  selected={selectedIds.has('all')}
-                  onSelect={() => toggleLot('all')}
-                  suivi={etatDansLaListe('all')}
-                  modifie={modifie('all')}
-                  pieces={piecesDuDossierEntier(documents)}
-                />
-              </ListeLots>
-            </SectionEtape>
+            {horsConsultation.length > 0 && (
+              <SectionEtape
+                titre={horsConsultation.length > 1 ? 'Lots hors de cette consultation' : 'Lot hors de cette consultation'}
+                description={phraseAutreConsultation(ditDesLots)}
+                action={
+                  <Bouton variante="lien" aria-expanded={horsVisibles} onClick={() => setHorsOuverts((o) => !o)}>
+                    {horsVisibles ? 'Replier' : horsConsultation.length > 1 ? `Afficher ces ${horsConsultation.length} lots` : 'Afficher ce lot'}
+                  </Bouton>
+                }
+              >
+                {horsVisibles && <ListeLots>{horsConsultation.map(carteLot)}</ListeLots>}
+              </SectionEtape>
+            )}
+            {(horsConsultation.length === 0 || suivis.has(TOUS)) && (
+              <SectionEtape titre="Ou tout le dossier">
+                <ListeLots>
+                  <LotCard
+                    lot={{ id: 'all', nom: 'Analyser l’ensemble du dossier (tous les lots)' }}
+                    selected={selectedIds.has('all')}
+                    onSelect={() => toggleLot('all')}
+                    suivi={etatDansLaListe('all')}
+                    modifie={modifie('all')}
+                    pieces={piecesDuDossierEntier(documents)}
+                  />
+                </ListeLots>
+              </SectionEtape>
+            )}
             <LigneCoutLots estimation={coutAffiche?.estimation} nbLots={coutAffiche?.nbLots ?? 0} enCalcul={coutEnCalcul} />
           </>
         ) : enDetection && recherche ? (

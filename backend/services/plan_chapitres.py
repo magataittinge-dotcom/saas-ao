@@ -171,7 +171,8 @@ def _redite(rubrique: dict, autres: Iterable[dict]) -> bool:
 def cadres_reunis(cadres: Iterable[dict]) -> list[dict]:
     """Les cadres joints au dossier qui font ensemble le plan, dans l'ordre de leurs numéros. Un acheteur en donne parfois un par critère
     (« Annexe critère 2 », « Annexe critère 3 »), tous à remplir ; le même cadre en deux formats, ou celui d'un autre lot, n'en est pas un
-    de plus. ``cadres`` : leurs listes, celle qu'on suit d'abord en premier ; ``groupe`` dit celles qui vont ensemble."""
+    de plus. Sans numéro, le mémoire technique vient avant le mémoire environnemental. ``cadres`` : leurs listes, celle qu'on suit d'abord
+    en premier ; ``groupe`` dit celles qui vont ensemble."""
     donnes = [l for l in cadres if l["plan"]]
     premier = next((l for l in donnes if len(l["parties"]) >= 2), donnes[0] if donnes else None)
     suivis = [premier] if premier else []
@@ -182,8 +183,8 @@ def cadres_reunis(cadres: Iterable[dict]) -> list[dict]:
         return []
     numeros = [[int(n) for n in p["numero"].split(".") if n.isdecimal()] for l in suivis for p in l["parties"][:1]]
     if all(numeros) and len(suivis) > 1:
-        suivis = [l for _, l in sorted(zip(numeros, suivis), key=lambda x: x[0])]
-    return suivis
+        return [l for _, l in sorted(zip(numeros, suivis), key=lambda x: x[0])]
+    return sorted(suivis, key=lambda l: "environnement" in fond(l["parties"][0]["source"].get("document") or ""))     # le technique d'abord
 
 
 def liste_du_plan(listes: list[dict]) -> dict | None:

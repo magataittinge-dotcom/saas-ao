@@ -37,9 +37,10 @@ _FORMATS = {".xlsx": 0, ".xlsm": 0, ".xls": 0, ".ods": 0, ".docx": 1, ".doc": 1,
 
 
 def decliner(lignes: list[ChecklistLine], trames: dict[str, list], *, lots: Iterable[str], lot_ouvert: str | None,
-             lots_du_rc: list[str]) -> list[ChecklistLine]:
+             lots_du_rc: list[str], reglements: Iterable[str] = ()) -> list[ChecklistLine]:
     """Les lignes lues dans le règlement, chacune avec la trame à remplir ; l'acte d'engagement et les tableaux de prix y sont
-    répétés pour chacun des `lots`. Sans lot ouvert (tout le dossier), ceux que les trames nomment s'y ajoutent."""
+    répétés pour chacun des `lots`. Sans lot ouvert (tout le dossier), ceux que les trames nomment s'y ajoutent. `reglements` : leurs
+    noms de fichier, la liste des pièces de l'offre s'y lit."""
     rendues: list[ChecklistLine] = []
     faites: set[str] = set()
     for ligne in lignes:
@@ -55,7 +56,7 @@ def decliner(lignes: list[ChecklistLine], trames: dict[str, list], *, lots: Iter
     for type_ in _PAR_LOT:
         if type_ not in faites:
             rendues += _par_lot(type_, [], trames.get(type_, []), lots, lot_ouvert, lots_du_rc)
-    rendues, sous_un_autre_nom = _le_meme_detail(rendues, lots_du_rc)
+    rendues, sous_un_autre_nom = _le_meme_detail(_sans_le_detail_du_cahier(rendues, set(reglements)), lots_du_rc)
     nommes = {t.id: [n for n in _tableaux_nommes(t) if n not in _DETAILS or t.id not in sous_un_autre_nom]
               for type_ in _TABLEAUX for t in trames.get(type_, [])}
     return _un_fichier_plusieurs_tableaux(rendues, nommes, _imprimes([t for type_ in _TABLEAUX for t in trames.get(type_, [])], nommes), lots_du_rc)
@@ -146,6 +147,15 @@ def _lignes_du_lot(type_, lot, demande, trames) -> list[ChecklistLine]:
     if len(a_remplir) < 2:
         return [replace(ligne, trame_id=t.id) for t in a_remplir] or [ligne]
     return [replace(ligne, trame_id=t.id, label=f"{libelle} : {PurePath(t.file_name).stem}") for t in a_remplir]
+
+
+def _sans_le_detail_du_cahier(lignes: list[ChecklistLine], reglements: set[str]) -> list[ChecklistLine]:
+    """Le règlement demande la DPGF et l'acheteur la donne à remplir ; un cahier écrit « un devis quantitatif estimatif détaillé, établi sur le
+    cadre joint » : c'est elle. Demandé par le règlement lui-même, ou à côté d'un bordereau, l'autre tableau garde sa ligne."""
+    servis = {l.scope for l in lignes if l.canonical_type in _DETAILS and l.trame_id and l.demandee_par & reglements}
+    avec_bordereau = {l.scope for l in lignes if l.canonical_type == "bpu"}
+    return [l for l in lignes if not (l.canonical_type in _DETAILS and not l.trame_id and l.scope in servis and l.demandee_par
+                                      and not l.demandee_par & reglements and not avec_bordereau & {l.scope, None})]
 
 
 def _le_meme_detail(lignes: list[ChecklistLine], lots_du_rc: list[str]) -> tuple[list[ChecklistLine], set[str]]:

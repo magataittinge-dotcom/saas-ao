@@ -42,7 +42,7 @@ test('la liste des lots ne marque que l\'exception ; « tout le dossier » ne di
   assert.match(tout, /2 pièces lues</)
   assert.doesNotMatch(tout, /pour ce lot/)
   // une liste (une surface, des filets), plus une grille de cartes ; plus de bande de cases avec une jauge
-  assert.match(lots, /<ListeLots>\{lots\.map\(carteLot\)\}<\/ListeLots>/)
+  assert.match(lots, /<ListeLots>\{consultes\.map\(carteLot\)\}<\/ListeLots>/)
   assert.doesNotMatch(lots, /colonnes=\{2\}|<BandeResume|jauge:/)
   // l'erreur ne garde ni résumé ni barre, et ne se dit qu'une fois
   assert.doesNotMatch(lots, /Les lots n’ont pas pu être lus|Aucun dossier déposé|ne sont pas touchés|n’est pas touché/)

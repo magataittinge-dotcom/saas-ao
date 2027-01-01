@@ -73,6 +73,19 @@ def _pas_etiquettes(largeur_semaine: float) -> int:
     return 104
 
 
+def _mois(nombre: int, un_mois: float, taille: float) -> tuple[int, list[tuple[str, ...]]]:
+    """(mois par case, les noms de chaque case, le plus long d'abord) : « Mois 3 », « M3 », et « M10-M12 » sur un long chantier, pour que les
+    derniers mois se lisent comme les premiers."""
+    for par in (1, 2, 3, 6, 12, 24):
+        cases = [(m, min(m + par - 1, nombre)) for m in range(1, nombre + 1, par)]
+        longs = [f"Mois {debut}" if debut == fin else f"Mois {debut} à {fin}" for debut, fin in cases]
+        courts = [f"M{debut}" if debut == fin else f"M{debut}-M{fin}" for debut, fin in cases]
+        for rang, noms, air in ((0, longs, 4), (1, courts, 2)):
+            if par * un_mois - 1 - air >= max((largeur(nom, taille, True) for nom in noms), default=0):
+                return par, [(*(longs[n], courts[n])[rang:], f"M{fin}") for n, (_, fin) in enumerate(cases)]
+    return nombre or 1, [(f"M1-M{nombre}",)]
+
+
 def gantt_svg(phases, th: Theme, *, paysage: bool | None = None) -> tuple[str, str, bool, float] | None:
     """(svg, texte alternatif, paysage, largeur_cm) ou None s'il n'y a rien à montrer. ``paysage`` : à la largeur d'une page couchée, ou
     debout ; None : selon sa durée."""
@@ -96,15 +109,13 @@ def gantt_svg(phases, th: Theme, *, paysage: bool | None = None) -> tuple[str, s
 
     # En-tête : mois relatifs puis numéros de semaine
     n_mois = math.ceil(duree / SEMAINES_PAR_MOIS) if duree >= 8 else 0
-    for m in range(n_mois):
-        xa = x0 + m * SEMAINES_PAR_MOIS * sw_
-        xb = x0 + min((m + 1) * SEMAINES_PAR_MOIS, duree) * sw_
+    par, noms = _mois(n_mois, SEMAINES_PAR_MOIS * sw_, taille_axe)
+    for n, dits in enumerate(noms):
+        xa = x0 + n * par * SEMAINES_PAR_MOIS * sw_
+        xb = x0 + min((n + 1) * par * SEMAINES_PAR_MOIS, duree) * sw_
         corps.append(r(xa + 0.5, 2, xb - xa - 1, 15, fill=th.accent_pale))
-        lib = f"Mois {m + 1}"
-        if largeur(lib, taille_axe, True) > xb - xa - 4:
-            lib = f"M{m + 1}"
-        if largeur(lib, taille_axe, True) <= xb - xa - 2:
-            corps.append(t((xa + xb) / 2, 13.2, lib, taille_axe, True, th.accent_fonce, "middle"))
+        if nom := next((nom for nom in dits if largeur(nom, taille_axe, True) <= xb - xa - 2), None):        # la dernière case peut être plus étroite
+            corps.append(t((xa + xb) / 2, 13.2, nom, taille_axe, True, th.accent_fonce, "middle"))
     k = _pas_etiquettes(sw_)
     for s in range(duree):
         if s % k == 0:
