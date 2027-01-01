@@ -39,6 +39,13 @@ def test_le_numero_suit_le_type_au_milieu_du_nom():
     assert _attaches(noms) == {noms[0]: ["1"], noms[1]: ["2"], noms[2]: ["7"]}
 
 
+def test_le_nom_de_l_operation_devant_le_numero_ne_le_cache_pas():
+    noms = ["BEFFROI_CB_1 VRD.pdf", "BEFFROI_CB_2-PAYSAGE.pdf", "BEFFROI_CB_6 CVC.xlsx", "BEFFROI_CB_7 PEINT.pdf"]
+    engagement = _p("1_TVX_AE VALANT CCAP.pdf", "acte_engagement_template")        # la première pièce, pas celle du lot 1
+    assert attacher([*map(_p, noms), engagement], LOTS) == {noms[0]: ["1"], noms[1]: ["2"], noms[2]: ["6"], noms[3]: ["7"]}
+    assert _attaches([*noms, "Cadre du BEFFROI.xlsx"]) == {} == _attaches(noms[:2])           # un nom d'une autre forme, ou deux noms : rien ne le dit
+
+
 @pytest.mark.parametrize("noms", [
     ["1_RC.pdf", "3_CCTP.pdf", "4_DPGF.xlsx"],                                                  # la troisième pièce, pas le lot 3
     ["02_CCTP_Rénovation peinture.pdf"],                                                        # seule de sa série : rien à recouper

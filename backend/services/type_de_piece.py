@@ -158,8 +158,8 @@ _INFORMATIONS = _regles(
                    r"| (?:reperages?|rapports?|dossiers?|constats?) (?:\w+ ){0,3}(?:amiante|plomb) | (?:reperages?|amiante|plomb) avant "),
     ("cctp", r" notices? (?:descriptives?|techniques?) (?:des? |du )?(?:travaux|ouvrages?|lots?) "),
     ("notice", r" notices? | etudes? (?:thermiques?|energetiques?|acoustiques?|hydrauliques?|d eclairement|(?:de )?(?:stabilite|desenfumage)) "),
-    # « 2649082380.264901RDT02-20261207.pdf », « RE_DT.58112903.1.envoi.pdf » : les récépissés des concessionnaires
-    ("dt", r"^ (?:\d+ )*dt (?:[a-z]{3}|$)| \d+r(?:dt|dict)\d\d |^ re (?:dt|dict) \d"),
+    # « 2649082380.264901RDT02-20261207.pdf », « RE_DT.58112903.1.envoi.pdf », « RDT.pdf », « GRDF.pdf » : les récépissés des concessionnaires
+    ("dt", r"^ (?:\d+ )*dt (?:[a-z]{3}|$)|^ (?:\d+ )*rdt |^ (?:grdf|enedis|erdf) $| \d+r(?:dt|dict)\d\d |^ re (?:dt|dict) \d"),
     ("planning", r" plannings? "),
     # Les calculs du bureau d'études de l'acheteur : le CCTP en reprend ce qui oblige
     ("information", r" (?:notes? (?:de )?calculs?|ndc) (?!.* (?:a|pour) (?:completer|remplir|renseigner|fournir|joindre) )| bilans? (?:de |des )?puissances? "))
@@ -187,6 +187,8 @@ _DESSINS = _regles(
              r"| synoptiques? | schemas? (?!directeurs? |(?:d )?organisation )"
              r"| details? (?!(?:financier|(?:de l |des |du |de |d )?(?:prix|couts?|quantites?|calculs?|offres?|notes?|notation)))"),
     ("rc", r" rdc "))                                                     # « RDC.pdf » ; un rez-de-chaussée porte un mot de plan
+# « Répartition CCTP - Niv 1.pdf » : un plan d'étage qui dit quel cahier traite chaque pièce, pas un cahier.
+_CLAUSES_DESSINEES = re.compile(r" (?:repartitions?|reperages?|localisations?|zonages?|limites?) (?:\w+ ){1,5}(?:niv|niveaux?|etages?|rdc|r) ?\d* $")
 # Rien d'autre que le dossier : « 2024-12 DCE complet.pdf ». Suivi d'autres mots, le nom ne dit pas ce que le fichier contient.
 _DOSSIER = re.compile(
     r"^ (?:\d+ )*(?:dce(?: (?:complet|entier|global|unique|final|definitif|signe|mapa|vdef|vf|v\d+|\d+))*|(?:dce )?dossier (?:de )?consultation(?: \w+)*) $")
@@ -240,7 +242,7 @@ def _d_apres_ses_mots(nom: str) -> str:
     if additif:
         return (None if additifs.repond(nom) else _premier(mots, _INFORMATIONS, _AMIANTE)) or TYPE_ADDITIF
     if pieces and not une_annexe:
-        return reunion(pieces)
+        return "plan" if _CLAUSES_DESSINEES.search(mots) else reunion(pieces)
     des_travaux = _DES_TRAVAUX.search(mots)
     if trouve := _premier(mots, _SOUS_TRAITANCE, _LISTES, _AVIS, _PRIX, _DESCRIPTIF, _QUANTITES, _MEMOIRE if word else (), _VISITE, _INFORMATIONS, _CALENDRIER,
                           () if des_travaux else _AMIANTE, _AUTORISATIONS):

@@ -94,13 +94,17 @@ def _numerotees(pieces: list, dits: dict, lots: list) -> dict:
                  for lot in lots if (numero := re.sub(r"^lot0*", "", str(lot.get("id") or "")))}
     if len(intitules) < 2:
         return {}
-    series: dict = defaultdict(list)
+    familles: dict = defaultdict(list)
     for piece in pieces:
         nom = re.sub(r"\.\w{2,4}$", "", piece.file_name or "")[:_NOM_MAX]
-        if lots_cites(nom) or dit_tous_les_lots(nom):
-            continue
-        if (lu := _numero(_jetons(nom))) and lu[1] in intitules:
-            series[(piece.type in types_portant("cctp"), lu[0])].append((piece, lu[1], _mots(nom)))
+        if not (lots_cites(nom) or dit_tous_les_lots(nom)):
+            familles[piece.type].append((piece, nom, _jetons(nom)))
+    series: dict = defaultdict(list)
+    for type_, famille in familles.items():
+        debut = _debut_commun([jetons for _piece, _nom, jetons in famille])
+        for piece, nom, jetons in famille:
+            if (lu := _numero(jetons[debut:])) and lu[1] in intitules:
+                series[(type_ in types_portant("cctp"), *jetons[:debut], lu[0])].append((piece, lu[1], _mots(nom)))
     return {piece.id: [numero] for serie in series.values() for piece, numero in _de_la_serie(serie, dits, intitules) if est_commune(dits[piece.id])}
 
 
@@ -121,6 +125,14 @@ def _de_la_serie(serie: list[tuple], dits: dict, intitules: dict[str, set[str]])
         rendues.append((piece, numero))
     assez = len({numero for piece, numero in rendues if piece.id in confirmes}) > 1 and 2 * len(confirmes) >= len(serie)
     return rendues if assez else []
+
+
+def _debut_commun(noms: list[list[str]]) -> int:
+    """« VAUBAN_CB_1 … », « VAUBAN_CB_2 … » : le nom de l'opération, que toutes répètent devant leur numéro. Zéro s'il ne les ouvre pas toutes."""
+    if len(noms) < 3:
+        return 0
+    debut = next((i for i, mots in enumerate(zip(*noms)) if len(set(mots)) > 1), 0)
+    return debut if all(jetons[debut].isdigit() for jetons in noms) else 0
 
 
 def _jetons(nom: str) -> list[str]:
