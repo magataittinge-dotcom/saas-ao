@@ -200,6 +200,66 @@ def test_les_deux_statuts_puis_les_memes_lignes_pour_tous():
                           "SIRET : 123 456 782 00012"]
 
 
+VIDE = "\u2002" * 5                                # un champ de formulaire Word, encore vide
+_LA_SIENNE = (f"Madame, Monsieur {VIDE}", f"agissant en qualité de {VIDE}",
+              f"pour le compte de la Société {VIDE} (Intitulé complet et forme juridique de la Société)", "☐ Groupement de producteurs agricoles\t☐ Artisan",
+              f"ayant son siège social à {VIDE}", f"N° S.I.R.E.T. (14 chiffres) {VIDE}")
+TROIS_RUBRIQUES = (
+    "Article 1er – CONTRACTANT", "Veuillez compléter la rubrique vous concernant :",
+    "Vous êtes une entreprise individuelle", "Je soussigné,", f"Madame, Monsieur {VIDE}", "agissant en mon nom personnel,", f"domicilié à {VIDE}",
+    f"N° S.I.R.E.T. (14 chiffres) {VIDE}",
+    "Vous êtes une société (ou un groupement d’intérêt économique)", "Nous soussignés,", *_LA_SIENNE,
+    "Vous êtes un groupement d’opérateurs économiques", "Remplir ici les informations relatives au mandataire.", *_LA_SIENNE,
+    "Article 4 - PAIEMENTS", "Cotraitant 1 (Mandataire)", f"Au nom de : {VIDE}", "Cotraitant 2", f"Au nom de : {VIDE}",
+    "Article 7 – SIGNATURE DU CANDIDAT", f"La société {VIDE}, représentée par {VIDE}",
+    "ANNEXE N° 1 À L’ACTE D’ENGAGEMENT", "OPÉRATEURS ÉCONOMIQUES MEMBRES DU GROUPEMENT CANDIDAT", "Cotraitant n° 1",
+    f"Nom commercial et dénomination sociale {VIDE}", f"Numéro de téléphone {VIDE}", f"Numéro de SIRET {VIDE}")
+
+
+def _ecrites(*blocs, qui=SOCIETE) -> dict[int, str]:
+    """Les lignes que Synorix a changées, par leur rang."""
+    return {i: lue for i, (lue, vierge) in enumerate(zip(_lignes(*blocs, qui=qui), blocs)) if lue != vierge}
+
+
+def test_trois_rubriques_la_societe_ne_remplit_que_la_sienne():
+    """« Vous êtes une entreprise individuelle », « une société », « un groupement » (vu sur un vrai acte d'engagement) : seule l'adresse
+    s'écrivait dans l'acte, et le SIRET partait dans l'annexe des cotraitants."""
+    assert _ecrites(*TROIS_RUBRIQUES) == {
+        10: "Madame, Monsieur Camille Martin", 11: "agissant en qualité de Gérante",
+        12: "pour le compte de la Société SARL Menuiserie Dupont (Intitulé complet et forme juridique de la Société)",
+        14: "ayant son siège social à 12 rue des Tilleuls 56100 Lorient", 15: "N° S.I.R.E.T. (14 chiffres) 123 456 782 00012",
+        30: "La société SARL Menuiserie Dupont, représentée par Camille Martin"}
+
+
+def test_trois_rubriques_l_entrepreneur_individuel_ne_remplit_que_la_sienne():
+    assert list(_ecrites(*TROIS_RUBRIQUES, qui=ARTISAN)) == [4, 6, 7, 30]
+
+
+def test_trois_rubriques_sans_la_forme_juridique_aucune():
+    r = _remplir(*TROIS_RUBRIQUES, qui={**SOCIETE, "forme": ""})
+    assert r.a_renseigner == ["forme juridique"]
+    assert list(_ecrites(*TROIS_RUBRIQUES, qui={**SOCIETE, "forme": ""})) == [30]
+
+
+def test_une_seule_rubrique_n_est_pas_un_choix():
+    """« Vous êtes une société » sans autre rubrique : rien à choisir, le formulaire se lit comme les autres."""
+    assert list(_ecrites("Vous êtes un groupement d’opérateurs économiques", "Identification du candidat", f"Raison sociale : {VIDE}")) == [2]
+
+
+@pytest.mark.parametrize("titre, sous_titre, remplie", [
+    ("ANNEXE N° 1", "Cette annexe est à renseigner par les entrepreneurs candidatant en groupement", False),
+    ("ANNEXE N° 2", "À remplir en cas de groupement conjoint", False),
+    ("ANNEXE N° 3 – Désignation des cotraitants", "Le candidat :", False),
+    ("ANNEXE N° 4 – Fiche de contact", "Le candidat :", True)])
+def test_l_annexe_des_groupements_reste_vide(titre, sous_titre, remplie):
+    assert bool(_ecrites(titre, sous_titre, f"Raison sociale : {VIDE}", f"SIRET : {VIDE}")) is remplie
+
+
+@pytest.mark.parametrize("sigle, ecrit", [("N° S.I.R.E.T.", "123 456 782 00012"), ("N° S.I.R.E.N.", "123 456 782"), ("Code A.P.E.", "4332A")])
+def test_un_sigle_ecrit_lettre_par_lettre(sigle, ecrit):
+    assert _ecrites("Identification du candidat", f"{sigle} : {VIDE}") == {1: f"{sigle} : {ecrit}"}
+
+
 # ── À qui parle une ligne ─────────────────────────────────────────────────────
 
 def test_ni_l_acheteur_ni_le_cotraitant_ni_le_sous_traitant():
