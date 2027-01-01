@@ -566,11 +566,14 @@ def test_le_client_dit_qu_une_piece_est_un_additif(client, dossier):
 
 
 QUESTIONS = "Questions\nN°\tQuestion\tRéponse\n1\tPeut-on visiter ?\tOui, au plus tard le 19/03/2027 pour la remise des offres.\nArticle 9 : Joindre un planning détaillé."
+SURFACES = "Tableau des surfaces et linéaires\nDésignation\tNature\tSurface / ml\tréférences CCTP\nParvis\tDalles granit\t110 m2\tarticle 3.3"
 PRIX = "Lot 1\nDésignation\tUnité\tQuantité\tPrix unitaire\nBéton\tm3\t12\t"
 
 
 @pytest.mark.parametrize("nom,type_,texte,part", [
     ("Questions réponses.xlsx", "additif", QUESTIONS, True), ("Additif n°1.xlsx", "additif", PRIX, False), ("Quantités.xlsx", "autre", QUESTIONS, False),
+    ("Tableau des surfaces.xls", "notice", SURFACES, True), ("Tableau des surfaces.xls", "notice", SURFACES + "\t4 200 €", False),
+    ("Tableau des surfaces.xls", "notice", PRIX, False),
     ("Additif.pdf", "additif", ADDITIF, True), ("Additif.pdf", "additif", "[document volumineux - Additif.pdf]", False), ("Additif.pdf", "additif", None, False)])
 def test_un_tableur_de_prix_ne_part_jamais_a_l_ia(nom, type_, texte, part):
     assert envoyable(_doc(nom, type_=type_, texte=texte)) is part

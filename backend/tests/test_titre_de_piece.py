@@ -249,6 +249,8 @@ _CONTRAT = ("Commune de Valfleury|Contrat|Montant HT :|Pièces contractuelles|Le
     ("Lot 3.xlsx", "Désignation\tU\tQuantité\tP.U.\tMontant|Terrassement\tm3\t120\t\t", "dpgf_template"),
     ("Lot 3.xlsx", "REGLEMENT DE LA CONSULTATION|Contact\tTéléphone", "autre"), ("Lot 3.xlsx", "Ouvrage\tUnité\tQuantité|Enduit\tm2\t12", "dpgf_template"),
     # Une nomenclature, des analyses de sol, un calcul RE2020 ne se chiffrent pas
+    ("Tableau des surfaces.xls", "Désignation\tU\tQuantité|Parvis\tm2\t110", "dpgf_template"),
+    ("Tableau des surfaces.xls", "Désignation\tNature\tSurface / ml|Parvis\tGranit\t110 m2", "notice"),
     ("Monte-charge.xlsx", "Repère\tDésignation\tFabricant\tQuantité|A1\tTreuil\tX\t1", "autre"),
     ("Résultats.xlsx", "Désignation d'échantillon\tUnité\tP01\tP05|Arsenic\tmg/kg\t12\t9", "autre"),
     ("Composants.xlsx", "Nom\tLot\tQuantité\tImpact CO2 total\tDurée de vie|Dalle\t2\t12\t340\t50", "autre"),
