@@ -59,6 +59,16 @@ def test_ce_que_les_autres_lots_mettent_a_sa_charge():
     assert "CLAUSES DES AUTRES LOTS" not in _pour("lot2", _cahier())[0].extracted_text
 
 
+def test_ce_que_chaque_chapitre_recopie_se_lit_une_fois():
+    """La liste des lots concernés par l'amiante revient en tête de chaque chapitre ; un passage qui n'est pas le même reste."""
+    liste = _CORPS[:700] + "\nINTERVENTION EN SOUS-SECTION 4\nLots concernés :\nLot 03\nLot 04\n" + _CORPS[:900]
+    chapitres = {f"lot{n}": [_page(f"CCTP - LOT 0{n} - Page {p} / 4", corps=liste if p == 2 else _CORPS) for p in (1, 2, 3, 4)] for n in (1, 2)}
+    chapitres["lot1"][2] = _page("CCTP - LOT 01 - Page 3 / 4", corps=_CORPS[:700] + "\nRéservations à la charge du lot 04.\n" + _CORPS[:4000])
+    texte = _pour("lot4", _cahier(**chapitres))[0].extracted_text
+    assert texte.count("INTERVENTION EN SOUS-SECTION 4") == 1 and "[Page 5, clauses du lot 1]" in texte
+    assert "Réservations à la charge du lot 04." in texte
+
+
 def test_ce_que_disent_les_autres_lots_reste_borne():
     bavard = _cahier(lot1=[_page(f"CCTP - LOT 01 - GROS ŒUVRE - Page {n} / 30", "Regards à la charge du lot « VRD ».") for n in range(30)])
     ailleurs = _pour("lot4", bavard)[0].extracted_text.partition("=== CE QUE LES CLAUSES")[2]

@@ -255,8 +255,10 @@ def _rang(numero: str) -> tuple[int, str]:
 # ─── Ce que les autres lots disent de lui ─────────────────────────────────────
 
 def _a_sa_charge(pages: list[str], lots: list[Optional[str]], cible: LotCible, de_tous: bool) -> list[str]:
-    """Les passages des pages des autres lots qui nomment celui-ci, puis (`de_tous`) ceux qui parlent de tous, chacun sous la page d'où il vient."""
+    """Les passages des pages des autres lots qui nomment celui-ci, puis (`de_tous`) ceux qui parlent de tous, chacun sous la page d'où il vient. Une
+    liste des lots que chaque chapitre recopie se lit une fois."""
     passages: list[tuple[int, int, str]] = []
+    dits: set[str] = set()
     reste = _AILLEURS_MAX
     for mentions in (lambda page: [m.start() for m in _LOT_DIT.finditer(page) if _le_nomme(m["suite"], cible)],
                      lambda page: [m.start() for m in _DE_TOUS.finditer(page)] if de_tous else []):
@@ -266,9 +268,12 @@ def _a_sa_charge(pages: list[str], lots: list[Optional[str]], cible: LotCible, d
             deja = [(debut, debut + len(texte)) for page_lue, debut, texte in passages if page_lue == n]
             for debut, fin in _autour(page, [place for place in mentions(page) if not any(a <= place <= b for a, b in deja)]):
                 passage = page[debut:fin]
+                if _sans_blancs(passage) in dits:
+                    continue
                 if len(passage) > reste:
                     break
                 reste -= len(passage)
+                dits.add(_sans_blancs(passage))
                 passages.append((n, debut, passage))
     return [f"[Page {n}, clauses du lot {lots[n - 1]}]\n{passage.strip()}" for n, _debut, passage in sorted(passages)]
 
