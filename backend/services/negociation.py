@@ -29,7 +29,7 @@ _PREVUE = re.compile(r"\b(?:engagera|menera|organisera|conduira|ouvrira|proceder
 _AVEC = re.compile(r"\b(?:avec|aupres de)\s+(?=(?:tou(?:s|te)|les?|l.ensemble|(?:au )?(?:minimum|maximum)|au (?:moins|plus)|un|une|\d|trois|quatre|deux|cinq)\b)")
 _AU_MOINS = re.compile(r",\s*(au (?:minimum|maximum|moins|plus)),", re.I)
 _CANDIDATS = re.compile(r"\b(?:candidats?|soumissionnaires?|entreprises?|societes?|concurrents?|offres?)\b")
-_FIN_DE_QUI = re.compile(r"[,;:.(]|\s(?:ayant|dont|sous reserve|conformement|en application|ou d.attribuer|a l.issue|par lot|au vu|apres|avant|de (?:ce|chaque) lot)\b")
+_FIN_DE_QUI = re.compile(r"(?<!\d),|,(?! ?\d{1,2}(?:,| et\b| ou\b))|[;:.(]|\s(?:ayant|dont|sous reserve|conformement|en application|ou d.attribuer|a l.issue|par lot|au vu|au regard|apres|avant|de (?:ce|chaque) lot)\b")
 _REGARDEES, _QUI, _PHRASE = 40, 90, 400
 
 
