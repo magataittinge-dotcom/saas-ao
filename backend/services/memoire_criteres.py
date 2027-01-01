@@ -262,13 +262,47 @@ def _plat(texte: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", _sans_accents(texte)))
 
 
+def _pesees(critere: Any) -> list[float] | None:
+    """Les poids de tous ses sous-critères ; None s'il en manque un, ou le sien."""
+    if not isinstance(critere, dict) or not isinstance(critere.get("poids"), (int, float)) or not isinstance(critere.get("sous_criteres"), list):
+        return None
+    poids = [s.get("poids") for s in critere["sous_criteres"] if isinstance(s, dict)]
+    return poids if poids and all(isinstance(p, (int, float)) for p in poids) else None
+
+
+def ramenes_a_la_note(criteres: Any) -> Any:
+    """Les critères, chaque sous-critère avec ce qu'il pèse dans la note entière. « Valeur technique 35 % », dont « le planning 50 % » : 50 % de
+    ces 35, et non de la note ; « technique 30 %, environnement 10 % », chacun en cinq notes sur 4 : six et deux pour cent. Un compte qui ne
+    dépasse pas celui du critère reste tel quel : il peut manquer un sous-critère."""
+    if not isinstance(criteres, list):
+        return criteres
+    comptes: dict[float, set[float]] = {}
+    for c in criteres:
+        if poids := _pesees(c):
+            comptes.setdefault(round(sum(poids), 1), set()).add(c["poids"])
+
+    def ramene(c: Any) -> Any:
+        poids = _pesees(c)
+        total = round(sum(poids), 1) if poids else 0
+        if not total or abs(total - c["poids"]) <= 0.5 or total < c["poids"] and len(comptes[total]) < 2:
+            return c
+        return {**c, "sous_criteres": [{**s, "poids": _sans_zero(s["poids"] * c["poids"] / total)} if isinstance(s, dict) else s for s in c["sous_criteres"]]}
+
+    return [ramene(c) for c in criteres]
+
+
+def _sans_zero(nombre: float) -> float | int:
+    arrondi = round(nombre, 1)
+    return int(arrondi) if arrondi == int(arrondi) else arrondi
+
+
 def _unites(criteres: Any) -> list[tuple[str, str, float | int | None]]:
     """(critère, nom, poids) des unités de notation hors prix : les sous-critères, ou le critère lui-même
     quand il n'en a pas."""
     unites = []
     if not isinstance(criteres, list):
         return unites
-    for c in criteres:
+    for c in ramenes_a_la_note(criteres):
         if not isinstance(c, dict) or not isinstance(c.get("nom"), str) or _est_prix(c["nom"]):
             continue
         sous = c.get("sous_criteres")
@@ -280,6 +314,22 @@ def _unites(criteres: Any) -> list[tuple[str, str, float | int | None]]:
         else:
             unites.append((c["nom"], c["nom"], c.get("poids") if isinstance(c.get("poids"), (int, float)) else None))
     return unites
+
+
+def parts_non_dites(criteres: Any) -> dict[tuple[str, str], float]:
+    """Ce que pèse un sous-critère dont le règlement ne dit que le critère : « Environnement (5 %) : chantier propre, déchets », la moitié de
+    ces 5 chacun. Jamais affiché : le règlement ne l'écrit pas."""
+    poids = {c["nom"]: c.get("poids") for c in criteres if isinstance(c, dict) and isinstance(c.get("nom"), str)} if isinstance(criteres, list) else {}
+    siens: dict[str, list[tuple[str, float | int | None]]] = {}
+    for critere, nom, sien in _unites(criteres):
+        siens.setdefault(critere, []).append((nom, sien))
+    parts = {}
+    for critere, unites in siens.items():
+        tus = [nom for nom, sien in unites if sien is None]
+        reste = (poids[critere] if isinstance(poids[critere], (int, float)) else 0) - sum(sien for _nom, sien in unites if sien is not None)
+        if tus and reste > 0:
+            parts |= {(critere, nom): reste / len(tus) for nom in tus}
+    return parts
 
 
 def unites_precises(criteres: Any) -> list[tuple[str, str, float | int | None]]:

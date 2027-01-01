@@ -907,7 +907,8 @@ def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: lis
     try:
         pieces = pieces_recues(db, project_id).filter(ProjectDocument.type.in_((*types_portant("rc", "ccap", "cctp"), TYPE_AE, TYPE_ADDITIF))).all()
         communes = [d for d in pieces if d.type in (TYPE_AE, TYPE_ADDITIF) or est_commune(d.related_lots)]
-        points = pe.precedes(pe.normaliser(infos.get(pe.CLE_INFOS), faits=pe.faits_connus(criteres, infos)), pe.du_texte(communes))
+        points = pe.sans_reponse_ecrite(pe.normaliser(infos.get(pe.CLE_INFOS), faits=pe.faits_connus(criteres, infos)), pe.preparation_ecrite(communes))
+        points = pe.precedes(points, pe.du_texte(communes))
         coupees = piece_ecourtee.questions(communes)
         if points:
             texts, paths, rangs = _build_anchor_docs(db, project_id, COMMUN, ecartees)

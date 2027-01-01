@@ -20,7 +20,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from services.memoire_criteres import (
-    PARTIES, _THEMES, _racines, _racines_precises, detailles, id_du_critere, qui_servent, theme_de, unites_precises,
+    PARTIES, _THEMES, _racines, _racines_precises, detailles, id_du_critere, parts_non_dites, qui_servent, theme_de, unites_precises,
 )
 from services.structure_memoire import MODELE
 from services.sujets_memoire import sujets
@@ -164,7 +164,7 @@ def rattacher_criteres(plan: list[dict], criteres: Any, attendues: Iterable[dict
         else:
             # où proposer d'ajouter une partie pour lui
             a_couvrir.append({**fiche, "partie": partie_proche(racines), "chapitre": chapitre_proche(plan, racines)})
-    return {"par_partie": par_partie, "a_couvrir": a_couvrir, "total": total, "servis": servis}
+    return {"par_partie": par_partie, "a_couvrir": a_couvrir, "total": total, "servis": servis, "parts": parts_non_dites(criteres)}
 
 
 # ── Validation ────────────────────────────────────────────────────────────────

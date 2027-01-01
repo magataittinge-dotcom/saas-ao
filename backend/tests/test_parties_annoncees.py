@@ -132,6 +132,34 @@ def test_les_rubriques_du_cadre_dans_l_ordre_de_l_acheteur(texte, attendues):
             assert (numero, titre) in sous[parent]
 
 
+REPONSES_ANNONCEES = (
+    "CADRE DE RÉPONSE\nRaison sociale\nLe nombre de pages est limité à 4 pages recto.\nCritère\tComplément\n1. Prix (55 %)\tNote maximale x moins-disant\n"
+    "A compléter dans les documents financiers  Joindre un devis détaillé\n2. Valeur technique (40 %)\nRéponse à détailler par sous-critère :\n"
+    "- Sous-critère 1 - Pertinence de la méthode sur le chantier (30 pts)\nChaque entreprise présente la note envisagée.\n"
+    "- La méthode en site occupé,\n- L’information des occupants,\nRéponse du candidat :\n"
+    "- Sous-critère n°2 - Qualité des matériaux (10 pts)\n- Mise en œuvre des finitions,\n- Réglage des installations.\nRéponse du candidat :\n"
+    "3. Démarche environnementale (5 %)\nDétails des actions de l'entreprise pour un chantier propre.\nRéponse du candidat :\n")
+
+
+def test_chaque_reponse_du_candidat_est_un_chapitre_celui_du_titre_note_au_dessus():
+    """Des puces, puis « 3. Démarche environnementale » sans puce : sans la règle, neuf chapitres à plat et le troisième critère oublié."""
+    parties = _listes(REPONSES_ANNONCEES, cadre=True)[0]["parties"]
+    assert [p["libelle"] for p in parties] == ["Pertinence de la méthode sur le chantier", "Qualité des matériaux", "Démarche environnementale"]
+    assert [[s["libelle"].rstrip(",.") for s in p["sous"]] for p in parties] == [
+        ["La méthode en site occupé", "L’information des occupants"], ["Mise en œuvre des finitions", "Réglage des installations"], []]
+    t = Texte(REPONSES_ANNONCEES)
+    assert pa.rubriques_du_cadre(t)[0].texte == ["Chaque entreprise présente la note envisagée."]
+
+
+def test_une_reponse_sans_titre_note_laisse_la_lecture_habituelle():
+    """Une des réponses n'a pas de titre à elle : on ne sait pas ce qu'elle attend, la règle se tait."""
+    sans = REPONSES_ANNONCEES.replace("3. Démarche environnementale (5 %)", "3. Démarche environnementale")
+    seule = REPONSES_ANNONCEES.split("- Sous-critère n°2")[0]
+    for texte in (sans, seule):
+        t = Texte(texte)
+        assert pa._reponses_annoncees(t, list(t.lignes(0, len(texte)))) == []
+
+
 def test_un_cadre_dont_l_acheteur_a_retire_des_rubriques():
     parties = _listes("1. Moyens humains\n3. Méthodologie\n6. Planning\n", cadre=True)[0]["parties"]
     assert [(p["numero"], p["libelle"]) for p in parties] == [("1", "Moyens humains"), ("3", "Méthodologie"), ("6", "Planning")]

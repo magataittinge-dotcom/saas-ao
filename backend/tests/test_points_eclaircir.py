@@ -88,7 +88,10 @@ def test_la_meme_question_en_d_autres_mots_ne_se_pose_qu_une_fois_meme_tiree_d_u
      "Pourriez-vous préciser si la durée de 21 mois s'ajoute au délai d'exécution des travaux ?", 2),
     ("Pourriez-vous préciser si les 7 mois estimatifs incluent la période de préparation de 6 semaines, et quel calendrier suivre ?",
      "Pourriez-vous préciser si la durée de 7 mois inclut la période de préparation de chantier, et quelle est sa durée ?", 1),
-    ("Pourriez-vous préciser si les 7 mois comprennent la préparation ?", "Pourriez-vous préciser si la préparation du lot 2 dure 4 semaines ?", 2)])
+    ("Pourriez-vous préciser si les 7 mois comprennent la préparation ?", "Pourriez-vous préciser si la préparation du lot 2 dure 4 semaines ?", 2),
+    ("Pourriez-vous préciser l'identité du maître d'œuvre et, le cas échéant, de l'OPC ?",
+     "Pourriez-vous préciser l’identité du maître d’œuvre chargé de la réception ?", 1),
+    ("Pourriez-vous préciser l'identité du maître d'œuvre ?", "Pourriez-vous préciser le nom du coordonnateur SPS ?", 2)])
 def test_deux_questions_sur_le_meme_delai_n_en_font_qu_une(un, deux, combien):
     """Vu sur deux vrais dossiers : le délai demandé sur le règlement, puis sur le CCAP."""
     assert len(pe.fusionner([{"question": un}], [{"question": deux}])) == combien
@@ -154,6 +157,22 @@ def test_elle_passe_la_premiere_et_remplace_celle_du_modele():
     assert pe.precedes([sienne], []) == [sienne]
 
 
+@pytest.mark.parametrize("ccap, duree", [
+    ("Le contrat prévoit une période de\npréparation de 2 semaines à compter d'un ordre de service.", "2 semaine"),
+    ("La période de préparation est de deux (2) mois.", "2 mois"), ("Période de préparation : 30 jours", "30 jour"),
+    ("Une période de préparation est prévue.", None), ("Période de préparation de 2 semaines. Phase de préparation de 30 jours.", None),
+])
+def test_la_duree_de_la_preparation_ne_se_demande_pas_quand_le_dossier_l_ecrit(ccap, duree):
+    """« 14 semaines (hors congés et prépa) » au règlement, « une période de préparation de 2 semaines » au CCAP."""
+    pieces = [SimpleNamespace(extracted_text="Délai 14 semaines (hors congés et prépa)"), SimpleNamespace(extracted_text=ccap), SimpleNamespace(extracted_text=None)]
+    assert pe.preparation_ecrite(pieces) == duree
+    demandee = {"question": "Pourriez-vous préciser la durée de la période de préparation exclue du délai de 14 semaines ?"}
+    autre = {"question": "Pourriez-vous préciser si la préparation se fait sur site occupé ?"}
+    assert pe.sans_reponse_ecrite([demandee, autre], duree) == ([autre] if duree else [demandee, autre])
+    contredite = {"question": "Pourriez-vous préciser la durée de la période de préparation, 2 semaines au CCAP et 2 mois au planning ?"}
+    assert duree == "30 jour" or pe.sans_reponse_ecrite([contredite], duree) == [contredite]
+
+
 # ── La route ─────────────────────────────────────────────────────────────────
 
 @pytest.fixture
@@ -203,6 +222,15 @@ def test_preparer_enregistre_ancre_et_ne_decompte_aucune_unite(client, db_sessio
     assert db_session.query(QuotaConsumption).count() == 0
     ligne = db_session.query(CoutIA).filter(CoutIA.usage == "points_a_eclaircir").one()
     assert (ligne.modele, ligne.jetons_entree, ligne.jetons_sortie, ligne.reference) == (modeles.modele_pour(pe._ROLE), 4200, 600, PID)
+
+
+def test_la_question_dont_le_dossier_donne_la_reponse_n_est_pas_gardee(client, db_session, test_org, modele):
+    _projet(db_session, test_org.id)
+    ccap = db_session.query(ProjectDocument).filter_by(type="ccap").one()
+    ccap.extracted_text += "\nLe contrat prévoit une période de préparation de 2 semaines."
+    db_session.commit()
+    modele["sortie"] = [Q1, {**Q1, "question": "Pourriez-vous préciser la durée de la période de préparation ?"}]
+    assert [p["question"] for p in client.post(f"/api/projects/{PID}/points-a-eclaircir").json()["points"]] == [Q1["question"]]
 
 
 def test_seuls_les_extraits_utiles_partent_au_modele_jamais_la_grille_de_prix(client, db_session, test_org, modele):

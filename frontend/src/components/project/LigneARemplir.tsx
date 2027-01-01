@@ -26,7 +26,7 @@ import { api } from '@/services/api'
 import type { ChecklistItem } from '@/types'
 
 /** Ce que le serveur accepte d'un document rempli (routers/candidature.py). */
-export const FORMATS_REMPLIS = '.pdf,.docx,.doc,.odt,.xlsx,.xlsm,.xls,.ods'
+export const FORMATS_REMPLIS = '.pdf,.docx,.doc,.odt,.rtf,.xlsx,.xlsm,.xls,.ods'
 /** Hors tableau de prix, une photo aussi : l'attestation de visite se signe sur le chantier. Elle est rangée en PDF. */
 export const FORMATS_SIGNES = `${FORMATS_REMPLIS},.jpg,.jpeg,.png`
 
@@ -76,6 +76,7 @@ function provenance(item: ChecklistItem, prerempli: boolean, tableauFourni?: str
   if (tableauFourni) return `Ce tableau n’est pas dans le dossier, qui contient «\u00a0${tableauFourni}\u00a0»\u00a0: demandez à l’acheteur lequel remettre.`
   if (item.modele_acheteur) return 'Modèle de l’acheteur, à lui demander s’il n’est pas dans le dossier'
   if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return `Modèle officiel (ministère de l’Économie)${prerempli ? ', prérempli par Synorix' : ''}`
+  if (item.phase === 'attribution') return 'Document de l’acheteur, remis à l’entreprise retenue'
   return estTableauDePrix(item) ? 'Aucune trame repérée dans le dossier\u00a0: demandez-la à l’acheteur, ou déposez votre propre tableau.' : 'À demander au maître d’ouvrage'
 }
 

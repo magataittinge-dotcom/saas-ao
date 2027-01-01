@@ -11,7 +11,7 @@ class PdfConverter:
     """Convertit les fichiers DOCX, XLSX, DOC, XLS en PDF via LibreOffice (services/libreoffice_isole.py :
     profil jetable, environnement minimal, une conversion à la fois, délai, plafond de mémoire, sans réseau)."""
 
-    CONVERTIBLE_EXTENSIONS = {'.docx', '.doc', '.xlsx', '.xls', '.odt', '.ods', '.pptx', '.ppt'}
+    CONVERTIBLE_EXTENSIONS = {'.docx', '.doc', '.xlsx', '.xls', '.odt', '.rtf', '.ods', '.pptx', '.ppt'}
 
     @staticmethod
     def can_convert(filename: str) -> bool:

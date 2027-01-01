@@ -1,4 +1,4 @@
-"""Les tableaux d'un Word (.docx, .doc, .odt), chaque cellule à sa place, vide comprise.
+"""Les tableaux d'un Word (.docx, .doc, .odt, .rtf), chaque cellule à sa place, vide comprise.
 
 Le texte d'une pièce (`document_processor.texte_word`) saute les cellules vides : assez pour lire un règlement, pas pour voir qu'un prix
 n'est pas écrit. À appeler dans le processus de lecture (`extraction_processus.tableaux_du_fichier`) : le fichier vient d'un client."""
@@ -10,6 +10,7 @@ from services import document_processor as docx
 from services import lecture_odt as odt
 from services.garde_archives import controler_archive_office
 from services.lecture_doc import rangees_doc
+from services.lecture_rtf import est_un_rtf, rangees_rtf
 from services.ole2 import SIGNATURE as SIGNATURE_OLE2
 
 Rangee = List[Optional[str]]                # une cellule vide, ou couverte par une fusion : None
@@ -36,9 +37,9 @@ def blocs(chemin: str) -> List[Bloc]:
 
 def _blocs(chemin: str) -> Iterator[Bloc]:
     with open(chemin, "rb") as f:
-        if f.read(8) == SIGNATURE_OLE2:
+        if (tete := f.read(8)) == SIGNATURE_OLE2 or est_un_rtf(tete):
             f.seek(0)
-            yield from _en_tableaux(rangees_doc(f.read()))
+            yield from _en_tableaux((rangees_rtf if est_un_rtf(tete) else rangees_doc)(f.read()))
             return
     controler_archive_office(chemin)
     with zipfile.ZipFile(chemin) as archive:

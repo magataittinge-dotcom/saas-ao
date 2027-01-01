@@ -149,7 +149,7 @@ def _word_95() -> bytes:
 
 @pytest.mark.parametrize("octets", [
     word97(REGLEMENT, chiffre=True), _word_95(),
-    ole2({"Workbook": bytes(5000)}), b"{\\rtf1 Article 1}", b"<html><body>Article 1", b"\xd0\xcf\x11\xe0old word", b"",
+    ole2({"Workbook": bytes(5000)}), b"{\\rtf1" + b"{" * 5000, b"<html><body>Article 1", b"\xd0\xcf\x11\xe0old word", b"",
 ])
 @pytest.mark.parametrize("nom", ["CCAP.doc", "CCAP.docx"])
 def test_un_word_qui_ne_se_lit_pas_dit_quoi_faire(octets, nom):

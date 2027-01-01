@@ -57,7 +57,7 @@ def plan_enregistre(db: Session, project, lot: str) -> Optional[PlanMemoire]:
 
 def en_word(nom: Optional[str]) -> bool:
     """Le mémoire peut s'écrire dans ce fichier (``services/cadre_acheteur.py``)."""
-    return (nom or "").lower().endswith((".docx", ".doc", ".odt"))
+    return (nom or "").lower().endswith((".docx", ".doc", ".odt", ".rtf"))
 
 
 def _cadres(retenus: list[ProjectDocument]) -> list[ProjectDocument]:

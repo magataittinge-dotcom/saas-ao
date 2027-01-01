@@ -9,6 +9,7 @@ export const FORMATS_REDIGES = {
   'application/msword': ['.doc'],
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
   'application/vnd.oasis.opendocument.text': ['.odt'],
+  'application/rtf': ['.rtf'],
 }
 export const NOMS_REDIGES = 'PDF, Word ou OpenDocument'
 

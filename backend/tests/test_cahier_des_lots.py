@@ -91,6 +91,48 @@ def test_un_lot_qui_ne_se_nomme_qu_a_sa_couverture_se_lit_entre_ses_voisins():
     assert len(_pour("lot3", muet)) == 1
 
 
+# Des titres seulement : celui du lot 1 est resté au bas de la page d'avant, celui du lot 4 n'a pas de numéro, et le sommaire se trompe de lot.
+TITRES = {"lot1": "LOT 1 - GROS OEUVRE", "lot2": "LOT 2- PEINTURE", "lot3": "LOT 3 PRESCRIPTIONS TECHNIQUES GENERALES", "lot4": "Lot - VOIRIES RESEAUX DIVERS /"}
+
+
+def _a_titres(fin=(), **change):
+    titres = TITRES | change
+    sommaire = _page("SOMMAIRE", "\n".join(f"{titre} ........................ {n * 3}" for n, titre in enumerate(titres.values(), 2)).replace("LOT 3", "LOT 4"))
+    corps = {"lot1": ("Attentes en façade.", "TRAVAUX COMMUNS A L’ENSEMBLE DU CHANTIER\nChaque entreprise trie ses déchets.", "Percements."),
+             "lot2": ("Impression et deux couches.", "", ""), "lot3": ("Tubes en cuivre écroui.", "", ""), "lot4": ("Grave non traitée.",) * 3}
+    parties = [_page(f"Page {n}", "PRESCRIPTIONS COMMUNES", _CORPS.replace(". ", ".\n")) for n in (1, 2, 3)]
+    parties[-1] += f"\n{titres['lot1']}"
+    for lot, textes in corps.items():
+        parties += [_page(titres[lot] if lot != "lot1" and n == 0 else "Page", texte) for n, texte in enumerate(textes)]
+    return PAGE.join([sommaire, *parties, *fin])
+
+
+def test_un_cahier_qui_n_a_que_des_titres_se_partage_aussi():
+    """Le CCTP d'une relance de deux lots, 1/01/2027 : 76 pages, « LOT 3 AGENCEMENT » en haut de la sienne. Il partait entier : sept appels à
+    l'IA dont quatre pour rien, et les clauses de la plomberie lues pour des cloisons."""
+    siennes, communes = _pour("lot4", _a_titres())
+    assert (siennes.related_lots, communes.related_lots) == (["4"], ["0"])
+    assert siennes.extracted_text.count("Grave non traitée") == 3 and communes.extracted_text.count("PRESCRIPTIONS COMMUNES") == 3
+    _lot, _titre, ailleurs = siennes.extracted_text.partition("=== CE QUE LES CLAUSES DES AUTRES LOTS DISENT DU LOT 4, OU DE TOUS")
+    assert "[Page 6, clauses du lot 1]" in ailleurs and "Chaque entreprise trie ses déchets" in ailleurs and "cuivre" not in ailleurs
+    siennes, _communes = _pour("lot1", _a_titres())
+    assert "Attentes en façade" in siennes.extracted_text and "Grave" not in siennes.extracted_text
+    annexe = _pour("lot4", _a_titres(fin=[_page("ANNEXE 1 - ETUDE DE SOL", "Sondages.")]))
+    assert "Sondages" in annexe[1].extracted_text and "Sondages" not in annexe[0].extracted_text
+
+
+@pytest.mark.parametrize("texte", [
+    _a_titres(lot2="PEINTURE"),                                               # un lot sans titre : ses clauses iraient au voisin
+    _a_titres(lot2="LOT 3 - PEINTURE"), _a_titres(lot2="LOT 2 - PLOMBERIE"),  # un titre en double, un nom qui dément le numéro
+    _a_titres(lot2="LOT 4 - VRD", lot4="LOT 2 - PEINTURE"),                   # dans le désordre
+    _a_titres(lot4="Lot - TRAVAUX DIVERS"),                                   # un nom d'aucun lot
+    _a_titres(fin=[_page("LOT 2 - PEINTURE", "Variante.")]),                  # en deux endroits
+], ids=["sans-titre", "en-double", "dementi", "desordre", "inconnu", "deux-endroits"])
+def test_des_titres_qui_ne_disent_pas_tous_les_lots_laissent_le_cahier_entier(texte):
+    for lot in LOTS:
+        assert len(_pour(lot, texte)) == 1
+
+
 @pytest.mark.parametrize("texte", [
     _cahier().replace(_CORPS, "Selon les règles de l'art."),                                                                     # court
     _cahier(lot4=[_page(f"CCTP - LOT 01 - GROS ŒUVRE - Page {n} / 4") for n in (5, 6, 7)]),                                      # sans le lot 4

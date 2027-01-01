@@ -72,6 +72,7 @@ CI_DESSUS = "Voir ci-dessus"        # dans le second encadré d'un même titre, 
 SOUS_LA_CASE = 6            # points entre cette case et elle
 _RENVOI = 1400              # vingtièmes de point : « Voir ci-dessous » sur une ligne, marges comprises
 _MARGES_CELLULE = 216       # vingtièmes de point, des deux côtés d'une cellule quand le tableau n'en dit rien
+_LETTRE = 110               # vingtièmes de point : la largeur d'une lettre, en corps 11
 # Une ligne faite de ces mots seulement se signe : « Date et signature du candidat », « Cachet de l'entreprise »
 _SIGNER = frozenset("date signature cachet tampon approuve signataire".split())
 _BLANC = re.compile(r"(?P<libelle>[^:]{3,90}?)\s*:\s*[._…]{3,}\s*")
@@ -296,6 +297,9 @@ def _reperer(lignes: list[_Ligne], contenu, libelles: dict[str, str], visuels: S
             i = fin if trouves and trouves[-1][1] is chapitre else next((i for i in reversed(ici) if any(c.startswith(premiere) for c in lignes[i].cles)), None)
         if i is None and section is None:
             raise CadreInadapte(chapitre.titre)
+        if i is not None and section and lignes[i].tableau is not None:             # ses puces, dans la case du titre du chapitre : une réponse
+            entier = cle_de(titres.get(chapitre.id, ""))
+            i = None if any(_est_le_titre(entier, texte) for texte in lignes[i].cles) else i
         if i is not None:
             i -= bool(i) and not _titre_seul(cle, lignes[i]) and _titre_seul(cle, lignes[i - 1])       # cette ligne commence la consigne
             if section is None:
@@ -401,9 +405,9 @@ def _numero(chapitre: Chapitre) -> str:
 
 
 def _porte_ce_numero(numero: str, titre: str, texte: str) -> bool:
-    """« 1. Méthodologie » ; pas « 2.1 Méthodologie », ni « II.1 »."""
+    """« 1. Méthodologie », « Sous-critère n°1 - Méthodologie » ; pas « 2.1 Méthodologie », ni « II.1 »."""
     avant, trouve, _ = f" {texte}".partition(f" {cle_de(numero)} {cle_de(titre)}"[:_AVANT])
-    return bool(trouve) and not re.search(r"(?:\d|\b[a-z]|\b[ivx]+)$", avant)
+    return bool(trouve) and not re.search(r"(?:\d|\b[a-z]|\b[ivx]+)$", re.sub(r"(?<=critere) n$", "", avant))
 
 
 def _debut(lignes: list[_Ligne], reperes: list[Repere]) -> int:
@@ -714,7 +718,7 @@ CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?
                               r"(?:candidat|entreprise|societe|soumissionnaire|raison sociale)(?: candidate?| soumissionnaire)?$")),
            ("siret", re.compile(r"(?:n |no |numero )?(?:de )?siret$")),
            ("adresse", re.compile(r"adresse(?: (?:du |de l |de la )(?:candidat|entreprise|societe|siege))?$")),
-           ("lot", re.compile(rf"(?:offre )?(?:pour )?(?:le )?lot(?: concerne| vise)?(?: {_NUMERO} et {_INTITULE})?$|"
+           ("lot", re.compile(rf"(?:offre |(?:(?:le |ce )?cadre (?:de (?:reponse|memoire) )?)?concerne )?(?:pour )?(?:le )?lot(?: concerne| vise)?(?: {_NUMERO} et {_INTITULE})?$|"
                               rf"(?:{_NUMERO} et {_INTITULE}|{_INTITULE} et {_NUMERO}) (?:de |du )?lot(?: concerne| vise)?$")),
            ("numero", re.compile(rf"{_NUMERO} (?:de |du )?lot$|(?:offre )?(?:pour )?(?:le )?lot {_NUMERO}$")),
            ("intitule", re.compile(rf"{_INTITULE} du lot$")))
@@ -751,7 +755,7 @@ def _se_nommer(lignes: list[_Ligne], debut: int, candidat: Sequence[tuple[str, s
             valeur = valeurs.get(champ)
             if not valeur or not any(motif.match(cle) for cle in cles):
                 continue
-            if _remplir_le_champ(ligne, motif, valeur, valeurs["intitule"] if champ == "numero" else ""):
+            if _remplir_le_champ(ligne, motif, valeur, valeurs["intitule"] if champ == "numero" else "", valeurs["numero"] if champ == "lot" else ""):
                 en_tete.add(ecrit)
                 nomme = nomme or champ == "nom"
                 if champ == "nom" and ligne.tableau is None:
@@ -837,7 +841,8 @@ def _restes(lignes: list[_Ligne], du_plan: list[_Ligne], ecrites: list) -> list[
     return [r for r in restes if r]
 
 
-def _remplir_le_champ(ligne: _Ligne, motif: re.Pattern[str], valeur: str, ensuite: str = "") -> bool:
+def _remplir_le_champ(ligne: _Ligne, motif: re.Pattern[str], valeur: str, ensuite: str = "", court: str = "") -> bool:
+    """``court`` : ce que dit une case où la valeur ne tiendrait pas en deux lignes."""
     if ligne.tableau is None:
         ecrit = ligne.el
         if ":" not in _texte(ecrit):
@@ -850,7 +855,9 @@ def _remplir_le_champ(ligne: _Ligne, motif: re.Pattern[str], valeur: str, ensuit
     cellules = _cellules(ligne.el)
     for tc, suivante in zip(cellules, cellules[1:]):
         if motif.match(cle_de(_texte(tc))) and _vierge(suivante) and not _porte(suivante):
-            _ajouter_au_paragraphe(next(suivante.iter(_P)), valeur)
+            large = _entier(suivante.find(f"{qn('w:tcPr')}/{qn('w:tcW')}"))
+            trop_long = court and large and len(valeur) * _LETTRE > 2 * (large - _MARGES_CELLULE)
+            _ajouter_au_paragraphe(next(suivante.iter(_P)), court if trop_long else valeur)
             return True
     return False
 

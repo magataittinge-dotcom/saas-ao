@@ -7,7 +7,7 @@ from docx import Document
 from docx.enum.text import WD_BREAK
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
-from docx.shared import Pt, RGBColor
+from docx.shared import Pt, RGBColor, Twips
 
 from services import cadre_acheteur
 from services import cadre_rempli as cr
@@ -233,6 +233,8 @@ def test_un_renvoi_garde_son_numero_quand_le_cadre_l_imprime_sinon_il_dit_le_tit
     (("1. Moyens humains et matériels", "2. Méthodologie d'exécution"), ["1.1 Équipe dédiée", "1.2 Matériel du chantier"]),
     (("Moyens humains et matériels (5 points)", "Méthodologie d'exécution (15 points)"), ["Équipe dédiée", "Matériel du chantier"]),
     (("2.1 Moyens humains et matériels", "2.2 Méthodologie d'exécution"), ["Équipe dédiée", "Matériel du chantier"]),     # ses numéros, pas les nôtres
+    (("- Sous-critère n°1 - Moyens humains et matériels (30 pts)", "- Sous-critère n° 2 - Méthodologie d'exécution (10 pts)"),
+     ["1.1 Équipe dédiée", "1.2 Matériel du chantier"]),
 ])
 def test_nos_sous_titres_n_ont_de_numero_que_sous_un_chapitre_qui_a_le_sien(titres, sous_titres):
     lignes = lu(remplir(cadre(titres[0], "", titres[1], "")))
@@ -281,6 +283,16 @@ def test_ce_qui_se_signe_reste_a_la_fin(ligne, se_signe):
     assert cr.se_signe(cr.cle_de(ligne)) is se_signe
 
 
+def test_les_puces_ecrites_dans_la_case_du_titre_n_ont_qu_une_reponse():
+    """« Sous-critère 1, ses consignes, ses puces » dans une seule case, « Réponse du candidat : » dessous : le titre du chapitre ne se
+    retrouvait plus, et le mémoire partait hors du cadre de l'acheteur."""
+    lignes = lu(remplir(cadre([("Critère",), ("- Sous-critère 1 - Moyens humains et matériels (30 pts)¶Décrire.¶- Équipe dédiée,¶- Matériel du chantier",),
+                               ("Réponse du candidat :¶¶",), ("2. Méthodologie d'exécution (5 %)¶Décrire les phases.",), ("Réponse du candidat :¶¶",)])))
+    titre, equipe, materiel, methode, phases = (rang(lignes, x) for x in ("Sous-critère 1", EFFECTIF, MATERIEL, "2. Méthodologie", "Nous suivons trois phases."))
+    assert titre < equipe == materiel < methode < phases
+    assert "1.1 Équipe dédiée" in "\n".join(lignes[equipe]) and "1.2 Matériel du chantier" in "\n".join(lignes[equipe])
+
+
 # ── Se nommer ─────────────────────────────────────────────────────────────────────
 
 def test_l_entreprise_se_nomme_la_ou_le_cadre_le_demande():
@@ -309,6 +321,17 @@ def test_le_nom_demande_sous_l_identification_du_candidat_est_celui_de_l_entrepr
     lignes = lu(remplir(cadre(dessus, "", "Nom :", *TITRES)))
     assert [l for l in lignes if l[:3] == "Nom"] == [dit]
     assert any(l == CARTE for l in lignes) is (dit == "Nom :")
+
+
+@pytest.mark.parametrize("libelle, large, dit", [
+    ("LE CADRE DE RÉPONSE CONCERNE LE LOT*", 850, "2"), ("LE CADRE DE RÉPONSE CONCERNE LE LOT*", 4000, "2 — Maçonnerie"),
+    ("Lot n°", 850, "2"), ("Nom du candidat", 850, NOM)])
+def test_dans_une_petite_case_le_lot_se_dit_par_son_numero(libelle, large, dit):
+    """Une case d'un centimètre et demi : l'intitulé du lot y prenait onze lignes et repoussait la page de garde."""
+    def etroite(doc):
+        doc.tables[0].cell(0, 1).width = Twips(large)
+
+    assert [x for x in lu(remplir(cadre([(libelle, "")], *TITRES, preparer=etroite))) if isinstance(x, list)][0] == [libelle, dit]
 
 
 def test_l_adresse_suit_le_nom_sur_les_lignes_de_points():

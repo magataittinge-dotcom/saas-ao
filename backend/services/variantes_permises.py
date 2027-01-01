@@ -19,6 +19,11 @@ _PERMISE = re.compile(r"\b(?:autorise|admise|accepte|permise|possible|recevable)
 _NIEE = re.compile(r"\b(?:aucune?|pas|non|ni)\b")
 _REFUSEE = re.compile(r"\b(?:interdites?|proscrites?|exclues?|refusees?|irrecevables?)\b|\baucune variante\b")
 _EXCEPTION = re.compile(r"\b(?:sauf|hormis|excepte\w*|exception|hors|uniquement|seule?s?|seulement|tous les lots|chaque lot|limite)\b")
+# « Variante autorisée uniquement pour le lot n° 2, dans la limite de 3 variantes » : les autres lots n'en ont pas.
+_RESERVEE = re.compile(r"\b(?:uniquement|seulement|exclusivement|n[e'’] ?[^.;:]{1,40}? que)\s+(?:pour|sur|au|aux|dans|le|les)\s+(?:les? )?lots?\b|"
+                       r"\blots?\s*(?:n° ?)?\d[\da-z ,]{0,20}\b(?:uniquement|seulement|exclusivement)\b")
+_AUTRE_EXCEPTION = re.compile(r"\b(?:sauf|hormis|excepte\w*|exception|hors|tous les lots|chaque lot)\b")
+_PORTE_SUR = re.compile(r"\bvariantes?\s+(?:concernant|portant sur|sur)\s*(?:les points suivants\s*)?:")
 _PUCE = re.compile(r"\s*[-–—•▪*·]\s*(?=\w)")
 _REGARDEES, _LISTE, _SUJETS, _SUJET = 60, 1200, 4, 90
 # « une offre comportant des variantes pour le(s) lot(s) suivant(s) : », puis le tableau des lots : un lot qui n'y est pas n'en a pas.
@@ -47,6 +52,11 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
             phrase, fin = phrase_entiere(t, m.start(), m.end())
             dite = fond(phrase)
             permise = _PERMISE.search(dite)
+            if permise and (reserve := _reservee(phrase)):
+                seuls, passage = reserve
+                sujets = _PORTE_SUR.search(t.plie, m.start(), fin + _LISTE) if len(seuls) == 1 else None
+                lu = {"autorisees": True, "sur": _sujets(t.brut[sujets.end():sujets.end() + _LISTE]) if sujets else []}
+                return {"lots": dict.fromkeys(seuls, lu), "autres": False}, {"document": piece.file_name, "page": None, "excerpt": passage}
             refusee = _REFUSEE.search(dite) or permise and _NIEE.search(dite)
             cites = [f"lot{numero}" for numero in lots_ecrits(phrase)]
             if not cites or not (permise or refusee) or _EXCEPTION.search(dite) or permise and refusee and refusee.start() > permise.end():
@@ -57,6 +67,18 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
         if lots := {lot: lu for lot, lu in lots.items() if lot not in contredits}:
             return {"lots": lots}, source
     return None, None
+
+
+def _reservee(phrase: str) -> Optional[tuple[list[str], str]]:
+    """Les lots auxquels cette phrase réserve les variantes, et le passage qui l'écrit ; rien si elle nie ou ouvre une autre exception."""
+    t = Texte(phrase)
+    reserve = _RESERVEE.search(t.plie)
+    if not reserve or _NIEE.search(t.plie) or _REFUSEE.search(t.plie) or _AUTRE_EXCEPTION.search(t.plie):
+        return None
+    debut = max((m.start() for m in _VARIANTE.finditer(t.plie, 0, reserve.end())), default=reserve.start())
+    fin = re.compile(r"[:;.](?=\s|$)|$").search(t.plie, reserve.end()).end()
+    lots = [f"lot{numero}" for numero in lots_ecrits(t.brut[debut:fin])]
+    return (lots, t.brut[debut:fin]) if lots else None
 
 
 def _du_tableau(t: Texte) -> Optional[tuple[dict[str, dict], str]]:
