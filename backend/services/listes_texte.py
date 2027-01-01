@@ -38,6 +38,7 @@ _RE_PUCE = re.compile(rf"\s*([{CLASSE_PUCES}])\s*")
 _RE_ROND = re.compile(r"\s*o\s+(?=\S)")
 _RE_NUMERO = re.compile(r"\s*\(?(\d{1,2}(?:\.\d{1,2}){0,3})(?:\s*([.)/°:–—-])[\s.)/°:–—-]*|\s+)(?=([^\W\d_]|[«\"“(\[])|$)")
 _RE_NUMERO_EN_CASES = re.compile(r"\s*(\d{1,2})\t(\d{1,2})\t\s*(?=[^\W\d_a-z]|[«\"“(\[])")
+_RE_SOUS_LETTRE = re.compile(r"\s*((?:[A-Z]|[IVX]{2,5})(?:\.\d{1,2}){1,3})(?:\s*[.)/:–—-])?[\s.)/:–—-]+(?=[^\W\d_]|[«\"“(\[])")
 _RE_LETTRE = re.compile(r"\s*\(?([A-Za-z])\s?([.)/–—-])(?:\s+|$)")
 _RE_ROMAIN = re.compile(r"\s*([IVX]{1,5})\s*(?:([.)/:–—-])[\s.)/:–—-]*|\s+(?=[A-ZÀ-Ý]{2}))")
 _RE_MOT = re.compile(r"\s*(chapitre|partie|rubrique|thematique|theme|point|volet|section|item|paragraphe|(?:sous[- ]?)?critere)\s+(?:n\s?°\s?)?"
@@ -84,6 +85,9 @@ def reperes(ligne: str) -> tuple[list[Repere], str]:
         chemin, _, dernier = numero.rpartition(".")
         genre = f"{chemin}." if chemin else f"1{'-' if ponctuation in tuple('–—-') else ponctuation or ' '}"
         return [Repere(genre, int(dernier), numero)], ligne[m.end():].strip()
+    if m := _RE_SOUS_LETTRE.match(ligne):                                   # « A.1 Gestion des déchets », « II.3 – Délais »
+        chemin, _, dernier = m.group(1).rpartition(".")
+        return [Repere(f"{chemin}.", int(dernier), m.group(1))], ligne[m.end():].strip()
     if m := _RE_MOT.match(fond(ligne[:40])):
         mot, ecrit = m.groups()
         dernier = ecrit.rpartition(".")[2]

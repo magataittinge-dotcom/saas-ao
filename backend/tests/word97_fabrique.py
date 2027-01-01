@@ -17,13 +17,47 @@ _FINS = {"\r": ("\r", pack("<HB", 0x2416, 0)), "\x07": ("\x07", _TABLEAU), "\x1c
          "\x18": ("\r", _IMBRIQUE), "\x1a": ("\r", _IMBRIQUE + pack("<HB", 0x244B, 1)),
          "\x19": ("\r", _IMBRIQUE + pack("<HBHB", 0x244B, 1, 0x244C, 1))}
 _PAR_PAGE = 7
+_AUCUN = 0xFFF
+
+
+def niveau(modele: str, format_: int = 0, *, depart: int = 1, style: int = _AUCUN, drapeaux: int = 0, limite: int = 0) -> tuple:
+    """Un niveau de liste, `modele` comme dans un .docx (« %1.%2 »). `format_` : 0 des chiffres, 1 des chiffres romains, 3 des lettres, 23 une puce."""
+    lettres = "".join(chr(int(c[0]) - 1) + c[1:] if k else c for k, c in enumerate(modele.split("%")))
+    return style, (pack("<iBB18xBBB", depart, format_, drapeaux, 2, 3, limite) + b"\0") + b"\x31\x24\x01" + b"\x35\x08" + pack("<H", len(lettres)) + lettres.encode("utf-16-le")
+
+
+def _listes(modeles: list, listes: list) -> tuple:
+    """`modeles` : leurs niveaux, un ou neuf ; `listes` : (numéro de son modèle, {niveau: son nouveau départ, ou un niveau entier})."""
+    n = len(modeles)
+    des_modeles = pack("<H", n) + b"".join(
+        pack("<iI9HBB", 1000 + k, 0, *([style for style, _ in niveaux] + [_AUCUN] * 9)[:9], int(len(niveaux) == 1), 0) for k, niveaux in enumerate(modeles))
+    suite = b"".join(octets for niveaux in modeles for _, octets in niveaux)
+    des_listes = pack("<I", len(listes)) + b"".join(pack("<iIIBBBB", 1000 + k, 0, 0, len(changes), 0, 0, 0) for k, changes in listes)
+    for _, changes in listes:
+        des_listes += b"\xff" * 4
+        for rang, change in changes.items():
+            des_listes += pack("<iI", 0, rang | 0x30) + change[1] if isinstance(change, tuple) else pack("<iI", change, rang | 0x10)
+    return des_modeles, suite, des_listes
+
+
+def _styles(styles: list) -> bytes:
+    """`styles` : (sa liste, son niveau, le style dont il hérite), ou None pour un style de caractère."""
+    sortie = pack("<H", 18) + pack("<HH14x", len(styles), 10)
+    for k, style in enumerate(styles):
+        liste, rang, base = style or (None, None, None)
+        siens = pack("<H", k) + (b"" if liste is None else pack("<HH", 0x460B, liste)) + (b"" if rang is None else pack("<HB", 0x260A, rang))
+        contenu = pack("<HHHHH", 0, (_AUCUN if base is None else base) << 4 | (1 if style else 2), 2, 0, 0)
+        contenu += pack("<H", 1) + "T".encode("utf-16-le") + b"\0\0" + pack("<H", len(siens)) + siens
+        sortie += pack("<H", len(contenu)) + contenu + b"\0" * (len(contenu) % 2)
+    return sortie
 
 
 def word97(corps: str, zones: tuple = (), supprimes: tuple = (), *, symboles: tuple = (), chiffre: bool = False, dans_1table: bool = True,
-           morceau: int = 40, supprime: int = 0x81) -> bytes:
+           morceau: int = 40, supprime: int = 0x81, modeles: list = (), listes: list = (), styles: list = (), rangs: dict = {}) -> bytes:
     """`zones` : (place dans le corps, texte) de chaque zone de texte ; `supprimes` : (début, fin) de ce que le suivi des modifications
     a supprimé, `supprime` : comment il l'écrit (1 ou 0x81) ; `symboles` : la place des « ( » pris dans une police de symboles. Les
-    morceaux du texte sont rangés à l'envers, un sur deux sur huit bits, comme après quelques enregistrements."""
+    morceaux du texte sont rangés à l'envers, un sur deux sur huit bits, comme après quelques enregistrements. `modeles`, `listes` et `styles` :
+    la numérotation (`_listes`, `_styles`), et `rangs` : {ce qui ouvre un paragraphe: (son style, sa liste, son niveau)}, None pour ceux du style."""
     en_tete, tables = bytearray(0x400), b""
     pack_into("<H", en_tete, 0, 0xA5EC)
     pack_into("<H", en_tete, 0x0A, 0x0200 * dans_1table | 0x0100 * chiffre)
@@ -37,7 +71,7 @@ def word97(corps: str, zones: tuple = (), supprimes: tuple = (), *, symboles: tu
         huit = debut // morceau % 2 == 0 and part.encode("cp1252", "ignore").decode("cp1252") == part
         flux += b"" if huit or len(flux) % 2 == 0 else b"\0"
         places[debut] = (len(flux), 1 if huit else 2)
-        flux += part.encode("cp1252" if huit else "utf-16-le")
+        flux += part.encode("cp1252") if huit else part.encode("utf-16-le", "surrogatepass")
 
     # les passages mis en forme, dans l'ordre du fichier, et ce qui les sépare
     formes, vu = [], 0x400
@@ -47,10 +81,15 @@ def word97(corps: str, zones: tuple = (), supprimes: tuple = (), *, symboles: tu
             for debut, (place, taille) in places.items() if a < debut + morceau and b > debut):
         formes += [(debut, _SUPPRIME + bytes([supprime ^ 1]))] * (debut > vu) + [(fin, reglages)]
         vu = fin
-    fins = sorted((places[cp // morceau * morceau][0] + places[cp // morceau * morceau][1] * (cp % morceau + 1), _FINS[signe][1])
-                  for cp, signe in enumerate(marque) if signe in _FINS)
+    bouts = [cp for cp, signe in enumerate(marque) if signe in _FINS]
+    numerotes = {cp: next((place for debut_de, place in rangs.items() if marque[avant + 1:cp].startswith(debut_de)), (0, None, None))
+                 for avant, cp in zip([-1, *bouts], bouts)}
+    fins = sorted((places[cp // morceau * morceau][0] + places[cp // morceau * morceau][1] * (cp % morceau + 1),
+                   pack("<H", numerotes[cp][0]) + _FINS[marque[cp]][1] + b"".join(
+                       pack(f"<H{forme}", reglage, valeur) for reglage, forme, valeur in zip((0x460B, 0x260A), "HB", numerotes[cp][1:]) if valeur is not None))
+                  for cp in bouts)
     flux, caracteres = _pages(flux, formes, de_paragraphe=False)
-    flux, paragraphes = _pages(flux, fins if any(signe in marque for signe in "\x1c\x1d\x18\x1a\x19\x1b") else [], de_paragraphe=True)
+    flux, paragraphes = _pages(flux, fins if rangs or any(signe in marque for signe in "\x1c\x1d\x18\x1a\x19\x1b") else [], de_paragraphe=True)
 
     debuts = sorted(places)
     pcd = b"".join(pack("<HIH", 0, 2 * places[d][0] | _HUIT_BITS if places[d][1] == 1 else places[d][0], 0) for d in debuts)
@@ -62,9 +101,11 @@ def word97(corps: str, zones: tuple = (), supprimes: tuple = (), *, symboles: tu
     ou = pack(f"<{n + 1}I", *bornes) + b"".join(pack("<14xI4x", 1025 + k) for k in range(n)) if n else b""
 
     en_tete = bytearray(flux[:0x400])
-    for place, table in ((0xFA, caracteres), (0x102, paragraphes), (0x1A2, clx), (0x1DA, ancres), (0x25A, ou)):
+    des_modeles, suite, des_listes = _listes(modeles, listes) if listes else (b"", b"", b"")
+    for place, table, apres in ((0xFA, caracteres, b""), (0x102, paragraphes, b""), (0x1A2, clx, b""), (0x1DA, ancres, b""), (0x25A, ou, b""),
+                                (0xA2, _styles(styles) if styles else b"", b""), (0x2E2, des_modeles, suite), (0x2EA, des_listes, b"")):
         pack_into("<II", en_tete, place, len(tables), len(table))
-        tables += table
+        tables += table + apres
     return ole2({"1Table" if dans_1table else "0Table": tables, "WordDocument": (bytes(en_tete) + flux[0x400:]).ljust(4096, b"\0")})
 
 
@@ -78,7 +119,6 @@ def _pages(flux: bytes, passages: list, de_paragraphe: bool) -> tuple:
         pack_into(f"<{len(ceux_la) + 1}I", page, 0, debuts[-1], *(fin for fin, _ in ceux_la))
         for k, (_, reglages) in enumerate(ceux_la):
             if de_paragraphe:                               # le numéro du style, puis les réglages ; une longueur impaire s'écrit autrement
-                reglages = b"\0\0" + reglages
                 contenu = (bytes([len(reglages) // 2 + 1]) if len(reglages) % 2 else bytes([0, len(reglages) // 2])) + reglages
             else:
                 contenu = bytes([len(reglages)]) + reglages
