@@ -73,18 +73,17 @@ def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool 
 
 def encore_vides(rempli: bytes, vierge: bytes, *, attestation: bool = False) -> list[str]:
     """Ce que le formulaire de l'acheteur attend de toute entreprise, et dont la place est encore vide dans celui qu'elle dépose. La place
-    se reconnaît au mot près, aussi souvent que dans le modèle. Au moindre doute, rien : une ligne réécrite ou retirée, une réponse à la
+    se reconnaît au mot près, comme la ligne qui la suit. Au moindre doute, rien : une ligne réécrite ou retirée, une réponse à la
     ligne, le même renseignement donné ailleurs (un groupement remplit la partie du mandataire, pas celle du candidat seul)."""
     modele, depose = (_au_dessous(list(islice(_lignes(cr._ouvrir(octets).element.body), _LIGNES_MAX))) for octets in (vierge, rempli))
     avant, apres = _places(modele), _places(depose)
     demandes, restants = (Counter(cle for ligne in lignes for champ in ligne.champs for cle in champ.cles) for lignes in (modele, depose))
     vides: set[str] = set()
     for i, champ, valeurs in _a_ecrire(modele, _UNE_ENTREPRISE, attestation)[0]:
-        if champ.signature or champ.phrase or champ.bloc:
+        if champ.signature or champ.phrase:
             continue
         place = (modele[i].cle, champ.cles, champ.precis)
-        suites = avant[place]
-        if sum(any(suite == s or (s and suite.startswith(s)) for s in suites) for suite in apres.get(place, ())) >= len(suites):
+        if any(suite == s or (s and suite.startswith(s)) for suite in apres.get(place, ()) for s in avant[place]):
             vides |= {cle for cle, _valeur_ecrite in valeurs if cle in _DE_TOUTE_ENTREPRISE and restants[cle] >= demandes[cle]}
     return _dire(vides)
 

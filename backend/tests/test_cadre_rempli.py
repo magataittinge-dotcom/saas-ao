@@ -138,6 +138,13 @@ def test_deux_encadres_sous_un_titre_se_partagent_sa_reponse(forme, texte, premi
     assert cases[:2] == [premier, second] and cases[2] == [MATERIEL]
 
 
+def test_un_dessin_suit_la_reponse_pas_le_second_encadre():
+    """La carte et les dessins viennent à la fin de la partie : sous son dernier titre, mais pour elle toute entière."""
+    encadres = [(cr._racines_precises(question), None) for question in ("Effectif prévu", "Engins et outillage")]
+    titre = cr.md.Titre(2, [cr.md.Segment("Engins et outillage")])
+    assert [list(cr._qui_repondent([titre, cr.exporteur.CARTE], encadres, rang)) for rang in (0, 1)] == [[cr.exporteur.CARTE], [titre]]
+
+
 def test_un_tableau_a_remplir_ligne_par_ligne_n_est_pas_un_encadre():
     """Deux colonnes, ou plusieurs rangées vides : des noms, des dates… La réponse vient dessous."""
     for tableau in ([("Nom", "Fonction"), ("", "")], [("Nom",), ("",), ("",)]):

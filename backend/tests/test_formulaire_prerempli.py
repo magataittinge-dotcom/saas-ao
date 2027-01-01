@@ -507,6 +507,7 @@ VIERGE = ["Le candidat", f"Nom de la société : {POINTS}", f"SIRET : {POINTS}",
 @pytest.mark.parametrize("change, vides", [
     ({1: "Nom de la société : SARL Menuiserie Dupont"}, ["adresse", "courriel", "SIRET"]),      # la TVA, non : une micro-entreprise n'en a pas
     ({1: "Nom de la société : X", 2: "SIRET : 123 456 782 00012", 3: "Courriel : a@b.example", 4: "Adresse : 12 rue des Tilleuls"}, []),
+    ({1: "Nom de la société : X", 3: "Courriel : a@b.example"}, ["adresse", "SIRET"]),
     ({1: "Nom de la société : X", 3: "Courriel :\na@b.example", 4: "Adresse : 12 rue des Tilleuls"}, ["SIRET"]),
     ({1: "Nom de la société : X", 2: "N° SIRET : à demander", 3: "Courriel : a@b.example", 4: "Adresse :\n12 rue des Tilleuls"}, []),      # ligne réécrite
 ])

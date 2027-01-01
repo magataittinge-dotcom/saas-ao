@@ -338,13 +338,14 @@ def test_le_dc1_du_ministere_se_compare_a_lui_meme(client, ao):
 
 
 @pytest.mark.parametrize("trame", ["introuvable", "illisible", "pdf"])
-def test_sans_modele_a_relire_le_formulaire_se_depose_sans_un_mot(client, ao, tmp_path, trame):
+def test_sans_modele_a_relire_le_formulaire_se_depose_sans_un_mot(client, ao, tmp_path, monkeypatch, trame):
     if trame == "illisible":
         (tmp_path / "ae.docx").write_bytes(b"PK pas un Word")
     if trame == "pdf":
         (tmp_path / "ae.pdf").write_bytes(pdf_texte(["SIRET : ………"]))
         ao.query(ProjectDocument).filter_by(id="trame-ae").update({"file_url": "/uploads/ae.pdf"})
         ao.commit()
+        monkeypatch.setattr("services.cadre_acheteur.convertir_en_docx", lambda *a: pytest.fail("un PDF ne se convertit pas en Word"))
     rempli = _word(tmp_path / "rempli.docx", "Nom de la société : Synorix Test BTP", "SIRET : ………")
     reponse = client.post(f"/api/projects/{AO}/checklist/{_ligne(ao, 'acte_engagement_template').id}/upload-completed",
                           files={"file": ("AE.docx", rempli.read_bytes(), DOCX)})

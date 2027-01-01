@@ -49,6 +49,8 @@ def test_un_accord_cadre_dit_sa_duree_ses_reconductions_et_le_maximum_de_chaque_
      "- Montant maximum annuel : 35 000 € HT\n- Montant minimum total : 100 000 € HT\n- Montant maximum total : 140 000 € HT",
      {"duree": "jusqu’au 31 décembre 2027", "reconductible": True, "reconductions": 3, "duree_totale": None, "minimum": "25 000 € HT par an",
       "maximum": "35 000 € HT par an"}),
+    ("Accord-cadre à bons de commande. Les montants minimum et maximum sont les suivants :\n- Montant maximum : 35 000 € HT\n- Montant minimum : 25 000 € HT",
+     {"minimum": "25 000 € HT", "maximum": "35 000 € HT"}),
     ("Accord-cadre à bons de commande, reconductible une fois. Il prend fin au 30/06/2027.", {"duree": "jusqu’au 30/06/2027", "reconductions": 1}),
 ])
 def test_les_facons_de_l_ecrire(texte, attendu):
@@ -215,6 +217,9 @@ def test_ce_que_la_premiere_piece_ne_dit_pas_la_suivante_le_dit():
                   "titulaires": None, "reconductible": False}
     assert source["document"] == "Contrat.doc"
     assert "accord-cadre à bons de commande, 12 mois." in forme_marche.pour_la_redaction([nomme, contrat])
+    muette = _piece("Les bons de commande de l'accord-cadre à bons de commande sont numérotés.", "ccap", "Annexe.pdf")
+    montants = _piece("Accord-cadre à bons de commande. Maximum de 90 000 € HT.", "ccap", "Contrat.doc")
+    assert forme_marche.du_dossier([nomme, montants, muette])[1]["document"] == "Contrat.doc"       # qui n'apprend rien n'est pas la source
     reconductible = _piece("Accord-cadre à bons de commande. Il se termine le 31 décembre 2027. Il est reconductible trois fois.", "ccap", "Contrat.doc")
     assert "accord-cadre à bons de commande, jusqu’au 31 décembre 2027 reconductible 3 fois." in forme_marche.pour_la_redaction([nomme, reconductible])
 
