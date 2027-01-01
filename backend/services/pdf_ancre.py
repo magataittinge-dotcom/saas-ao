@@ -263,6 +263,10 @@ def _intitule_de_sommaire(extrait: str) -> Optional[tuple[str, Optional[int]]]:
     return None
 
 
+def _fin_de_sa_ligne(page, fin: int) -> str:
+    return page.texte[fin + 1:].split("\n", 1)[0]
+
+
 def _titre_dans_le_corps(pdf: pp.LecturePdf, titre: str, page_annoncee: Optional[int]) -> Optional[Trouve]:
     """Le titre hors des lignes de sommaire ; plusieurs endroits : le plus proche de la page annoncée."""
     flux, _ = pp.forme_flux(titre)
@@ -272,8 +276,7 @@ def _titre_dans_le_corps(pdf: pp.LecturePdf, titre: str, page_annoncee: Optional
         k = page.flux.find(flux) if page is not None else -1
         while k >= 0:
             debut, fin = page.origine[k], page.origine[k + len(flux) - 1]
-            reste = page.texte[fin + 1:].split("\n", 1)[0]
-            if not _finit_comme_un_sommaire(reste):
+            if not _finit_comme_un_sommaire(_fin_de_sa_ligne(page, fin)):
                 trouves.append(Trouve(n, debut, fin))
                 break
             k = page.flux.find(flux, k + 1)
@@ -296,6 +299,10 @@ def construire_ancre(pdf: pp.LecturePdf, doc_id: str, page_ia: Optional[int],
             extrait = sommaire[0]
     if trouve is None:
         trouve = chercher_passage(pdf, page_ia, extrait) if extrait and extrait.strip() else None
+        if trouve is not None and trouve.suite is None and (suite := _finit_comme_un_sommaire(_fin_de_sa_ligne(pdf.page(trouve.page), trouve.fin))):
+            # « ANNEXE N° 2 : … », recopié sans les points : le sommaire l'écrit avant le corps
+            numero = _NUMERO_FINAL.search(suite[0])
+            trouve = _titre_dans_le_corps(pdf, extrait, int(numero[1]) if numero else None) or trouve
     if trouve is None:
         if not page_valide:
             return None

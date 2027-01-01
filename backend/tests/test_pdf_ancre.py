@@ -245,6 +245,16 @@ def test_extrait_pris_dans_le_sommaire_surligne_le_titre_dans_le_corps():
     assert "...." not in ancre["citation"]["passage"]
 
 
+def test_un_titre_recopie_sans_ses_points_de_conduite_se_montre_dans_le_corps():
+    """Acte d'engagement : « ANNEXE N° 2 : … » menait au sommaire, page 3, au lieu de l'annexe, page 11."""
+    sommaire = "SOMMAIRE\nANNEXE N 2 : ACTION INVENTEE DE CHANTIER ........................ 3"
+    octets = _pages(sommaire, "Article 1\nRien ici ne parle de cela.", "ANNEXE N 2 : ACTION INVENTEE DE CHANTIER\nLe candidat coche une case.")
+    ancre = _ancre(octets, 1, "ANNEXE N 2 : ACTION INVENTEE DE CHANTIER")
+    assert (ancre["niveau"], ancre["page"]) == ("passage", 3)
+    seul = _ancre(_pages(sommaire, "Article 1"), 1, "ANNEXE N 2 : ACTION INVENTEE DE CHANTIER")
+    assert (seul["niveau"], seul["page"]) == ("passage", 1)        # le sommaire seul l'écrit : il reste montré
+
+
 def test_ligne_de_sommaire_piegee_traitee_vite_et_sommaires_reconnus():
     """Revue de sécurité de 7b39671 (ReDoS) : une ligne de 50 000 caractères venue d'un PDF piégé
     (points et espaces sans la fin attendue) se traite en moins de 50 ms ; les sommaires restent reconnus."""
