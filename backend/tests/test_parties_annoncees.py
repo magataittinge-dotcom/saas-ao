@@ -151,6 +151,20 @@ def test_chaque_reponse_du_candidat_est_un_chapitre_celui_du_titre_note_au_dessu
     assert pa.rubriques_du_cadre(t)[0].texte == ["Chaque entreprise présente la note envisagée."]
 
 
+def test_ce_que_l_acheteur_attend_dans_la_case_d_a_cote():
+    """« Méthodologie (20 pts) ⇥ Le candidat détaillera ses moyens… » : sans la règle, la case d'à côté entrait dans le titre, et le troisième
+    critère, sous le deuxième."""
+    texte = ("Critère\tComplément\n2. Valeur technique (25 %)\tValeur technique\nRéponse à détailler par sous-critère :\n"
+             "- Méthodologie d'intervention (20 pts)\tLe candidat détaillera ses moyens humains.\nRéponse du candidat :\n"
+             "- Organisation et gestion du SAV (5 pts)\tLe candidat indiquera son organisation.\nRéponse du candidat :\n"
+             "3. Démarche de développement durable (5 %)\tGestion des déchets.\nRéponse du candidat :\n")
+    parties = _listes(texte, cadre=True)[0]["parties"]
+    assert [(p["libelle"], p["details"], p["source"]["extrait"]) for p in parties] == [
+        ("Méthodologie d'intervention", "Le candidat détaillera ses moyens humains.", "- Méthodologie d'intervention (20 pts)"),
+        ("Organisation et gestion du SAV", "Le candidat indiquera son organisation.", "- Organisation et gestion du SAV (5 pts)"),
+        ("Démarche de développement durable", "Gestion des déchets.", "3. Démarche de développement durable (5 %)")]
+
+
 def test_une_reponse_sans_titre_note_laisse_la_lecture_habituelle():
     """Une des réponses n'a pas de titre à elle : on ne sait pas ce qu'elle attend, la règle se tait."""
     sans = REPONSES_ANNONCEES.replace("3. Démarche environnementale (5 %)", "3. Démarche environnementale")
