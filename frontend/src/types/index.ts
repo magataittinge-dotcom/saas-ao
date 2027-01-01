@@ -243,6 +243,8 @@ export interface QuestionRepondue {
   document: string
   page: number | null
   extrait: string
+  /** Ce que l'acheteur répond, tel qu'il l'écrit ; null quand sa réponse ne se détache pas de la question. */
+  reponse?: string | null
 }
 
 /** Les pièces que le règlement annonce et que Synorix ne reconnaît pas parmi les fichiers déposés. `question` : null s'il n'y en a pas. */

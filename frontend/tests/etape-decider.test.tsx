@@ -304,6 +304,11 @@ test('Une question dont l’acheteur a déjà parlé passe en dernier et renvoie
   assert.match(derniere, /Source\s: Réponse 1\.pdf/)
   assert.doesNotMatch(derniere, /Le règlement ne le dit pas|RC-demo/)
   assert.equal(html.match(/déjà répondu/g)?.length, 1)
+  assert.match(derniere, /voyez si sa réponse suffit avant/)
+  // Ses mots, quand ils se détachent de la question : la réponse se lit sans ouvrir la pièce.
+  const dite = renderToStaticMarkup(<PointsAEclaircirVue points={[visite]} date={null} onVoir={() => undefined} preparation={PREP}
+    repondues={[{ question: visite.question, document: 'Réponse 1.pdf', page: 1, extrait: 'Visite obligatoire ?', reponse: 'La visite reste facultative.' }]} />)
+  assert.match(dite.replace(/<[^>]+>/g, ''), /question proche\s: «\sLa visite reste facultative\.\s» Voyez si cela suffit avant/)
 })
 
 // ── Mission finale (10/11) : les cartes de Décider sont celles du système ──

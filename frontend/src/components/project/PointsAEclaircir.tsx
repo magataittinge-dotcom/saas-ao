@@ -80,7 +80,11 @@ export function CartePoint({ point, reponse, numero, onVoir, onCopier, copie }: 
           <span className="min-w-0 font-semibold">{espacesFr(point.question)}</span>
         </p>
         {/* La réponse publiée prend la place du pourquoi : reposer la question ne servirait à rien si elle suffit. */}
-        {reponse && <p className="max-w-[75ch] break-words pl-6 text-sm text-fg-2">L’acheteur a déjà répondu à une question proche&nbsp;: voyez si sa réponse suffit avant de poser celle-ci.</p>}
+        {reponse && <p className="max-w-[75ch] break-words pl-6 text-sm text-fg-2">
+          L’acheteur a déjà répondu à une question proche&nbsp;: {reponse.reponse
+            ? <><span className="text-fg">«&nbsp;{espacesFr(reponse.reponse)}&nbsp;»</span> Voyez si cela suffit avant de poser celle-ci.</>
+            : 'voyez si sa réponse suffit avant de poser celle-ci.'}
+        </p>}
         {!reponse && point.pourquoi && <p className="max-w-[75ch] break-words pl-6 text-sm text-fg-2">{espacesFr(point.pourquoi)}</p>}
         {source && <div className="pl-6"><SourceDuPoint libelle={libelleSource(source) ?? source.document} onVoir={onVoir ? () => onVoir(source) : undefined} /></div>}
       </div>
