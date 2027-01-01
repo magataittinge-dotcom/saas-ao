@@ -88,6 +88,20 @@ def test_le_mot_qui_dit_comment_on_juge_n_est_pas_un_sujet(nom):
     assert types(relire_memoire(sans, criteres=[{"nom": "V", "sous_criteres": [{"nom": nom}]}])) == [("sous_critere", A_COUVRIR)]
 
 
+def test_les_points_d_un_sous_critere_se_cherchent_un_par_un():
+    """Aucun passage ne dit à la fois la reconnaissance, les contraintes, la méthode et le planning : il restait « À vérifier », traité ou non."""
+    nom = "Organisation du programme de travaux (reconnaissance du chantier, identification des contraintes, méthodologie, planning prévisionnel…)"
+    criteres = [{"nom": "Valeur technique", "sous_criteres": [{"nom": nom}]}]
+    contenu = {"partie_b": {"demarrage": "### Reconnaissance du chantier\n\nLe conducteur de travaux parcourt la zone avec le maître d'œuvre.\n\n"
+                                         "### Identification des contraintes\n\nLes réseaux existants croisent la voie.\n\n"
+                                         "### Méthodologie\n\nLes collecteurs se posent d'aval en amont."},
+               "partie_c": {"delai": "### Planning prévisionnel\n\nLes travaux durent cinq mois."}}
+    assert relire_memoire(contenu, criteres=criteres).lignes == []
+    sans = {**contenu, "partie_c": {}}
+    (ligne,) = relire_memoire(sans, criteres=criteres).lignes
+    assert (ligne["libelle"], ligne["texte"], ligne["detail"]) == (A_COUVRIR, "Planning prévisionnel", "Organisation du programme de travaux")
+
+
 def test_criteres_sans_sous_criteres_ou_vides():
     assert relire_memoire(memoire(), criteres=None).lignes == []
     assert relire_memoire(memoire(), criteres=[{"nom": "Prix"}]).lignes == []
