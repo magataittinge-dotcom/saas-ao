@@ -158,7 +158,9 @@ _INFORMATIONS = _regles(
                    r"| (?:reperages?|rapports?|dossiers?|constats?) (?:\w+ ){0,3}(?:amiante|plomb) | (?:reperages?|amiante|plomb) avant "),
     ("cctp", r" notices? (?:descriptives?|techniques?) (?:des? |du )?(?:travaux|ouvrages?|lots?) "),
     ("notice", r" notices? | etudes? (?:thermiques?|energetiques?|acoustiques?|hydrauliques?|d eclairement|(?:de )?(?:stabilite|desenfumage)) "
-               r"| rt (?:thermiques?|existante?|20\d\d) | re ?20\d\d | reglementation (?:thermique|environnementale) "),
+               r"| rt (?:thermiques?|existante?|20\d\d) | re ?20\d\d | reglementation (?:thermique|environnementale) "
+               # « Tableau des surfaces, linéaires et volumes.xls » : les quantités auxquelles le CCTP renvoie, sans prix ; la rédaction les lit
+               r"| tableaux? (?:des |de )?(?:surfaces?|quantites?|lineaires?|volumes?) "),
     # « 2649082380.264901RDT02-20261207.pdf », « RE_DT.58112903.1.envoi.pdf », « RDT.pdf », « GRDF.pdf » : les récépissés des concessionnaires
     ("dt", r"^ (?:\d+ )*dt (?:[a-z]{3}|$)|^ (?:\d+ )*rdt |^ (?:grdf|enedis|erdf) $| \d+r(?:dt|dict)\d\d |^ re (?:dt|dict) \d"),
     ("planning", r" plannings? "),

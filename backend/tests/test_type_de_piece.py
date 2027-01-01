@@ -43,7 +43,7 @@ NOMS = {
     "plan": """Elévations.pdf|DCE 48  REPARTITION CCTP - Niv 1.pdf|Limites des prestations CCTP RDC.pdf|Profil en long.pdf|Implantation.pdf|Façades et coupes.pdf|DCE 04 - PLAN DE REPERAGE - Réseaux.pdf|Plan RC.pdf|Plans du RC et étage.pdf
         CCTP.dwg|Plan R+1.pdf|6-Détail casquette brise soleil.pdf|Détails.pdf|Synoptique ventilation.pdf
         Schéma électrique.pdf|Forum - RDC - localisation BSO.pdf|11. PRO_pièce-graphique.pdf|Documents graphiques.pdf|600 B - DCE - PROPOSITION PIC.pdf""",
-    "notice": "Notice descriptive.pdf|Notice paysagère.pdf|ETUDE THERMIQUE - RESIDENCE DES TILLEULS - DCE.pdf|600 H - DCE - RT THERMIQUE ELTS PAR ELTS.pdf|RE2020.pdf|Étude acoustique.pdf",
+    "notice": "Notice descriptive.pdf|Notice paysagère.pdf|ETUDE THERMIQUE - RESIDENCE DES TILLEULS - DCE.pdf|600 H - DCE - RT THERMIQUE ELTS PAR ELTS.pdf|RE2020.pdf|Tableau des surfaces.xls|Tableau des quantités.pdf|TABLEAUX DES SURFACES - INDICE B.pdf|Étude acoustique.pdf",
     "additif": """Réponses aux questions DPGF.pdf|Réponses aux questions amiante.pdf|Questions réponses DPGF.xlsx|Additif n°2 - nouveau calendrier.pdf
         Additif n°3 - CCTP et DPGF lot 2.pdf""",
     "avis": """AAPC.pdf|01 - Avis.pdf|vrd_01_-_aapc.pdf|Avis d'appel public à la concurrence.pdf|Avis de marché.pdf|annonce-AAP-janvier-2025.pdf|BOAMP.pdf
