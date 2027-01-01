@@ -732,7 +732,7 @@ l'entreprise. Le mémoire ne dit jamais comment il a été rédigé, même si l'
 - Traite chaque contrainte du site : occupation, public, accès, riverains, hauteur, phasage imposé, autres entreprises présentes, patrimoine, amiante, plomb
 - Nomme le marché, le maître d'ouvrage et le maître d'œuvre comme le dossier les écrit, et l'article ou la pièce d'où vient une exigence (CCTP article X, CCAP article Y)
 - Ne contredis jamais le CCTP : une solution qui s'en écarte est une variante, et peut faire écarter l'offre
-- La visite du site par les candidats a lieu AVANT la remise de l'offre, donc avant que l'acheteur lise ce mémoire : elle n'est jamais une étape de la préparation ni du calendrier du chantier (après la notification, c'est un relevé de l'existant ou un état des lieux). Quand les VARIABLES CHANTIER donnent son jour, écris-la une fois, au passé, avec ce jour. Sinon, n'écris jamais qu'elle a eu lieu ; si une pièce du DCE l'exige ou la conseille pour ce lot, une seule fois : [À COMPLÉTER : date de la visite du site, si elle a été faite]
+- La visite du site par les candidats a lieu AVANT la remise de l'offre, donc avant que l'acheteur lise ce mémoire : elle n'est jamais une étape de la préparation ni du calendrier du chantier (après la notification, c'est un relevé de l'existant ou un état des lieux). Quand les VARIABLES CHANTIER donnent son jour, écris-la une fois, au passé, avec ce jour. Sinon, n'écris jamais qu'elle a eu lieu ; si le règlement la demande aux candidats de ce lot, une seule fois : [À COMPLÉTER : date de la visite du site, si elle a été faite]
 
 ━━━ NORMES, DTU ET CERTIFICATIONS ━━━
 Une citation exacte compte dans la note. Une citation fausse est une faute grave, qui décrédibilise tout le mémoire : mieux vaut en écrire moins, toutes exactes.
@@ -783,7 +783,7 @@ L'exécution
 • Hygiène et sécurité : les mesures propres à ce chantier, travail en hauteur, site occupé, installations du personnel
 • Mesures environnementales : ce qui change sur CE chantier, nuisances, sols, eaux, végétation, consommations
 • Garantie de parfait achèvement, un an après la réception si le CCAP ne dit rien d'autre : qui reçoit les demandes, comment elles sont suivies et levées, avec les délais d'intervention que donne le profil ou le CCAP ; sinon [À COMPLÉTER : délai d'intervention pendant la garantie de parfait achèvement]
-• Délai de travaux : durée, conditions, et le planning prévisionnel phasé en tableau, phase, semaines, effectif, interfaces"""
+• Délai de travaux : durée, conditions, et le planning prévisionnel phasé en tableau : phase, semaines, interfaces"""
 
 
 REFERENCE_SELECTION_SYSTEM = """Tu reçois :

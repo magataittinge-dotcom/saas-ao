@@ -129,11 +129,8 @@ def _exigences_compactes(compliance_items: list) -> str:
 
 
 def _load_methodology_reference(selected_lot_name: str | None) -> str:
-    """La méthode de référence des métiers du lot, puis ce qui vaut pour tous (autocontrôles, météo, sécurité, déchets) ; vide quand
-    aucune ne parle de ce métier."""
+    """L'aide-mémoire des métiers du lot, puis ce qui vaut pour tous (autocontrôles, météo, ordre des lots, déchets, sécurité)."""
     fichiers = corps_metier.methodes(selected_lot_name)[:_METHODES_AU_PLUS]
-    if not fichiers:
-        return ""
     textes = (load_skill_reference(_METHODOLOGY_SKILL, f) for f in (*fichiers, "00-transversal.md"))
     return "\n\n".join(filter(None, textes))
 
@@ -247,10 +244,10 @@ class MemoireGenerator:
             stable_skills_block += f"━━━ ÉCRIRE POUR CET ACHETEUR ━━━\n{conseils}\n\n"
         if methodology_ref:
             stable_skills_block += (
-                "━━━ RÉFÉRENTIEL MÉTHODOLOGIE BTP (corps de métier détecté depuis le lot) ━━━\n"
-                "Ce que fait d'ordinaire ce corps de métier : étapes, tolérances, essais, erreurs fréquentes. Il t'aide à ne rien oublier dans la "
-                "méthodologie, sans se recopier. Le CCTP l'emporte toujours. Une tolérance ou un essai d'ici sert quand le dossier n'en donne pas ; "
-                "une durée, un effectif ou un taux, jamais ; un DTU ou une norme, seulement comme le disent les consignes générales.\n\n"
+                "━━━ AIDE-MÉMOIRE DU MÉTIER ━━━\n"
+                "L'ordre des travaux, les points singuliers et les contrôles habituels : de quoi ne rien oublier. N'en garde que ce que CES travaux "
+                "demandent, dit avec les ouvrages et les valeurs du dossier. Il ne donne aucune valeur : là où le dossier se tait, écris « selon la "
+                "fiche technique du produit » ou nomme le contrôle sans chiffre.\n\n"
                 f"{methodology_ref}\n\n"
             )
 
