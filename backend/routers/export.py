@@ -507,6 +507,8 @@ class PlanZip:
         type_ = ligne.document_type_required
         if type_ in _TYPES_DE_L_OFFRE or type_ in _TYPES_DE_LA_CANDIDATURE:
             return type_ in _TYPES_DE_L_OFFRE
+        if type_ in _ASSURANCES and ligne.quand == ATTRIBUTION:
+            return False                        # l'une promise au règlement, l'autre au CCAP : les deux attestations restent ensemble
         if type_ == PROPRE_AU_MARCHE and ligne.template_project_doc_id and not ligne.source_exigence_id:
             return True                         # le formulaire se demande lui-même, à qui propose (`formulaires_acheteur.avec_ceux_qui_se_disent`)
         return ligne.source_exigence_id in self.demandees_avec_l_offre
@@ -536,6 +538,7 @@ def lire_le_dossier(db: Session, project, *, nommer: bool = True) -> "Dossier":
 # droit de signer, la candidature. Le reste suit le passage qui le demande : une notice de sécurité, des plans ou un planning demandés
 # avec l'offre vont dans l'offre. Ajoutée par le client, elle va du côté qu'il a choisi (aucun passage ne la demande : la candidature).
 _TYPES_DE_L_OFFRE = TYPES_GRILLES_DE_PRIX | {TYPE_AE, CADRE, CAHIER, AJOUTEES["offre"]}
+_ASSURANCES = {"rc_civile", "decennale"}
 _TYPES_DE_LA_CANDIDATURE = {"dc1_template", "dc2_template", "dume", "declaration_honneur", "pouvoir", "kbis", "urssaf", "fiscal", "pro_btp", "cibtp"}
 
 
