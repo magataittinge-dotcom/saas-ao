@@ -411,6 +411,13 @@ def test_un_sous_critere_va_au_chapitre_dont_la_demande_l_ecrit():
               for fiches in pm.rattacher_criteres(plan, criteres, attendues)["par_partie"].values() for f in fiches}
     assert servis == {"Optimisation du transport des matériaux": {"Dispositions environnementales"}, "Gestion des déchets": {"Dispositions environnementales"},
                       "Qualité des matériaux": {"Fiches techniques des matériaux"}}
+    # le sujet du critère a déjà ses parties dans ce chapitre : elles le gardent, toutes
+    listes = _listes("Le mémoire technique comprendra :\n- les moyens du chantier : moyens humains affectés, encadrement, matériels ;\n- la méthodologie "
+                     "d'exécution ;\n- les dispositions environnementales.\nArticle 7")
+    criteres = _notes("Moyens humains affectés", "Méthodologie")
+    servent = pm.rattacher_criteres(pc.proposer(criteres, listes), criteres, parties_des_listes(listes))["par_partie"]
+    assert {cle for cle, fiches in servent.items() if fiches[0]["nom"] == "Moyens humains affectés"} == {
+        "partie_a.organigramme", "partie_a.roles_missions", "partie_c.effectifs"}
 
 
 def test_un_sous_critere_du_sujet_d_un_chapitre_y_garde_sa_partie():
