@@ -5,7 +5,9 @@ dix fois trop, noie ses clauses sous celles des autres, et leur prête les sienn
 haut ou en bas de chacune (« CCTP DCE LOT 10 VRD et espaces verts »). Il se lit alors en deux pièces : les pages du lot, suivies de ce que les
 clauses des autres mettent à sa charge (« regards en sorties de façades à la charge du lot VRD », « chaque entreprise trie ses déchets »), et
 les pages d'aucun lot. D'autres cahiers n'ont que le titre de chaque partie, en haut d'une page (« LOT 3 AGENCEMENT ») : ils se partagent de
-même quand tous les lots du règlement y ont le leur, un seul chacun et dans l'ordre.
+même quand tous les lots du règlement y ont le leur, un seul chacun et dans l'ordre. L'électricien et le plombier ont parfois leur propre
+cahier, à côté de celui qui réunit les autres : ils n'en lisent alors que les pages communes et ce que les autres mettent à leur charge. Ce
+cahier est parfois recopié à la fin du grand, sans dire son lot ailleurs qu'à sa couverture.
 
 Dans le doute, le cahier entier : un lot oublié ne se verrait pas. Module pur : ni base, ni fichier, ni modèle."""
 from __future__ import annotations
@@ -61,33 +63,44 @@ class _Part:
 def separer(pieces: Iterable, cible: Optional[LotCible]) -> list:
     """Les pièces du dossier, chaque cahier de tous les lots remplacé par les pages de ce lot, puis par celles d'aucun (rangées comme une
     pièce du lot 00)."""
-    rendues: list = []
+    rendues, pieces = [], list(pieces)
+    le_sien = [p for p in pieces if cible and p.type in types_portant("cctp") and list(p.related_lots or []) == [cible.numero]]
     for piece in pieces:
-        partage = _partager(piece, cible)
-        rendues += [_Part(piece, partage.du_lot, [cible.numero])] if partage else [piece]
+        partage = _partager(piece, cible, le_sien)
+        if partage is None:
+            rendues.append(piece)
+        elif partage.du_lot:
+            rendues.append(_Part(piece, partage.du_lot, [cible.numero]))
         if partage and partage.commun:
             rendues.append(_Part(piece, partage.commun, ["0"]))
     return rendues
 
 
-def _partager(piece: Any, cible: Optional[LotCible]) -> Optional[_Partage]:
+def _partager(piece: Any, cible: Optional[LotCible], le_sien: list) -> Optional[_Partage]:
     texte = getattr(piece, "extracted_text", None) or ""
     if cible is None or not cible.autres or len(texte) < _LONG or piece.type not in types_portant("cctp") or not est_commune(piece.related_lots):
         return None
     pages = texte.split(PAGE)
     lots, de_tous = _lots_des_pages(pages, [cible.numero, *(numero for numero, _nom in cible.autres)]), False
-    if cible.numero not in lots:
+    sans_lui = le_sien and 2 * len(set(filter(None, lots))) > len(cible.autres)       # la plupart des autres lots y ont leurs pages
+    if cible.numero not in lots and not sans_lui:
         lots, de_tous = _lots_des_parties(pages, {cible.numero: cible.designation, **dict(cible.autres)}), True
-    if cible.numero not in lots:
-        return None
+        if cible.numero not in lots:
+            return None
     # Un cahier qui n'a que des titres range aussi dans la partie d'un lot ce qui vaut pour tous (« travaux communs à l'ensemble du chantier »).
-    siennes, ailleurs = [page for page, lot in zip(pages, lots) if lot == cible.numero], _a_sa_charge(pages, lots, cible, de_tous)
+    deja = {_sans_blancs(page) for p in le_sien for page in (p.extracted_text or "").split(PAGE)}          # recopiée, une page se lit dans son cahier
+    siennes = [page for page, lot in zip(pages, lots) if lot == cible.numero and _sans_blancs(page) not in deja]
+    ailleurs = _a_sa_charge(pages, lots, cible, de_tous)
     if ailleurs:
         siennes += [_AILLEURS.format(cible.numero, ", OU DE TOUS" if de_tous else "", cible.numero), *ailleurs]
     return _Partage(PAGE.join(page for page, lot in zip(pages, lots) if lot is None).strip("\n"), PAGE.join(siennes))
 
 
 # ─── Le lot de chaque page ────────────────────────────────────────────────────
+
+def _sans_blancs(page: str) -> str:
+    return "".join(page.split())
+
 
 def _lots_des_pages(pages: list[str], numeros: list[str]) -> list[Optional[str]]:
     """Le lot que dit la ligne qui revient au bord de chaque page, ou None. Aucun si les pages d'un même lot ne se suivent pas : ce qui
@@ -103,7 +116,28 @@ def _lots_des_pages(pages: list[str], numeros: list[str]) -> list[Optional[str]]
         if _rien is None and avant and suivant:
             lots[debut:apres] = [avant if avant == suivant else _annonce(pages[fin:apres], avant, suivant, numeros)] * (apres - debut)
     nommes = [lot for lot, _, _ in _suites(lots) if lot]
-    return lots if len(nommes) == len(set(nommes)) > 1 else [None] * len(pages)
+    return _finir(lots, pages, numeros) if len(nommes) == len(set(nommes)) > 1 else [None] * len(pages)
+
+
+def _finir(lots: list[Optional[str]], pages: list[str], numeros: list[str]) -> list[Optional[str]]:
+    """Les mêmes, avec les cahiers qui suivent le dernier lot et ne disent le leur qu'à leur couverture (« Lot 08 - Electricité ») : si tous les
+    lots qui restent y ont la leur, une seule chacun et dans l'ordre."""
+    fin = max(n for n, lot in enumerate(lots) if lot) + 1
+    restent = [numero for numero in sorted(numeros, key=_rang) if numero not in lots]
+    debuts = []
+    for n in range(fin, len(pages)):        # une page qui en nomme plusieurs répète la liste des lots
+        dits = {_seul_lot(ligne, numeros) for ligne in _lignes_du_bord(pages[n]) if _TITRE.fullmatch(ligne) and not _AU_SOMMAIRE.search(ligne)}
+        debuts += [(n, lot) for lot in dits if len(dits) == 1 and lot in restent]
+    return _etendre(lots, pages, debuts) if debuts and [lot for _n, lot in debuts] == restent else lots
+
+
+def _etendre(lots: list[Optional[str]], pages: list[str], debuts: list[tuple[int, str]]) -> list[Optional[str]]:
+    """Chaque partie va jusqu'au début de la suivante, la dernière jusqu'aux annexes."""
+    suite = next((n for n in range(debuts[-1][0], len(pages)) if any(map(_ANNEXE.match, _lignes_du_bord(pages[n])))), len(pages))
+    lots = list(lots)
+    for (debut, lot), fin in zip(debuts, [*(n for n, _lot in debuts[1:]), suite]):
+        lots[debut:fin] = [lot] * (fin - debut)
+    return lots
 
 
 def _lots_des_parties(pages: list[str], noms: dict[str, str]) -> list[Optional[str]]:
@@ -121,13 +155,10 @@ def _lots_des_parties(pages: list[str], noms: dict[str, str]) -> list[Optional[s
             debuts += [(page_du_titre, lot) for lot in dits]
     if [lot for _n, lot in debuts] != sorted(noms, key=_rang) or len(debuts) < 2:
         return [None] * len(pages)
-    lots: list[Optional[str]] = [None] * len(pages)
-    for (debut, lot), fin in zip(debuts, [*(n for n, _lot in debuts[1:]), len(pages)]):
-        if debut >= fin:
-            return [None] * len(pages)
-        lots[debut:fin] = [lot] * (fin - debut)
-    suite = next((n for n in range(debuts[-1][0], len(pages)) if any(map(_ANNEXE.match, _lignes_du_bord(pages[n])))), len(pages))
-    return lots[:suite] + [None] * (len(pages) - suite)
+    vides = [None] * len(pages)
+    if any(debut >= fin for (debut, _lot), fin in zip(debuts, [*(n for n, _lot in debuts[1:]), len(pages)])):
+        return vides
+    return _etendre(vides, pages, debuts)
 
 
 def _titre_de_partie(ligne: str, mots: dict[str, frozenset[str]]) -> Optional[str]:
