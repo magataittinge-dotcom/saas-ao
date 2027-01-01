@@ -165,6 +165,15 @@ def _mots(question: str) -> set[str]:
 _DELAI_DU_CHANTIER = re.compile(r"\bdelais? (?:global |propre |total )?(?:d'execution des travaux|d'execution|de (\d+ (?:mois|semaines)))\b")
 
 
+_DUREE_DITE = re.compile(r"\b\d+ (?:mois|semaines?|jours?)\b")
+
+
+def _meme_preparation(un: str, autre: str) -> bool:
+    """« Les 7 mois comprennent-ils la préparation ? », demandé deux fois : la période de préparation, et une même durée."""
+    un, autre = _plie(un), _plie(autre)
+    return "preparation" in un and "preparation" in autre and bool(set(_DUREE_DITE.findall(un)) & set(_DUREE_DITE.findall(autre)))
+
+
 def _delais(question: str) -> set[str]:
     """Les délais du chantier dont elle parle : « 4 mois » d'un ou de plusieurs lots, ou « » pour « le délai d'exécution »."""
     pliee = _plie(question)
@@ -173,15 +182,15 @@ def _delais(question: str) -> set[str]:
 
 def _deja_posee(question: str, extrait: Optional[str], propres: list[dict]) -> bool:
     """Deux pièces, ou deux morceaux de la même, font naître deux fois la même question en d'autres mots : elle cite la même phrase, la
-    moitié de ses mots sont ceux d'une autre, ou toutes deux portent sur le même délai des lots (« 4 mois ») ; sur « le délai
-    d'exécution », dont ce sont déjà deux mots, il en faut quatre."""
+    moitié de ses mots sont ceux d'une autre, ou toutes deux portent sur le même délai des lots (« 4 mois ») ou sur la préparation d'une même
+    durée ; sur « le délai d'exécution », dont ce sont déjà deux mots, il en faut quatre."""
     mots, delais = _mots(question), _delais(question)
     for p in propres:
         autres = _mots(p["question"])
         communs = len(mots & autres)
         meme_phrase = bool(extrait and p["extrait"]) and _plie(p["extrait"]) == _plie(extrait)
         meme_delai = delais & _delais(p["question"])
-        if communs >= 3 and meme_phrase or communs >= 4 and meme_delai or any(meme_delai) \
+        if communs >= 3 and meme_phrase or communs >= 4 and meme_delai or any(meme_delai) or _meme_preparation(question, p["question"]) \
                 or communs >= 5 and 2 * communs >= min(len(mots), len(autres)):
             return True
     return False
