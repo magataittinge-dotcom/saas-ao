@@ -51,6 +51,13 @@ def test_un_accord_cadre_dit_sa_duree_ses_reconductions_et_le_maximum_de_chaque_
       "maximum": "35 000 € HT par an"}),
     ("Accord-cadre à bons de commande. Les montants minimum et maximum sont les suivants :\n- Montant maximum : 35 000 € HT\n- Montant minimum : 25 000 € HT",
      {"minimum": "25 000 € HT", "maximum": "35 000 € HT"}),
+    # la case d'un tableau récapitulatif, puis deux en-têtes au-dessus de deux montants
+    ("Type de contrat Accord-cadre à bons de commande avec un montant minimum et \nun montant maximum annuels\nDurée \n3 ans renouvelable 1 fois pour 1 an pour une durée totale de 4 ans\n"
+     "Le montant pour la période initiale est défini comme suit : \nMontant minimum HT sur 3 ans Montant maximum \nHT sur 3 ans \n50 000.00 € 500 000,00 € \n"
+     "Le montant pour la période de reconduction est défini comme suit : \nMontant minimum HT sur 1 an Montant maximum \nHT sur 1 an \n17 000.00 € 200 000,00 €",
+     {"duree": "3 ans", "reconductible": True, "reconductions": 1, "duree_totale": "4 ans", "minimum": "50 000 € HT sur 3 ans", "maximum": "500 000 € HT sur 3 ans"}),
+    ("Accord-cadre à bons de commande. Montant minimum HT sur 1 an | Montant maximum sur 24 mois\n17 000,50 € | 200 000 €", {"minimum": "17 000,50 € HT par an", "maximum": "200 000 € sur 24 mois"}),
+    ("Accord-cadre à bons de commande. Une avance est versée lorsque le montant minimum de l'accord-cadre est supérieur à 50 000 € HT.", {"minimum": None, "sans_minimum": False}),
     ("Accord-cadre à bons de commande, reconductible une fois. Il prend fin au 30/06/2027.", {"duree": "jusqu’au 30/06/2027", "reconductions": 1}),
 ])
 def test_les_facons_de_l_ecrire(texte, attendu):
@@ -137,6 +144,16 @@ def test_les_tranches():
     assert source["excerpt"] == "L'opération se décompose en une tranche ferme et 3 tranches optionnelles :"
     assert _lu("Le présent marché de travaux comporte les deux (2) tranches optionnelles suivantes :\n• TO1 : le laboratoire ;") == {"forme": "tranches", "optionnelles": 2}
     assert _lu("Le marché ne comporte pas de tranches optionnelles. Les 2 tranches optionnelles d'un autre marché.") is None
+
+
+@pytest.mark.parametrize("suite, extrait", [
+    ("pour une durée totale de 4 ans \n" + "Délais d'exécution précisés dans les bons de commande adressés à \nl'entreprise pour chaque opération \n" * 4, "3 ans renouvelable 1 fois pour 1 an"),
+    ("Variation des prix\nArticle 7.2 du CCAP\nPrix révisables\n", "Accord-cadre à bons de commande Durée 3 ans renouvelable 1 fois pour 1 an Variation des prix Article 7.2 du CCAP Prix révisables"),
+])
+def test_la_source_d_une_case_est_sa_ligne(suite, extrait):
+    """Un tableau récapitulatif n'a pas de points : la phrase courait jusqu'au dernier article cité plus bas, et perdait la durée en route."""
+    lu, source = forme_marche.du_dossier([_piece(f"Accord-cadre à bons de commande\nDurée\n3 ans renouvelable 1 fois pour 1 an\n{suite}")])
+    assert (lu["duree"], source["excerpt"]) == ("3 ans", extrait)
 
 
 def test_le_reglement_d_abord_et_jamais_le_formulaire_national():
