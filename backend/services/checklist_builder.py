@@ -439,7 +439,9 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     propres = _pieces_du_type(db, project_id, PROPRE_AU_MARCHE)
     plan = plan_checklist(_par_lot_vise(rows, lots, lots_detectes), declaration_a_remplir=donne_sa_declaration(propres))
     perimetre = {"lots": lots, "lot_ouvert": lot_ouvert, "lots_du_rc": [l["id"] for l in lots_detectes or [] if l.get("id")]}
-    lignes = _avec_les_annexes_de_l_acte(db, project_id, decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre))
+    reglements = [nom for (nom,) in pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc"))).with_entities(ProjectDocument.file_name)]
+    lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre, reglements=reglements)
+    lignes = _avec_les_annexes_de_l_acte(db, project_id, lignes)
     cadres = _pieces_du_type(db, project_id, CADRE)
     lignes = avec_les_cadres(lignes, [c for c in cadres if est_tableur(c.file_name)], rows, **perimetre)
     lignes = avec_les_formulaires(lignes, [*(c for c in cadres if not est_tableur(c.file_name)), *propres],
