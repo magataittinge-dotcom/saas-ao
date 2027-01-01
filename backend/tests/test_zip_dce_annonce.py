@@ -63,11 +63,29 @@ def _refus_propre(resp, db, pid, racine):
     assert not [p for p in racine.rglob("*") if p.is_file()]
 
 
-def test_trop_d_entrees_refuse_avant_ouverture(client, db_session, projet, tmp_path, ouvertures):
-    contenu = _zip({f"pieces/{i}.pdf": b"%PDF-1.4" for i in range(projects_mod._ZIP_MAX_FILES + 1)})
-    resp = _deposer(client, projet, contenu)
+def test_trop_d_entrees_refuse_avant_ouverture(client, db_session, projet, tmp_path, monkeypatch, ouvertures):
+    monkeypatch.setattr(projects_mod, "_ZIP_MAX_ENTRIES", 50)
+    resp = _deposer(client, projet, _zip({f"photos/{i}.jpg": b"\xff\xd8" for i in range(51)}))
     _refus_propre(resp, db_session, projet, tmp_path)
-    assert ouvertures == []                   # répertoire jamais chargé par zipfile                       # répertoire jamais chargé par zipfile
+    assert ouvertures == []                   # répertoire jamais chargé par zipfile
+
+
+def test_mille_photos_et_plans_dwg_n_empechent_pas_de_deposer_le_dossier(client, db_session, projet, monkeypatch):
+    """Ploërmel : la charte graphique du géomètre, 1 600 fichiers, et son archive rangée à côté d'elle. Seuls comptent les documents à lire."""
+    monkeypatch.setattr(projects_mod, "_ZIP_MAX_FILES", 4)
+    charte = {f"Charte/image/AP_{i:04}.{ext}": b"octets" for i in range(20) for ext in ("jpg", "dwg")}
+    resp = _deposer(client, projet, _zip({"RC.pdf": b"%PDF-1.4 rc", "CCAP.pdf": b"%PDF-1.4 ccap", **charte,
+                                          "Annexes.zip": _zip({"Plan.pdf": b"%PDF-1.4 plan", **charte})}))
+    assert resp.status_code == 200, resp.text
+    assert {d.file_name for d in db_session.query(ProjectDocument).filter(ProjectDocument.project_id == projet)} == {"RC.pdf", "CCAP.pdf", "Plan.pdf"}
+    assert len(resp.json()["ecartes"]) == 80
+
+
+def test_les_entrees_des_archives_imbriquees_s_additionnent(client, db_session, projet, tmp_path, monkeypatch):
+    monkeypatch.setattr(projects_mod, "_ZIP_MAX_ENTRIES", 50)
+    photos = {f"{i}.jpg": b"octets" for i in range(30)}
+    resp = _deposer(client, projet, _zip({"RC.pdf": b"%PDF-1.4 rc", **photos, "Annexes.zip": _zip(photos)}))
+    _refus_propre(resp, db_session, projet, tmp_path)
 
 
 def test_taille_decompressee_annoncee_refusee_avant_ouverture(
