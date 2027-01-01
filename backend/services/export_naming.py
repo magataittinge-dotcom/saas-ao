@@ -23,10 +23,11 @@ import re
 import unicodedata
 from typing import NamedTuple, Optional
 
-from models.project import TEXTE_PROVISOIRE, types_portant
+from models.project import TEXTE_PROVISOIRE, TYPE_DPGF, types_portant
 from services import mots_cles
 from services.formats_du_pli import sans_word
 from services.lot_detector import lot_abrege
+from services.pieces_demandees import est_un_devis
 from services.sans_accents import sans_accents
 
 ARCHIVE_MAX = 64
@@ -120,7 +121,9 @@ def nom_bref(type_: Optional[str]) -> Optional[str]:
 
 
 def nom_court(type_: Optional[str], libelle: Optional[str]) -> str:
-    """« DC1 », « RIB » ; sans nom court, le libellé de la ligne."""
+    """« DC1 », « RIB » ; sans nom court, le libellé de la ligne. Un prix demandé en devis ne se remet pas sous le nom de « DPGF »."""
+    if type_ == TYPE_DPGF and est_un_devis(libelle):
+        return "Devis"
     return _NOMS_COURTS.get(type_ or "") or libelle or ""
 
 

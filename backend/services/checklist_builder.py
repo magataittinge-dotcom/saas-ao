@@ -448,7 +448,7 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
                                   lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
     lignes = avec_ceux_qui_se_disent(lignes, _avec_leur_debut(db, propres), lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
     lignes = _avec_les_annexes_du_reglement(db, project_id, lignes)
-    lignes = [replace(l, label=f"{l.label}{OU_DEVIS}") if l.devis_accepte and not l.trame_id else l for l in lignes]
+    lignes = [l if l.trame_id else replace(l, label=l.devis) if l.devis else replace(l, label=f"{l.label}{OU_DEVIS}") if l.devis_accepte else l for l in lignes]
     lus = [champs] if (champs := champs_ranges(analyses, lot_ouvert)) else (analyses or {}).values()
     lignes = _avec_les_actes_dus(lignes, champs, lot_ouvert)
     lignes = avec_l_attestation_de_visite(lignes, trames.get(VISITE, []), [c["visite_site"] for c in lus if c.get("visite_site")],

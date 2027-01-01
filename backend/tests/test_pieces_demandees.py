@@ -15,6 +15,7 @@ from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
 from models.project import Project, ProjectDocument
 from routers import analysis
+from routers.export import _a_deposer
 from schemas.compliance import RequirementFromAI
 from services.ai import dce_analyzer, prompts
 from services.ai.checklist_matcher import lire_obligation, lire_phase
@@ -22,6 +23,7 @@ from services.ai.dce_analyzer import DCEAnalyzer
 from services.cahiers_acheteur import a_signer, types_demandes
 from services.checklist_builder import generate_checklist_from_db
 from services.checklist_typology import PIECES, classer, plan_checklist
+from services.export_naming import nom_court
 from services.mots_cles import motif
 from services.pieces_demandees import AUCUNE, CODES, CONDITIONS, NOM_MAX, devis_accepte, modele_de_l_acheteur, piece_lue
 from services.vault_classifier import detect_vault_type
@@ -281,6 +283,22 @@ def test_le_devis_ne_se_propose_que_sans_tableau_pour_ce_lot(client, db_session,
     assert (ligne["details"], ligne["modele_acheteur"], bool(ligne["template_project_doc_id"])) == (nom, a_demander, a_demander)
 
 
+@pytest.mark.parametrize("lot_du_tableau, nom", [("2", "Devis détaillé par bâtiment"), ("1", "Décomposition du prix global et forfaitaire (DPGF)")])
+def test_le_devis_porte_son_nom_tant_que_l_acheteur_ne_donne_pas_de_tableau(client, db_session, test_org, lot_du_tableau, nom):
+    db_session.add(Project(id="p-dv", organization_id=test_org.id, name="AO", status="analyzed", selected_lot="lot1",
+                           lots_detectes=[{"id": "lot1", "nom": "Électricité"}, {"id": "lot2", "nom": "Plomberie"}]))
+    db_session.add(ProjectDocument(id="dv-t", project_id="p-dv", type="dpgf_template", file_name=f"DPGF lot {lot_du_tableau}.xlsx", file_url="/uploads/x.xlsx",
+                                   related_lots=[lot_du_tableau]))
+    db_session.add(ComplianceItem(id="dv-1", project_id="p-dv", exigence_text="Fournir un devis détaillé", category="offre", priority="obligatoire", status="non_couvert",
+                                  lot="_commun", source_excerpt="Un devis détaillé, obligatoire", source_document="RC.pdf", piece=_piece("autre", "Devis détaillé par bâtiment")))
+    db_session.commit()
+    [ligne] = [l for l in client.get("/api/projects/p-dv/checklist").json() if l["document_group"] == "workflow"]
+    assert (ligne["details"], ligne["document_type_required"]) == (nom, "dpgf_template")
+    assert _a_deposer(db_session.query(ChecklistItem).filter_by(project_id="p-dv").all(), {}, "lot1") == [
+        "Devis : à déposer" if nom.startswith("Devis") else "DPGF remplie : à déposer"]
+    assert nom_court(ligne["document_type_required"], nom) == ("Devis" if nom.startswith("Devis") else "DPGF")
+
+
 def test_les_attestations_d_assurance_sont_la_rc_et_la_decennale():
     """Le règlement les demande en bloc, le CCAP une à une : trois lignes pour deux fichiers."""
     rc, decennale = (_demande(t, _piece(t, quand="attribution"), extrait=t) for t in ("rc_civile", "decennale"))
@@ -297,6 +315,57 @@ def test_les_attestations_d_assurance_sont_la_rc_et_la_decennale():
         assert len(plan_checklist([rc, decennale, _demande(autre, _piece("autre", autre))]).lines) == 3, autre
     par_lot = [_demande(t, _piece(t), lot=lot) for t, lot in (("rc_civile", "lot1"), ("decennale", "lot2"))]
     assert len(plan_checklist([*par_lot, _demande("assurances", _piece("autre", "Attestations d'assurance"))]).lines) == 3        # celles d'un autre lot
+
+
+@pytest.mark.parametrize("nom", ["Attestations d'assurances RC et décennale", "Attestations d’assurance (RC professionnelle et décennale)",
+                                 "Attestation d'assurance décennale et responsabilité civile"])
+def test_les_deux_assurances_nommees_d_un_coup_sont_deux_pieces(nom):
+    """Un cahier des charges : « ses attestations d'assurances (RC et décennale) », à côté des deux lignes du règlement."""
+    les_deux = _demande("Remettre ses attestations", _piece("autre", nom), extrait="Ses attestations d'assurances", lot="lot15")
+    assert [(l.canonical_type, l.label, l.quand) for l in plan_checklist([les_deux]).lines] == [
+        ("rc_civile", "Attestation d'assurance RC professionnelle", "depot"), ("decennale", "Attestation d'assurance décennale", "depot")]
+    a_l_attribution = [_demande(t, _piece(t, quand="attribution"), extrait=t) for t in ("rc_civile", "decennale")]
+    plan = plan_checklist([*a_l_attribution, les_deux])
+    assert [(l.canonical_type, l.quand) for l in plan.lines] == [("rc_civile", "depot"), ("decennale", "depot")]
+    assert sum(l.merged_count for l in plan.lines) == 3
+
+
+def test_le_devis_demande_trois_fois_est_le_tableau_de_prix_du_lot():
+    """« Pour les lots 14 et 15, aucune DPGF n'est fournie : un devis détaillé, obligatoire » : trois lignes, dont une DPGF à demander à l'acheteur."""
+    demandes = [_demande("RC", _piece("autre", "Devis détaillé distinguant les deux bâtiments"), extrait="au règlement", lot="lot15"),
+                _demande("AE", _piece("autre", "Devis détaillé (lots 14 et 15)"), extrait="à l'acte", lot="lot15"),
+                _demande("CCTP", _piece("dpgf", "Devis détaillé par poste"), extrait="au cahier", lot="lot15")]
+    for ordre in (demandes, demandes[::-1]):
+        [ligne] = plan_checklist(ordre).lines
+        assert (ligne.canonical_type, ligne.group, ligne.devis, ligne.merged_count) == ("dpgf", "workflow", "Devis détaillé distinguant les deux bâtiments", 3)
+    assert plan_checklist(demandes).lines[0].source_excerpt == "au règlement"
+    [seul] = plan_checklist(demandes[1:2]).lines
+    assert (seul.canonical_type, seul.devis) == ("dpgf", "Devis détaillé")
+    # celui d'un autre lot garde sa ligne
+    assert len(plan_checklist([demandes[0], _demande("CCTP", _piece("dpgf", "Devis détaillé"), lot="lot3")]).lines) == 2
+
+
+@pytest.mark.parametrize("prix", [_piece("dpgf", "DPGF"), _piece("bpu", "Bordereau des prix"), _piece("dqe", "Détail quantitatif estimatif")])
+def test_un_devis_a_cote_d_un_tableau_de_prix_reste_une_piece_de_plus(prix):
+    devis = _demande("devis", _piece("autre", "Devis détaillé"))
+    for lot in ("_commun", "lot3"):
+        assert [(l.canonical_type, l.devis) for l in plan_checklist([_demande("prix", prix, lot=lot), devis]).lines if l.canonical_type == "autre"] == [("autre", None)]
+    dpgf = plan_checklist([_demande("DPGF", _piece("dpgf", "DPGF")), _demande("CCTP", _piece("dpgf", "Devis quantitatif"))]).lines
+    assert [(l.label, l.devis) for l in dpgf] == [("Décomposition du prix global et forfaitaire (DPGF)", None)]
+
+
+@pytest.mark.parametrize("piece", [_piece("autre", "Devis descriptif"), _piece("autre", "Devis de maintenance"), _piece("autre", "Devis détaillé joint à la DPGF"),
+                                   _piece("autre", "Devis détaillé", si="au_choix"), _piece("autre", "Devis détaillé", quand="attribution")])
+def test_tout_devis_n_est_pas_le_prix_de_l_offre(piece):
+    assert [l.canonical_type for l in plan_checklist([_demande("devis", piece)]).lines] == ["autre"]
+
+
+def test_la_liste_des_salaries_etrangers_n_est_demandee_qu_une_fois():
+    noms = ("Liste nominative des salariés étrangers", "Liste nominative des salariés étrangers soumis à autorisation de travail",
+            "Liste des travailleurs étrangers prévue à l'article D. 8254-2 du code du travail")
+    assert len(plan_checklist([_demande(n, _piece("autre", n, quand="attribution")) for n in noms]).lines) == 1
+    for autre in ("Liste nominative des salariés détachés", "Liste des salariés étrangers du sous-traitant", "Attestation sur l'honneur relative à l'emploi de salariés étrangers"):
+        assert len(plan_checklist([_demande(n, _piece("autre", n, quand="attribution")) for n in (noms[0], autre)]).lines) == 2, autre
 
 
 @pytest.mark.parametrize("nom, type_", [

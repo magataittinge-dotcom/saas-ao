@@ -86,6 +86,11 @@ def devis_accepte(*dits: Optional[str]) -> bool:
     return any(_OU_DEVIS.search(dit or "") for dit in dits)
 
 
+def est_un_devis(libelle: Optional[str]) -> bool:
+    """« Devis détaillé distinguant les deux bâtiments » : le tableau de prix que l'acheteur ne donne pas, et qu'il demande sous ce nom."""
+    return bool(re.match(r"(?:une? )?devis\b", libelle or "", re.IGNORECASE))
+
+
 def modele_de_l_acheteur(extrait: Optional[str]) -> bool:
     """« Déclaration sur l'honneur, modèle de la Région » : le règlement impose son propre modèle, pas le formulaire national."""
     plie = " ".join(fond(extrait or "").split())

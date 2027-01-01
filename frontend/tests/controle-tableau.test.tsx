@@ -44,6 +44,17 @@ test('les deux écrans montrent la même section, mot pour mot et geste pour ges
   }
 })
 
+test('un devis demandé sans tableau de l’acheteur s’établit et se dépose : aucune trame à télécharger ni à demander', () => {
+  const devis = { details: 'Devis détaillé par bâtiment', template_project_doc_id: undefined }
+  const seul = pieces(ligne(devis))
+  assert.match(seul, /À établir par vous/)
+  assert.match(seul, /Le dossier demande un devis et ne donne pas de tableau à remplir\u00a0: établissez le vôtre/)
+  assert.doesNotMatch(seul, /trame/)
+  // à côté d'un tableau de l'acheteur, la section garde sa consigne ; sans modèle, une DPGF se demande encore
+  assert.match(pieces(ligne({ id: 'a' }), ligne({ id: 'b', ...devis })), /téléchargez la trame/)
+  assert.match(pieces(ligne({ template_project_doc_id: undefined })), /Aucune trame repérée dans le dossier/)
+})
+
 test('le contrôle dit des faits : lignes, total lu, ce qui reste à remplir, ce qui n’a pas été compté', () => {
   assert.equal(faits(JUSTE), '|42 lignes à chiffrer · 42 remplies · total HT lu\u00a0: |128\u202f450,50\u00a0€|')
   assert.equal(faits({ ...JUSTE, total_ht: null, nb_lignes: 1, nb_lignes_remplies: 1 }), '|1 ligne à chiffrer · 1 remplie|')
