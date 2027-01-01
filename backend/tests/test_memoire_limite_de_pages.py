@@ -292,3 +292,17 @@ def test_les_dessins_poses_sont_ceux_des_parties_du_memoire():
     garde = {**ECRIT, "_plan": plan_range([{"partie": "partie_c", "sous_cle": "effectifs", "titre": "Effectifs"}])}
     assert dessins_poses(garde, visuels, carte=True) == (visuels[1:], False)
     assert dessins_poses({}, visuels, carte=True) == (visuels, False)          # un dessin fait imprimer sa partie, la carte non
+
+
+def test_un_chapitre_et_tout_le_memoire_ont_chacun_leur_limite():
+    """Le cadre limite un chapitre, le règlement tout le mémoire : chaque dépassement se dit, et les pages comptées sont celles du mémoire."""
+    from routers.memoire import _face_a_la_limite
+    borne = {"conseil": False, "precision": "", "sans": [], "avec": [], "source": {"document": "RC.pdf", "page": None, "extrait": "…"}}
+    deux = {**borne, "pages": 12, "en_tout": {**borne, "pages": 12}, "fichiers": [{**borne, "pages": 3, "nom": "Moyens", "chapitres": ["c1"]}]}
+
+    def compter(contenu, chapitres=None):
+        return contenu["tout"] if chapitres is None else contenu["c1"]
+    pages = lambda n: type("P", (), {"comptees": lambda self, sans: n})()     # noqa: E731
+    assert [(n, dit) for n, _, dit in _face_a_la_limite(compter, {"c1": pages(4), "tout": pages(13)}, deux)] == [
+        (4, "4 pages pour 3 au plus dans «\u00a0Moyens\u00a0»"), (13, "13 pages pour 12 au plus")]
+    assert [n for n, *_ in _face_a_la_limite(compter, {"c1": pages(2), "tout": pages(9)}, {**deux, "en_tout": None})] == [2]

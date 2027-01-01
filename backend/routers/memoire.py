@@ -1260,12 +1260,14 @@ def _sans_deborder(avec: Callable[[list], Compter], contenu: dict, limite: dict 
 
 
 def _face_a_la_limite(compter: Compter, contenu: dict, limite: dict | None, pages=None) -> list[tuple[int, dict | None, str | None]]:
-    """(ses pages comptées, sa limite, ce qui la dépasse), pour chaque fichier de l'acheteur qui a la sienne, sinon pour le mémoire entier (``pages``, s'il est
-    déjà compté)."""
-    if fichiers := [f for f in (limite or {}).get("fichiers") or () if f["pages"]]:
-        return [(n := compter(contenu, f["chapitres"]).comptees(f["sans"]), f, depassement(n, f)) for f in fichiers]
+    """(ses pages comptées, sa limite, ce qui la dépasse), pour chaque fichier ou chapitre de l'acheteur qui a la sienne, puis pour le mémoire entier
+    (``pages``, s'il est déjà compté) quand il en a une aussi, ou quand rien d'autre n'en a."""
+    limites = [(n := compter(contenu, f["chapitres"]).comptees(f["sans"]), f, depassement(n, f)) for f in (limite or {}).get("fichiers") or () if f["pages"]]
+    limite = limite.get("en_tout") if limites else limite
+    if limites and not limite:
+        return limites
     n = (pages or compter(contenu)).comptees(limite["sans"] if limite else ())
-    return [(n, limite, depassement(n, limite))]
+    return [*limites, (n, limite, depassement(n, limite))]
 
 
 def _avec_les_dessins(db, project, memoire, org, plan: list[dict] | None, de_trop: Collection[str] = ()) -> list[dict] | None:
@@ -1341,7 +1343,7 @@ def longueur_du_memoire(project, memoire, org, db, exigences: list | None = None
     pages = compter(contenu)
     chacun = _face_a_la_limite(compter, contenu, limite, pages)
     longs = [(dit, f) for _, f, dit in chacun if dit]
-    comptees, trop = sum(n for n, *_ in chacun), "\u00a0; ".join(dit for dit, _ in longs) or None
+    comptees, trop = chacun[-1][0] if (limite or {}).get("en_tout") else sum(n for n, *_ in chacun), "\u00a0; ".join(dit for dit, _ in longs) or None
     if limite:
         limite = {**limite, "source": (longs[0][1] if longs else chacun[0][1])["source"]}
     if limite and getattr(pages, "garde", 0):

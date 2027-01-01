@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ClerkProvider } from '@clerk/clerk-react'
-import { carteLongueur, depassements, phraseLongueur, phraseNotes, resteDeLaPlace, type CaracteresImposes, type LimitePages, type LongueurMemoire, type NoteAPart } from '@/lib/longueurMemoire'
+import { carteLimite, carteLongueur, depassements, direLongueur, phraseLongueur, phraseNotes, resteDeLaPlace, type CaracteresImposes, type LimitePages, type LongueurMemoire, type NoteAPart } from '@/lib/longueurMemoire'
 import { versLeDossier, type SourcePlan } from '@/lib/planMemoire'
 import ChapitrePlan from '@/components/plan/ChapitrePlan'
 import LongueurPlan from '@/components/plan/LongueurPlan'
@@ -14,7 +14,7 @@ import { projet } from './outils/projetsFactices'
 import { lire, sansCommentaires } from './outils/sources'
 
 const RC: SourcePlan = { type: 'champ', document: 'RC', page: 7, extrait: 'Le mémoire technique ne dépassera pas 20 pages.' }
-const limite = (plus: Partial<LimitePages> = {}): LimitePages => ({ pages: 20, conseil: false, precision: '', source: RC, chapitres: [], ...plus })
+const limite = (plus: Partial<LimitePages> = {}): LimitePages => ({ pages: 20, conseil: false, precision: '', source: RC, chapitres: [], en_tout: null, ...plus })
 const longueur = (plus: Partial<LongueurMemoire> = {}): LongueurMemoire =>
   ({ pages: 18, pages_comptees: 18, limite_pages: limite(), limite_dossier: plus.limite_pages ?? limite(), depassement: null, caracteres: null, notes: [], dessins_retires: [], ...plus })
 const ARIAL: CaracteresImposes = { police: 'Arial', corps: 9.5, source: { document: 'RC', page: null, extrait: 'police Arial, taille 9,5' } }
@@ -35,6 +35,15 @@ test('la phrase : la limite du dossier, puis les pages que l’acheteur compte q
   assert.equal(dite(TROP), '25 pages pour 20 au plus, hors page de garde.')
   assert.equal(dite({ pages: 25, pages_comptees: 25, depassement: '25 pages pour 20 au plus' }), '25 pages pour 20 au plus.')
   assert.equal(dite(LIBRE), 'Aucune limite de pages relevée dans le dossier.')
+})
+
+test('des chapitres limités et tout le mémoire aussi : les deux se disent', () => {
+  const chapitres = [{ id: 'a', nom: 'Méthodologie', pages: 10 }, { id: 'b', nom: 'Moyens', pages: 10 }, { id: 'c', nom: 'Environnement', pages: 5 }]
+  const deux = limite({ pages: 25, chapitres, en_tout: { pages: 25, conseil: false, precision: 'hors annexes', source: RC } })
+  assert.equal(direLongueur(deux, null), 'Le dossier limite 3 chapitres, de 5 à 10 pages chacun, et tout le mémoire à 25 pages, hors annexes.')
+  assert.equal(carteLimite({ limite_pages: deux, limite_dossier: deux }).detail, 'De 5 à 10 pages chacun, et 25 pages en tout, hors annexes')
+  assert.equal(phraseLongueur(longueur({ pages: 18, pages_comptees: 18, limite_pages: deux })),
+    'Les 3 chapitres que l’acheteur limite tiennent dans leurs pages, et le mémoire dans les 25 pages admises, hors annexes.')
 })
 
 test('des chapitres limités : ils tiennent, ou celui qui déborde est nommé', () => {

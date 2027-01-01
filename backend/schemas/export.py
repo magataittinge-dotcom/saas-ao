@@ -59,13 +59,21 @@ class ChapitreLimite(BaseModel):
     pages: int
 
 
+class LimiteDuTout(BaseModel):
+    pages: int
+    conseil: bool
+    precision: str
+    source: Optional[SourceLimite] = None
+
+
 class LimitePages(BaseModel):
     """La longueur fixée au mémoire (`services/limite_pages.py`) ; sans source quand c'est l'entreprise qui l'a choisie."""
     pages: int
     conseil: bool
     precision: str
     source: Optional[SourceLimite] = None
-    chapitres: list[ChapitreLimite] = []     # l'acheteur ne limite que ceux-ci ; `pages` en fait le total
+    chapitres: list[ChapitreLimite] = []     # l'acheteur limite ceux-ci ; `pages` en fait le total, ou redit celle de `en_tout`
+    en_tout: Optional[LimiteDuTout] = None   # celle qu'il fixe aussi à tout le mémoire
 
 
 class CaracteresImposes(BaseModel):

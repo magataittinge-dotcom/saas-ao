@@ -235,17 +235,19 @@ def avec_les_notes(longueur: Longueur | None, plan: list[dict], notes: Iterable[
 
 
 def _chapitre_par_chapitre(limite: dict, plan: list[dict], compter: Compter) -> Longueur | None:
-    """De même quand l'acheteur ne limite que certains chapitres : les autres parties gardent leur place ordinaire. Le préambule prend la
-    sienne sur les pages du premier chapitre, qu'il ouvre."""
+    """De même quand l'acheteur limite certains chapitres : les autres parties gardent leur place ordinaire, ou celle que leur laisse la limite
+    de tout le mémoire (``en_tout``), la plus courte des deux. Le préambule prend la sienne sur les pages du premier chapitre, qu'il ouvre."""
     mots: dict[str, tuple[int, int]] = {}
     for f in limite["fichiers"]:
         siennes = [p for p in plan if (p.get("chapitre") or {}).get("id") in f["chapitres"]]
         mots |= siennes and _mots_a_tenir(f, siennes, partial(compter, chapitres=f["chapitres"]), ouvre=siennes[0] is plan[0], entier=plan) or {}
+    en_tout = limite.get("en_tout") and _mots_a_tenir(limite["en_tout"], plan, compter) or {}
     if not mots:
-        return None
+        return Longueur(limite, en_tout) if en_tout else None
     libres = [p for p in plan if cle_entiere(p) not in mots]
     au_large = _mots_au_large(libres, ouvre=True) if libres else {PREAMBULE: _fourchette(_PREAMBULE[1])}
-    return Longueur(limite, au_large | mots)
+    par_chapitre = au_large | mots
+    return Longueur(limite, {section: min(f, en_tout.get(section, f), key=lambda fourchette: fourchette[1]) for section, f in par_chapitre.items()})
 
 
 def _mots_a_tenir(limite: dict, plan: list[dict] | None, compter: Compter, ouvre: bool = True,
@@ -274,7 +276,7 @@ def _mots_au_large(plan: list[dict], ouvre: bool) -> dict[str, tuple[int, int]]:
 def pour_refaire(longueur: Longueur, contenu: dict, partie: str, cle: str, compter: Compter) -> Longueur:
     """La même, pour une partie refaite dans un mémoire déjà écrit : la place que les autres lui laissent, à un tiers près de la sienne."""
     section, limite = f"{partie}.{cle}", longueur.limite
-    prevus = longueur.mots[section][1]
+    prevus, en_tout, tous = longueur.mots[section][1], limite.get("en_tout"), compter
     if limite.get("fichiers"):
         chapitre = next((chapitre_de(p) or {} for p in parties_suivies(contenu) or [] if cle_entiere(p) == section), {}).get("id")
         limite = next((f for f in limite["fichiers"] if chapitre in f["chapitres"]), None)
@@ -284,7 +286,7 @@ def pour_refaire(longueur: Longueur, contenu: dict, partie: str, cle: str, compt
 
     def tient(mots: float) -> bool:
         essai = {**contenu, partie: {**(contenu.get(partie) or {}), cle: _remplissage(mots)}}
-        return compter(essai).comptees(limite["sans"]) <= limite["pages"]
+        return compter(essai).comptees(limite["sans"]) <= limite["pages"] and (not en_tout or tous(essai).comptees(en_tout["sans"]) <= en_tout["pages"])
 
     mots = _le_plus(prevus * 2 / 3, prevus * 4 / 3, tient)
     return Longueur(longueur.limite, {**longueur.mots, section: _fourchette(int(mots) // 10 * 10)})

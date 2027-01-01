@@ -301,7 +301,7 @@ def test_la_longueur_est_la_meme_sur_les_trois_ecrans(client, db_session, test_o
     phrase = f"Mémoire technique : {n - 3} pages maximum, hors page de garde et sommaire."
     _piece(db_session, "rc", "RC 2.pdf", phrase)
     limite = {"pages": n - 3, "conseil": False, "precision": "hors page de garde et sommaire",
-              "source": {"document": "RC 2.pdf", "page": None, "extrait": phrase}, "chapitres": []}
+              "source": {"document": "RC 2.pdf", "page": None, "extrait": phrase}, "chapitres": [], "en_tout": None}
     rediger, relecture, export = _longueurs(client)
     assert rediger == relecture == export == {
         "pages": n, "pages_comptees": n - 2, "depassement": f"{n - 2} pages pour {n - 3} au plus, hors page de garde et sommaire",

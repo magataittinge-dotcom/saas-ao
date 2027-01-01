@@ -183,9 +183,9 @@ def test_un_reglement_limite_les_parties_qu_il_annonce_une_par_une(dossier):
     assert [(c["nom"], c["pages"]) for c in suivie["chapitres"]] == [("Organisation du chantier", 5), ("Démarche environnementale", 2)]
     assert set(c["id"] for c in suivie["chapitres"]) <= {p["chapitre"]["id"] for p in _suivi(dossier)}
     _piece(dossier, "rc", "RC 2.pdf", "Le mémoire technique est limité à 12 pages.", ["all"])
-    entiere, _ = limites_du_memoire(dossier, project, "lot1", [])
-    assert entiere["pages"] == 12 and "chapitres" not in entiere               # une limite pour le tout passe avant
-    assert plan_de_la_redaction(dossier, project, "lot1", [])[1] == entiere
+    les_deux, _ = limites_du_memoire(dossier, project, "lot1", [])
+    assert les_deux["pages"] == les_deux["en_tout"]["pages"] == 12 and les_deux["chapitres"] == suivie["chapitres"]      # celle du tout ne lève pas les leurs
+    assert plan_de_la_redaction(dossier, project, "lot1", [])[1] == les_deux
 
 
 def test_le_memoire_demande_a_un_autre_lot_ne_donne_pas_de_partie(dossier):

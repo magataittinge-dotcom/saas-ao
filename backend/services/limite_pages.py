@@ -449,6 +449,7 @@ def limite_retenue(limite: dict | None, choix: dict | None) -> dict | None:
     choix = choix_en_vigueur(limite, choix)
     if not choix:
         return limite
+    limite = (limite or {}).get("en_tout") or limite
     du_dossier = limite if limite and not limite.get("fichiers") else {"sans": [], "avec": [], "precision": ""}
     return {**du_dossier, "pages": choix["pages"], "conseil": False, "source": None} if choix["pages"] else None
 
@@ -485,6 +486,19 @@ def _par_fichier(chacun: list[dict]) -> dict:
             "source": dits[0]["source"], "fichiers": chacun}
 
 
+_TITRE_NUMEROTE = re.compile(r"[^\w\n]*(?:\d{1,2}(?:\.\d{1,2})*|[ivx]{1,4}|[a-h])\s?[.):/–—-]+\s?\w")
+
+
+def _sans_celles_des_chapitres(t: Texte, lues: list[_Lue]) -> list[_Lue]:
+    """« 1 – Méthodologie », puis « Le document (10 pages A4 max) présentera… », et de même sous le titre suivant : deux documents, ce sont les
+    chapitres. Un seul, c'est le mémoire."""
+    def sous_un_titre(lue: _Lue) -> bool:
+        dessus = [ligne for ligne in t.plie[max(0, lue.debut - 600):lue.debut].split("\n") if ligne.strip()][-3:]
+        return bool(_LE_DOCUMENT.match(t.plie, lue.debut)) and any(_TITRE_NUMEROTE.match(ligne) for ligne in dessus)
+    siennes = [lue for lue in lues if sous_un_titre(lue)]
+    return [lue for lue in lues if lue not in siennes] if len(siennes) > 1 else lues
+
+
 def limite_de_pages(textes: Iterable[dict], lot: str | None = None, fichiers: Sequence[tuple[str, Collection[str]]] = ()) -> dict | None:
     """La limite de pages du mémoire : ``{pages, sans, avec, conseil, precision, source}``, ou None si le dossier n'en dit rien.
 
@@ -500,7 +514,7 @@ def limite_de_pages(textes: Iterable[dict], lot: str | None = None, fichiers: Se
     numeros = frozenset(lots_cites(lot or ""))
 
     def lire(ici: Iterable[tuple[Texte, dict]]) -> dict | None:
-        return next((_dite(t, e, retenue) for t, e in ici if (retenue := _retenue(t, _lues(t, second, bool(e.get("cadre"))), numeros))), None)
+        return next((_dite(t, e, retenue) for t, e in ici if (retenue := _retenue(t, _sans_celles_des_chapitres(t, _lues(t, second, bool(e.get("cadre")))), numeros))), None)
 
     limite = lire(lus)
     if not limite or len(fichiers) < 2 or (limite["source"] or {}).get("document") not in [document for document, _ in fichiers]:
@@ -568,6 +582,14 @@ def _son_titre(texte: str, libelle: str) -> str:
     return texte[debuts[-1].start():] if debuts else ""
 
 
+def _de_ce_document(partie: dict) -> dict | None:
+    """« Le document (10 pages A4 max) présentera la méthodologie », première ligne sous le titre."""
+    t = Texte((partie.get("details") or "").split("\n")[0])
+    lue = next(iter(_lues(t, False, True)), None) if _LE_DOCUMENT.match(t.plie) else None
+    return lue and {"pages": lue.pages, "sans": sorted(lue.sans), "avec": sorted(lue.avec), "conseil": lue.conseil, "precision": _precision(lue.sans, lue.avec),
+                    "source": {**partie["source"], "extrait": _extrait(t, lue)[:MAX_EXTRAIT]}}
+
+
 def _du_chapitre(partie: dict) -> dict | None:
     """Celle que dit son titre, ou une ligne qui ne dit qu'elle, dessous. Deux lignes, ou des sous-rubriques : on ne sait plus de quoi."""
     source, details = partie["source"], (partie.get("details") or "").split("\n")
@@ -582,13 +604,26 @@ def _du_chapitre(partie: dict) -> dict | None:
 
 
 def limite_par_chapitre(parties: Iterable[dict], nommer: Callable[[str], str] = str) -> dict | None:
-    """La longueur que l'acheteur fixe à certains chapitres, quand il n'en fixe pas à tout le mémoire : « 2.1 Moyens humains : 2 pages
-    maximum ». Les autres restent libres. Rendue comme `limite_de_pages` : ``fichiers`` a une entrée par chapitre limité, ``pages`` en
+    """La longueur que l'acheteur fixe à certains chapitres : « 2.1 Moyens humains : 2 pages maximum ». Les autres restent libres. Rendue comme `limite_de_pages` : ``fichiers`` a une entrée par chapitre limité, ``pages`` en
     fait le total, et ``chapitres`` (``[{id, nom, pages}]``) dit à l'écran qu'elle ne vaut pas pour le tout.
 
     ``parties`` : celles de la liste qui donne le plan (`parties_annoncees.listes_du_memoire`) ; ``nommer`` : le titre court de l'une."""
-    limites = [{**lue, "nom": nommer(p["libelle"]), "chapitres": [p["id"]]} for p in parties if (lue := _du_chapitre(p))]
+    parties = list(parties)
+    documents = {p["id"]: lue for p in parties if p["source"].get("type") != "exigence" and (lue := _de_ce_document(p))}
+    limites = [{**lue, "nom": nommer(p["libelle"]), "chapitres": [p["id"]]} for p in parties
+               if (lue := _du_chapitre(p) or (documents.get(p["id"]) if len(documents) > 1 else None))]
     return _des_chapitres(limites) if limites else None
+
+
+def avec_celle_du_tout(chapitres: dict | None, du_tout: dict | None) -> dict | None:
+    """« 25 pages maximum » au règlement, « 10 pages » sous deux chapitres du cadre et « 5 pages » sous un troisième : les deux tiennent. Celle
+    de tout le mémoire va sous ``en_tout``, et ``pages`` est la sienne. Les fichiers à remplir ensemble ont déjà chacun la leur. Plus petite que
+    la somme des chapitres du même document, ce n'est que celle de l'un d'eux, mal lue."""
+    if not chapitres or not du_tout or du_tout.get("fichiers"):
+        return du_tout or chapitres
+    if du_tout["pages"] < chapitres["pages"] and (du_tout["source"] or {}).get("document") == (chapitres["source"] or {}).get("document"):
+        return chapitres
+    return {**chapitres, "pages": du_tout["pages"], "en_tout": du_tout}
 
 
 def _des_chapitres(limites: list[dict]) -> dict:
@@ -598,11 +633,11 @@ def _des_chapitres(limites: list[dict]) -> dict:
 
 
 def pour_ces_chapitres(limite: dict | None, presents: Collection[str]) -> dict | None:
-    """La même, sans les chapitres que ce mémoire n'a pas ; None quand il n'en a aucun."""
+    """La même, sans les chapitres que ce mémoire n'a pas ; celle de tout le mémoire, ou None, quand il n'en a aucun."""
     if not limite or not limite.get("chapitres"):
         return limite
     siens = [f for f in limite["fichiers"] if f["chapitres"][0] in presents]
-    return _des_chapitres(siens) if siens else None
+    return avec_celle_du_tout(_des_chapitres(siens) if siens else None, limite.get("en_tout"))
 
 
 def chapitres_limites(limite: dict | None) -> list[str]:

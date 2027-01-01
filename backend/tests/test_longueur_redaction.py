@@ -187,6 +187,19 @@ def test_des_chapitres_au_large_ou_absents_du_plan_ne_changent_rien():
     assert lr.longueur_a_tenir(_des_chapitres(c9=2), _plan(), _compter_un_chapitre) is None
 
 
+def test_la_limite_de_tout_le_memoire_tient_avec_celles_des_chapitres():
+    plan = _plan()
+    chapitres, deux = _des_chapitres(c1=3), {**_des_chapitres(c1=3), "en_tout": _limite(7)}
+    compter = lambda contenu, chapitres=None: pages_du_memoire(contenu) if chapitres is None else pages_des_chapitres(contenu, chapitres)     # noqa: E731
+    seuls, ensemble = (lr.longueur_a_tenir(limite, plan, compter) for limite in (chapitres, deux))
+    assert pages_du_memoire(_ecrit(plan, seuls)).total > 7 >= pages_du_memoire(_ecrit(plan, ensemble)).total
+    assert pages_des_chapitres(_ecrit(plan, ensemble), ["c1"]).total <= 3 and ensemble.limite is deux
+    # large pour les chapitres, serrée pour le tout : elle compte seule
+    assert lr.longueur_a_tenir({**_des_chapitres(c1=60), "en_tout": _limite(7)}, plan, compter).mots == lr.longueur_a_tenir(_limite(7), plan, compter).mots
+    refaite = lr.pour_refaire(ensemble, _ecrit(plan, ensemble), "partie_b", "securite", compter)
+    assert _plus(refaite, "partie_b.securite") <= 1.34 * _plus(ensemble, "partie_b.securite")
+
+
 def test_une_partie_refaite_tient_dans_son_chapitre():
     plan, limite = _plan(), _des_chapitres(c1=3)
     longueur = lr.longueur_a_tenir(limite, plan, _compter_un_chapitre)
