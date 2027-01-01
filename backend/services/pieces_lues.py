@@ -20,7 +20,7 @@ from models.project import (
 )
 from services.additifs import dans_l_ordre
 from services.critical_fields import CLE_DOSSIER, cle_lot
-from services.document_tagger import d_autres_lots, d_un_seul_lot, est_commune, get_documents_for_lot
+from services.document_tagger import d_autres_lots, d_un_seul_lot, est_commune, get_documents_for_lot, ids_des_lots
 from services.dpgf_ouvrages import EXTENSIONS_TABLEUR, est_tableur, porte_des_prix
 from services.pieces_recues import pieces_recues
 
@@ -80,7 +80,7 @@ def ccap_d_autres_lots(project, pieces: Iterable, lots: Iterable[str]) -> frozen
     if not ccaps:
         return frozenset()
     suivis = {*lots, *("all" if cle == CLE_DOSSIER else cle for cle in project.lectures or {} if cle != COMMUN)}
-    return frozenset(p.id for p in d_autres_lots(ccaps, suivis, [lot.get("id") for lot in project.lots_detectes or []]))
+    return frozenset(p.id for p in d_autres_lots(ccaps, suivis, ids_des_lots(project)))
 
 
 def _portees(project, pieces: Iterable, lots: Iterable[str]) -> dict[str, list]:
@@ -88,7 +88,7 @@ def _portees(project, pieces: Iterable, lots: Iterable[str]) -> dict[str, list]:
     lots = list(lots)
     ecartees = ccap_d_autres_lots(project, pieces := list(pieces), lots)
     lues = [p for p in pieces if p.empreinte_texte and _lue(p)]
-    lots_du_rc = [lot.get("id") for lot in project.lots_detectes or []]
+    lots_du_rc = ids_des_lots(project)
     du_lot = {cle_lot(lot): get_documents_for_lot(lues, lot, lots_du_rc) for lot in lots}
     return {COMMUN: [p for p in lues if pour_tous_les_lots(p) and p.id not in ecartees],
             **{cle: [p for p in retenues if pour_un_lot(p) or not (pour_tous_les_lots(p) or ouvrages_decrits(retenues, lues))]

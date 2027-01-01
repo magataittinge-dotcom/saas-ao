@@ -24,7 +24,7 @@ from models.team_member import TeamMember
 from services import additifs, plan_chapitres, plan_fiches, plan_memoire, prestations_supplementaires, trame_sanctionnee
 from services.caracteres import Caracteres, caracteres_imposes
 from services.critical_fields import champs_ranges
-from services.document_tagger import est_commune, get_documents_for_lot
+from services.document_tagger import est_commune, get_documents_for_lot, ids_des_lots
 from services.dpgf_ouvrages import est_tableur
 from services.exigences import exigences_pour_memoire
 from services.exigences_du_lot import criteres_du_projet, texte_du_lot
@@ -69,7 +69,7 @@ def cadres_du_lot(db: Session, project, lot: str) -> list[ProjectDocument]:
     """Les cadres de mémoire que l'acheteur donne à remplir pour ce lot, dans l'ordre où le plan les lit."""
     docs = recentes_d_abord(pieces_recues(db, project.id).filter(ProjectDocument.type == TYPE_CADRE)
                             .order_by(ProjectDocument.uploaded_at, ProjectDocument.id))
-    return _cadres(get_documents_for_lot(docs, lot, [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]))
+    return _cadres(get_documents_for_lot(docs, lot, ids_des_lots(project)))
 
 
 def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict], list[dict]]:
@@ -77,7 +77,7 @@ def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict]
     l'emporte. Le plan : le cadre de mémoire (d'abord celui du lot), le dernier additif, le règlement, ce que l'analyse en a relevé ; une
     pièce technique et le CCAP ne donnent que des demandes de plus. La longueur : un additif la change, il passe donc avant le cadre ; après le texte
     de chaque pièce, ce que l'analyse y a relevé. Un article titré pour un autre lot n'est pas lu."""
-    ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
+    ids_lots = ids_des_lots(project)
     docs = recentes_d_abord(pieces_recues(db, project.id).options(defer(ProjectDocument.extracted_text))
                             .filter(ProjectDocument.type.in_((*types_portant("rc", "ccap", "cctp"), TYPE_ADDITIF, TYPE_CADRE)))
                             .order_by(ProjectDocument.uploaded_at, ProjectDocument.id))
@@ -172,7 +172,7 @@ def caracteres_du_memoire(db: Session, project, lot: str) -> Caracteres:
     """La police et la taille que l'acheteur y impose : un additif les change, puis le cadre du lot les dit, puis le règlement."""
     docs = recentes_d_abord(pieces_recues(db, project.id).filter(ProjectDocument.type.in_((*types_portant("rc"), TYPE_ADDITIF, TYPE_CADRE)))
                             .order_by(ProjectDocument.uploaded_at, ProjectDocument.id))
-    retenus = get_documents_for_lot(docs, lot, [l.get("id") for l in (project.lots_detectes or []) if l.get("id")])
+    retenus = get_documents_for_lot(docs, lot, ids_des_lots(project))
     reglements = [d for d in retenus if d.type not in (TYPE_CADRE, TYPE_ADDITIF)]
     return caracteres_imposes({"texte": d.extracted_text, "source": {"document": d.file_name, "page": None}}
                               for d in (*reversed(additifs.dans_l_ordre(retenus)), *_cadres(retenus), *reglements))

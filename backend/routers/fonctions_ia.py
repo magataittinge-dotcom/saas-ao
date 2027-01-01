@@ -27,6 +27,7 @@ from services import fonctions_ia as F
 from services.ai import fonctions_c
 from services.ai.dtu_autorises import regle_dtu
 from services.budget_ia import exiger_budget_ia
+from services.document_tagger import ids_des_lots
 from services.lots_suivis import LotAffiche, lot_de_la_demande, memoire_du_lot, nom_du_lot
 from services.pieces_recues import pieces_recues
 from services.project_access import get_owned_project
@@ -103,7 +104,7 @@ async def proposer_paragraphe(request: Request, project_id: str, payload: Propos
         section = next((s.texte for s in sections if payload.ancre and s.ancre == payload.ancre), "")
         exigences = [e.exigence_text for e in exigences_pour_memoire(db, project, lot) if e.exigence_text][:12]
         docs = pieces_recues(db, project.id).all()
-        ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
+        ids_lots = ids_des_lots(project)
         regle = await asyncio.to_thread(regle_dtu, docs, lot, nom_du_lot(project, lot), project.lots_detectes or [], ids_lots)
         message = fonctions_c.message_paragraphe(payload.sous_critere, payload.critere, section, exigences,
                                                  fonctions_c.profil_court(db, user.organization_id), regle.consigne())
@@ -133,7 +134,7 @@ async def reecrire_trois(request: Request, project_id: str, payload: PassageRewr
                                  {"action": payload.action, "chars": len(payload.passage)})
     try:
         docs = pieces_recues(db, project.id).all()
-        ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
+        ids_lots = ids_des_lots(project)
         regle = await asyncio.to_thread(regle_dtu, docs, lot, nom_du_lot(project, lot), project.lots_detectes or [], ids_lots)
     except BaseException:
         F.rendre(db, ligne)                    # échec avant l'appel au modèle : la place est rendue

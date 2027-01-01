@@ -130,6 +130,11 @@ def _normalize_lot_num(s: str) -> str:
     return re.sub(r'^0+(?=\d)', '', s)   # zéros de tête retirés, sous-lots compris
 
 
+def ids_des_lots(project) -> list[str]:
+    """Les lots que le règlement définit (« lot1 »…), pour `rattache_au_lot`."""
+    return [lot["id"] for lot in project.lots_detectes or [] if isinstance(lot, dict) and lot.get("id")]
+
+
 def rattache_au_lot(etiquette: str, cible: str, lots_du_rc=None) -> bool:
     """L'étiquette d'une pièce désigne-t-elle le lot `cible` (normalisé) ?
 

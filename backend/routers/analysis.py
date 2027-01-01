@@ -33,7 +33,7 @@ from services.ai.dce_analyzer import (
 )
 from services.ai.dtu_autorises import lot_cible
 from services.document_tagger import (
-    concerne_tous_les_lots, est_commune, get_documents_for_lot, _normalize_lot_num,
+    concerne_tous_les_lots, est_commune, get_documents_for_lot, ids_des_lots, rattache_au_lot, _normalize_lot_num,
 )
 from services.critical_fields import CLE_DOSSIER, cle_lot
 from services.ouvrages_du_lot import texte_ouvrages_du_lot
@@ -528,10 +528,11 @@ def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None, eca
     Une pièce remplie par l'entreprise n'est jamais une source, ni `ecartees` : les CCAP d'autres lots, que l'IA n'a pas reçus.
     rangs : 0 = pièce propre au lot, 1 = pièce commune (« all », non rattachée)."""
     docs = [d for d in pieces_recues(db, project_id).order_by(ProjectDocument.file_name) if d.id not in ecartees]
+    lots = ids_des_lots(projet) if (projet := db.get(Project, project_id)) else []
     if lot == COMMUN:
         retenus = [d for d in docs if pour_tous_les_lots(d)]
     elif lot:
-        siens = get_documents_for_lot(docs, lot)
+        siens = get_documents_for_lot(docs, lot, lots)
         decrits = ouvrages_decrits(filter(envoyable, siens), filter(envoyable, docs))
         retenus = [d for d in siens if pour_un_lot(d) or (d.type == TYPE_DPGF and not decrits)]
     else:
@@ -544,7 +545,7 @@ def _build_anchor_docs(db: Session, project_id: str, lot: str | None = None, eca
             continue
         texts[d.file_name] = txt
         propre = cible is not None and any(
-            _normalize_lot_num(str(t)) == cible for t in (d.related_lots or []) if t not in ("all", "info"))
+            rattache_au_lot(str(t), cible, lots) for t in (d.related_lots or []) if t not in ("all", "info"))
         rangs[d.file_name] = 0 if propre else 1
         if chemin := ancres_projet.chemin_pdf(d):
             paths[d.file_name] = str(chemin)
@@ -964,7 +965,7 @@ def _persist_scope(db: Session, project_id: str, requirements: list,
 def _pieces_du_perimetre(project: Project, docs: list, cle: str | None) -> list:
     """Les pièces où se lisent les faits de ce lot (une clé de `critical_fields`) : les siennes et les communes. Le cahier d'un autre lot
     ne lui impose ni visite ni délai."""
-    return get_documents_for_lot(docs, None if cle == CLE_DOSSIER else cle, [l.get("id") for l in project.lots_detectes or [] if l.get("id")], avec_info=True)
+    return get_documents_for_lot(docs, None if cle == CLE_DOSSIER else cle, ids_des_lots(project), avec_info=True)
 
 
 def _champs_par_lot(db: Session, project: Project, infos: dict | None, criteres: list | None, docs: list, cles: Collection[str]) -> dict[str, dict]:

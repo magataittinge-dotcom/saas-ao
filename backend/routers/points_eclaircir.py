@@ -27,7 +27,7 @@ from services import activite_ao, additifs, couts_ia, jetons, pieces_annoncees, 
 from services.audit_logger import log_action
 from services.critical_fields import parse_french_date
 from services.date_questions import RAPPEL_REGLE, trouver_date_questions
-from services.document_tagger import get_documents_for_lot
+from services.document_tagger import get_documents_for_lot, ids_des_lots
 from services.echeance import echeance_de, jour_de
 from services.journaux import motif
 from services.piece_scannee import numerisee
@@ -70,13 +70,13 @@ def _date_remise(db: Session, project: Project) -> Optional[date]:
     return parse_french_date((valeur.get("date") if isinstance(valeur, dict) else None) or "")
 
 
-def _pieces_du_projet(docs: list[ProjectDocument], lot: Optional[str]) -> list[tuple[str, str, str]]:
+def _pieces_du_projet(docs: list[ProjectDocument], lot: Optional[str], lots_du_rc: Optional[list[str]] = None) -> list[tuple[str, str, str]]:
     """(nom, type, texte) du RC, du CCAP et du CCTP du lot — jamais une grille de prix."""
-    du_lot = {d.id for d in get_documents_for_lot(docs, lot)}
+    du_lot = {d.id for d in get_documents_for_lot(docs, lot, lots_du_rc)}
     pieces = []
     for d in docs:
         type_ = d.type or "autre"
-        if type_ not in _TYPES_LUS or (type_ in types_portant("cctp") and d.id not in du_lot):
+        if type_ not in _TYPES_LUS or (type_ in types_portant("ccap", "cctp") and d.id not in du_lot):
             continue
         texte = d.extracted_text or ""
         if len(texte) < 50 or texte.startswith("[document volumineux"):
@@ -126,7 +126,7 @@ def lire_questions_repondues(request: Request, project_id: str, user: User = Dep
     questions, lot = [p["question"] for p in pe.lire_points(project.infos_marche)], project.selected_lot
     if not questions:
         return []
-    reponses = additifs.dans_l_ordre(get_documents_for_lot(pieces_recues(db, project_id).filter(ProjectDocument.type == TYPE_ADDITIF).all(), lot))
+    reponses = additifs.dans_l_ordre(get_documents_for_lot(pieces_recues(db, project_id).filter(ProjectDocument.type == TYPE_ADDITIF).all(), lot, ids_des_lots(project)))
     rendre_connexion(db)         # les textes sont lus : le rapprochement n'attend plus la base
     repondues = questions_repondues.deja_repondues(questions, [(d.file_name, d.extracted_text or "") for d in reversed(reponses)])
     return [{"question": question, **r._asdict()} for question, r in repondues.items()]
@@ -140,7 +140,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
     if project.processing_status in (activite_ao.ANALYSE, activite_ao.REDACTION):       # une analyse qui relit le règlement les effacerait
         raise HTTPException(status_code=409, detail=activite_ao.msg_occupe(project.processing_status, "préparer les questions"))
     docs = pieces_recues(db, project_id).all()
-    pieces = _pieces_du_projet(docs, project.selected_lot)
+    pieces = _pieces_du_projet(docs, project.selected_lot, ids_des_lots(project))
     if not pieces:
         raise HTTPException(status_code=409, detail="Aucune pièce lisible (règlement, CCAP, CCTP) : déposez le dossier avant de préparer les questions.")
     maximum = plafonds_ia.plafond(ACTION)
@@ -153,7 +153,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
     try:
         # Comptée dès le départ (plafond ci-dessus), même si l'appel échoue ensuite.
         log_action(db, user, ACTION, target_type="project", target_id=project_id)
-        publies = [d for d in get_documents_for_lot(docs, project.selected_lot) if envoyable(d)]
+        publies = [d for d in get_documents_for_lot(docs, project.selected_lot, ids_des_lots(project)) if envoyable(d)]
         par_le_texte = pe.du_texte(publies)
         publie = pe.deja_publie([(d.file_name, d.extracted_text) for d in additifs.dans_l_ordre(publies)])
         recus = pe.fichiers_recus(d.file_name for d in docs)
