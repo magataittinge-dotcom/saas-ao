@@ -11,6 +11,7 @@ import re
 from collections.abc import Collection, Iterator
 from datetime import date, timedelta
 from itertools import islice
+from string import ascii_lowercase
 from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, types_portant
@@ -93,8 +94,11 @@ _AU_PLUS_TARD = re.compile(r"\b(?:avant|plus\s+tard|jusqu.au|limite|a\s+partir\s
 _LIGNE_DE_JOUR = re.compile(rf"[^\S\n]*\n\s*(?:(?:[>•·▪➢*–-]|o(?=\s))\s*)?(?:(?:et|ou)\s+)?(?:les?\s+)?{_SEMAINE}")      # « > Le mardi », avant « 19 janvier »
 # Après un jour, l'heure du rendez-vous et celles qui la suivent.
 _AVANT_L_HEURE = re.compile(r"[\s,;:(–-]{0,4}(?:(?P<partir>a\s+partir\s+de\s+|des\s+)|a\s+|de\s+|entre\s+)?")
-_HEURE_SUIVANTE = re.compile(r"\s*(?:(?P<plage>a\b|jusqu.a\b|[–-])|(?:,|/|\bet\b|\bou\b|\bpuis\b))\s*(?:a\s+)?")
+# « 9 h - 12 h » est une plage ; un tiret à la ligne ouvre le créneau suivant
+_HEURE_SUIVANTE = re.compile(r"(?:(?P<plage>\s*(?:a|jusqu.a)\b|[^\S\n]*[–-])|\s*(?:,|/|\bet\b|\bou\b|\bpuis\b))\s*(?:a\s+)?")
+_AU_CRENEAU_SUIVANT = re.compile(rf"[^\n]{{0,25}}\n[^\w\n]{{0,8}}{_SEMAINE}")
 _APRES_LE_JOUR, _HEURES_MAX = 80, 4
+_A_UNE_HEURE = re.compile(r"à \d\d?\u00a0h(?:\u00a0\d\d)?(?:(?:, | ou )\d\d?\u00a0h(?:\u00a0\d\d)?)*")
 _INSCRIPTION = re.compile(r"\bs.inscri(?:re|r\w+|v\w+)\b(?![^.]{0,60}\b(?:plateforme|profil|place)\b)|\bsur (?:inscription|rendez.vous)\b|\binscription (?:prealable|obligatoire)"
                           r"|\b(?:prendre|prise de|convenir d.un|solliciter un) rendez.vous\b|\brendez.vous (?:prealable|a prendre)")
 _CONSEILLEE = re.compile(r"\b(?:conseill|recommand|pr[eé]conis|souhaitable|(?:est|sont|fortement|vivement)\s+(?:\w+\s+)?souhait[eé]|incit[eé]|encourag|vivement\s+invit|fortement\s+invit)", re.I)
@@ -223,15 +227,25 @@ def proposes(texte: str, remise: Optional[date] = None) -> Jours:
 
 
 def heures(texte: str, remise: Optional[date] = None) -> dict[date, str]:
-    """L'heure écrite après chaque jour de visite : « à 14 h », « de 9 h à 12 h », « à 10 h ou 14 h ». Rien pour un jour que le règlement écrit
-    deux fois avec deux heures : l'écran renvoie au passage."""
-    lues: dict[date, set[str]] = {}
+    """L'heure écrite après chaque jour de visite : « à 14 h », « de 9 h à 12 h », « à 10 h ou 14 h ». Un jour répété d'une ligne à l'autre, un
+    créneau par ligne, les dit tous. Rien pour un jour que le règlement écrit ailleurs avec une autre heure : l'écran renvoie au passage."""
+    ecrits = {}                 # par place : la même ligne se lit depuis chaque « visite » qui la précède
     for jour, debut, fin, devant, sans in _jours_ecrits(texte, remise):
         zone = _strip_accents(texte[debut:fin + _APRES_LE_JOUR]).lower()
         if not sans and (ecrit := _JOUR.search(zone)) and (dite := _heure_dite(zone, ecrit.end())):
-            for j in _ecrits_ensemble(devant, jour):
-                lues.setdefault(j, set()).add(dite)
-    return {jour: dites.pop() for jour, dites in lues.items() if len(dites) == 1}
+            ecrits[debut] = jour, fin, dite, _ecrits_ensemble(devant, jour)
+    lues: dict[date, list[str]] = {}
+    precedent = None
+    for debut, (jour, fin, dite, ensemble) in sorted(ecrits.items()):
+        suite = bool(precedent and precedent[0] == jour and _AU_CRENEAU_SUIVANT.fullmatch(_strip_accents(texte[precedent[1]:debut]).lower()))
+        for j in ensemble:
+            dites = lues.setdefault(j, [])
+            if suite and dites and all(_A_UNE_HEURE.fullmatch(d) for d in (dites[-1], dite)):
+                dites[-1] = " ou ".join((dites[-1].replace(" ou ", ", "), dite[2:]))
+            elif dite not in dites:
+                dites.append(dite)
+        precedent = jour, fin
+    return {jour: dites[0] for jour, dites in lues.items() if len(dites) == 1}
 
 
 def _heure_dite(suite: str, apres: int) -> Optional[str]:
@@ -377,7 +391,8 @@ class Reponse(NamedTuple):
     source: dict
 
 
-_LOTS_SUIVANTS, _AUTRES_LOTS = re.compile(r"\blots?\s+suivants?\b"), re.compile(r"\bautres\s+lots\b")
+_LOTS_SUIVANTS, _AUTRES_LOTS = re.compile(r"\blots?(?:\s+suivants?\b|(?=\s*:?\s*$))"), re.compile(r"\bautres\s+lots\b")
+_LIGNES_D_UNE_LISTE, _LIGNES_D_UN_BAS_DE_PAGE = 80, 5
 _LIGNE_DE_LOT = re.compile(r"[^\w\n]{0,8}lots?(?![^\W\d_])[^\n]*", re.I)
 _ENTRE_EN_COMPTE = re.compile(r"\b(?:note|notation|notee?s?|criteres?|jugement|analyse|classement|appreciation)\b")
 _SANS_EFFET = re.compile(r"\b(?:sans|aucune?|pas|ni|n')\b[^.;:]{0,40}\b(?:note|notation|notee?s?|criteres?|jugement|analyse|classement|appreciation|incidence|impact)\b")
@@ -413,7 +428,48 @@ def _ses_lots(texte: str, lue: Visite) -> Optional[set[str]]:
         if ligne.strip() and not _LIGNE_DE_LOT.match(ligne):
             break
         lots.update(lots_cites(ligne)[:1])
-    return lots or None
+    return lots or set(lots_cites(phrase)) or None
+
+
+class AutresLots(NamedTuple):
+    """« Il est obligatoire de faire une visite des lieux pour les lots : LOT 01, LOT 02… » : ceux-là, et la phrase qui les dit."""
+    lots: list[str]
+    source: dict
+
+
+def pour_d_autres_lots(pieces: Collection, lot: Optional[str]) -> Optional[AutresLots]:
+    """Les lots pour qui le règlement exige la visite, si ce n'est jamais celui-ci. Dans le doute, rien : une phrase qui l'exige sans dire pour
+    qui, une autre pièce qui l'exige aussi, et elle reste obligatoire."""
+    numero = next(iter(lots_cites(lot or "")), None)
+    if numero is None:
+        return None
+    exigences = [(v, p, _lots_enumeres(p.extracted_text, v)) for p in pieces if p.type in types_portant("rc")
+                 and not (p.extracted_text or "").startswith(TEXTE_PROVISOIRE)
+                 for v in _phrases(p.extracted_text or "") if v.statut == "obligatoire"]
+    siens = {numero, numero.rstrip(ascii_lowercase)}
+    if not exigences or any(not lots or siens & {n for dit in lots for n in (dit, dit.rstrip(ascii_lowercase))} for *_, lots in exigences):
+        return None
+    if any(lue.statut == "obligatoire" for lue, *_ in _lues(pieces, types_portant("ccap", "cctp", TYPE_AE), False)):
+        return None
+    phrase, piece, _ = exigences[0]
+    return AutresLots(sorted(set().union(*(lots for *_, lots in exigences)), key=lambda n: (int(n.rstrip(ascii_lowercase)), n)),
+                      _source(piece.file_name, piece.extracted_text, phrase.debut, phrase.fin))
+
+
+def _lots_enumeres(texte: str, lue: Visite) -> Optional[set[str]]:
+    """Comme `_ses_lots`, et jusqu'au bout d'une liste que coupe un bas de page : ceux de la page suivante ne sont pas dispensés."""
+    lots, suivants = _ses_lots(texte, lue), _LOTS_SUIVANTS.search(lue.phrase.lower())
+    if not lots or not suivants:
+        return lots
+    silence = 0
+    for ligne in texte[lue.debut - len(lue.avant) + suivants.end():].split("\n")[1:_LIGNES_D_UNE_LISTE]:
+        if _LIGNE_DE_LOT.match(ligne):
+            lots, silence = lots | set(lots_cites(ligne)[:1]), 0
+        elif ligne.strip():
+            silence += 1
+        if silence > _LIGNES_D_UN_BAS_DE_PAGE:
+            break
+    return lots
 
 
 def _repondue(nom: str, texte: str, lue: Visite) -> Reponse:

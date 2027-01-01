@@ -324,6 +324,16 @@ test('Ce que l’acheteur a répondu sur la visite se dit : recommandée, ou pri
   assert.equal(dite({ conseillee: true, notee: true }), 'Recommandée, et notée')
 })
 
+test('Une visite exigée pour d’autres lots : facultative pour celui-ci, et le règlement dit pour lesquels', () => {
+  const visite = (v: object) => ({ visite_site: { value: { statut: 'facultative' as const, date: null, exigee_pour: 'lots 1 à 7, 9 et 13', ...v }, source: null } })
+  const point = (v: object) => pointsAVerifier(visite(v), {}, []).find((p) => p.id === 'visite')
+  assert.equal(construireCarteAO({ projet: { name: 'AO inventé' }, champs: visite({}) }).find((f) => f.id === 'visite')?.valeur, 'Facultative pour ce lot')
+  assert.equal(point({})?.valeur, 'Facultative pour ce lot')
+  assert.equal(point({})?.precision, 'Le règlement ne l’exige que pour les lots 1 à 7, 9 et 13.')
+  assert.equal(point({ exigee_pour: 'lot 3' })?.precision, 'Le règlement ne l’exige que pour le lot 3.')
+  assert.equal(point({ notee: true })?.valeur, 'Facultative, mais notée')
+})
+
 test('Les pénalités : relevées, un lien vers leur seul détail ; sans montant relevé, la phrase qui le dit', () => {
   const carte = (penalites: object) => ecran(
     <SynorixScoreCard project={{ id: 'p1', status: 'analyzed' } as Project} onOpenSource={() => {}} onYAller={() => {}} />,

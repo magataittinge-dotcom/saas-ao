@@ -86,11 +86,11 @@ const VISITE: Record<StatutVisite, string> = {
 
 /** « Facultative, mais notée » : personne n'y oblige, et ne pas la faire coûte des points. « Recommandée, … » : ce que l'acheteur a répondu à un
  *  candidat, pour ce lot. */
-export const statutVisite = (v: Pick<VisiteLue, 'statut' | 'notee' | 'conseillee' | 'compte'>): string => {
+export const statutVisite = (v: Pick<VisiteLue, 'statut' | 'notee' | 'conseillee' | 'compte' | 'exigee_pour'>): string => {
   if (v.statut !== 'facultative') return VISITE[v.statut]
   if (v.notee) return v.conseillee ? 'Recommandée, et notée' : 'Facultative, mais notée'
   if (v.compte) return `${v.conseillee ? 'Recommandée, et' : 'Facultative, mais'} prise en compte dans l’analyse des offres`
-  return v.conseillee ? 'Recommandée par l’acheteur' : VISITE.facultative
+  return v.conseillee ? 'Recommandée par l’acheteur' : v.exigee_pour ? 'Facultative pour ce lot' : VISITE.facultative
 }
 
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
