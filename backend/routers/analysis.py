@@ -42,7 +42,7 @@ from services import activite_ao, additifs, ancres_projet, borne_analyse, piece_
 from services.audit_logger import log_action
 from services.checklist_builder import suivre_le_dossier
 from services.exigences import forme, rapprocher, requete_exigences_du_dossier
-from services.exigences_du_lot import criteres_du_lot, du_lot, part_du_lot
+from services.exigences_du_lot import criteres_du_lot, criteres_du_projet, du_lot, part_du_lot
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
 from services.journaux import motif
@@ -1347,7 +1347,7 @@ def get_synorix_score(
         memoire_config=memoire_config,
         vault_docs=vault_docs,
         compliance_items=compliance_items,
-        criteres_jugement=project.criteres_jugement,
+        criteres_jugement=criteres_du_projet(project),
         critical_fields=champs_critiques,
         infos_marche=project.infos_marche,
         declares=declares,

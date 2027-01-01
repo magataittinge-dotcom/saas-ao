@@ -295,6 +295,14 @@ def test_la_formule_de_la_revision_n_est_pas_celle_de_l_actualisation():
     assert _dite("Le prix est actualisable. Formule de l’actualisation : Cn = C0 x (BTn / BT0).", "revision_prix")["formule"] == "Cn = C0 x (BTn / BT0)"
 
 
+@pytest.mark.parametrize("suite", [
+    ", où P est le prix révisé, P0 le prix initial, I0 la valeur de l’index du mois zéro et In la valeur de l’index du mois d’exécution.",
+    " dans laquelle In est le dernier index connu.", " avec In = TP01 du mois.", ".", ""])
+def test_la_formule_s_arrete_avant_sa_legende(suite):
+    prix = f"Les prix sont révisables.\nLa révision est calculée par la formule : P = P0 × [0,15 + 0,85 × (In / I0)]{suite}\n"
+    assert _dite(prix, "revision_prix")["formule"] == "P = P0 × [0,15 + 0,85 × (In / I0)]"
+
+
 def test_la_formule_des_penalites_n_est_pas_celle_du_prix():
     prix, penalites = "Les prix sont fermes et actualisables.\n", "Les pénalités suivantes seront appliquées par journée de retard :\nP = V * R / 3000\n"
     assert _dite(prix + penalites, "revision_prix").get("formule") is None

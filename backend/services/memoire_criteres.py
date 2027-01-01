@@ -378,7 +378,8 @@ def qui_servent(gardees: list[dict], attendues: Iterable[dict] = ()) -> Callable
     """Pour un sous-critère, les parties gardées qui lui répondent : celles du chapitre qui porte son nom, ou dont le titre le redit (un
     cadre de l'acheteur découpé comme sa grille de notation) ; à défaut toutes celles du cadre qu'il note, quand l'acheteur en donne
     plusieurs ; à défaut la partie dont la rubrique demandée le redit ; à défaut celles qui traitent son sujet, d'abord dans le chapitre qui
-    porte le nom du critère ; à défaut celles qui emploient ses mots, ou la première du chapitre dont le titre les emploie. Une partie sur
+    porte le nom du critère, ou le chapitre dont la demande l'écrit, si aucune n'y est (« Dispositions environnementales : optimisation du
+    transport des matériaux, tri des déchets ») ; à défaut celles qui emploient ses mots, ou la première du chapitre dont le titre les emploie. Une partie sur
     le même sujet vu autrement (« Matériel » de l'entreprise, « Matériels dédiés ») ne compte que si l'autre n'est pas là.
     ``attendues`` : ce que le dossier demande (`parties_annoncees`), dont les chapitres des cadres et leur document."""
     cles = {p["cle"] for p in gardees}
@@ -393,7 +394,10 @@ def qui_servent(gardees: list[dict], attendues: Iterable[dict] = ()) -> Callable
     nommes = {_plat(p["chapitre"]["titre"]): p["chapitre"]["id"] for p in gardees if p.get("chapitre")}
     cadres: dict[str, list[str]] = {}
     libelles: dict[str, str] = {}
+    detaillees: dict[str, frozenset[str]] = {}
     for a in attendues:
+        if a["id"] in chapitres and a.get("details"):
+            detaillees[a["id"]] = _racines_precises(f"{a['libelle']} {a['details']}")
         libelles |= {s["id"]: s["libelle"] for s in a.get("sous", ())}
         if a["source"].get("type") == "cadre" and a["id"] in chapitres:
             cadres.setdefault(a["source"]["document"], []).extend(chapitres[a["id"]])
@@ -412,6 +416,9 @@ def qui_servent(gardees: list[dict], attendues: Iterable[dict] = ()) -> Callable
         for s in sujets(nom):
             directes = cles & {s.principale, *s.gardees} | {cle for cle, dits in titres.items() if s.principale in dits}
             voulues |= directes or cles & set(s.jumelles)
+        ecrits = [chapitre for chapitre, mots in detaillees.items() if len(racines) > 1 and racines <= mots]
+        if len(ecrits) == 1 and voulues.isdisjoint(chapitres[ecrits[0]]):
+            voulues = {tetes[ecrits[0]][0]}
         du_critere = voulues & set(chapitres.get(nommes.get(_plat(critere), ""), ()))
         return ([cle for cle in themes if cle in (du_critere or voulues)] or [cle for cle, theme in themes.items() if racines & theme]
                 or [cle for cle, mots in tetes.values() if racines & mots])

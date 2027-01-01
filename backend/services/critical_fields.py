@@ -476,7 +476,7 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         "signature_offre": _field(*signature_offre.du_dossier(recentes_d_abord(docs))),
         "forme_marche": _field(*forme_marche.du_dossier(recentes_d_abord(docs))),
         "prestations_supplementaires": _field(*imposees),
-        "options": _field(*((None, None) if imposees[0] else prestations_supplementaires.options_prevues(recentes_d_abord(docs)))),
+        "options": _field(*((None, None) if imposees[0] else prestations_supplementaires.options_prevues(recentes_d_abord(docs), lot))),
         "variantes": _field(*((None, None) if additifs.source(infos, "variantes_autorisees") else variantes_permises.du_dossier(recentes_d_abord(docs)))),
         "variantes_exigees": _field(*prestations_supplementaires.variantes_exigees(recentes_d_abord(docs))),
         "insertion": _field(*insertion_sociale.du_dossier(recentes_d_abord(docs))),

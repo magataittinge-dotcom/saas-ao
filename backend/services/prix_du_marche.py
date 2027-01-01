@@ -33,6 +33,8 @@ _REVISION_OU_ACTUALISATION = re.compile(r"\b(?:r[ée]vis|(actualis))\w+", re.I)
 _PENALITE = re.compile(r"\bp[ée]nalit[ée]s?\b", re.I)
 # « … / BT10 (o)) Tous » : la colonne suivante du tableau (« Prix concernés »), pas la formule.
 _COLONNE_SUIVANTE = re.compile(r"(?<=[)\]])\s+[^\W\d_]{2,}[^()\[\]=+×*/]*$")
+# « P = P0 × (In / I0), où P est le prix révisé, I0 la valeur de l'index du mois zéro et In » : la légende, coupée à la longueur d'une formule.
+_LEGENDE = re.compile(r"[\s,;]+(?:où|avec|dans\s+l\w+)\s.*$", re.I)
 # « 02 - 913 26 97 Cn = … », « Lot 3 : P = … » : la rangée d'un lot, dans un tableau qui donne à chacun sa formule.
 _RANGEE = re.compile(r"(?i)(?:(?:^|\n)[^\S\n]*|\blots?[^\S\n]*)(?:n[°o][^\S\n]*)?(\d{1,2}[a-z]?)\b(?![.,)]?\d)[^\n=]{0,60}\n?[^\S\n]*$")
 
@@ -156,4 +158,4 @@ def _pour_actualiser(texte: str, position: int) -> bool:
 
 
 def _seule(formule: str) -> str:
-    return _COLONNE_SUIVANTE.sub("", " ".join(formule.split())).rstrip(" .;")
+    return _COLONNE_SUIVANTE.sub("", _LEGENDE.sub("", " ".join(formule.split()))).rstrip(" .;,")

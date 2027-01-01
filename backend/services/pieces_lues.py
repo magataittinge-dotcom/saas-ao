@@ -39,11 +39,12 @@ def _tableau_de_prix(piece) -> bool:
 
 def envoyable(piece) -> bool:
     """Texte brut qui peut partir à l'IA : ni pièce remplie par l'entreprise, ni tableur (sauf les questions et les réponses d'un
-    additif), ni texte provisoire."""
+    additif, et un tableau de surfaces sans aucun prix, auquel le CCTP renvoie), ni texte provisoire."""
     texte = piece.extracted_text or ""
     if not texte or getattr(piece, "is_user_completed", False) or texte.startswith(TEXTE_PROVISOIRE):
         return False
-    return not est_tableur(piece.file_name) or (piece.type == TYPE_ADDITIF and not _tableau_de_prix(piece))
+    return (not est_tableur(piece.file_name) or (piece.type == TYPE_ADDITIF and not _tableau_de_prix(piece))
+            or (piece.type == "notice" and "€" not in texte and not porte_des_prix(texte)))
 
 
 def pour_tous_les_lots(piece) -> bool:

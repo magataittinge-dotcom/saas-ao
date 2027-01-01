@@ -11,7 +11,7 @@ const MOTS_PAR_METIER: Record<string, RegExp> = {
   facade_ite: /fa[cç]ade|ravalement|isolation (par l.)?ext[ée]rieure|\bite\b|bardage/i,
   peinture: /peinture|rev[êe]tements? muraux?|finitions?/i,
   plomberie: /plomberie|sanitaire/i,
-  electricite: /[ée]lectricit[ée]|courants? forts?|\bcfo\b/i,
+  electricite: /[ée]lectricit[ée]|courants? forts?|\bcfo\b|[ée]clairage|photovolta/i,
   couverture: /charpente|couverture|zinguerie|toiture/i,
   vrd: /\bvrd\b|voirie|terrassement|assainissement|enrob[ée]|r[ée]seaux? (?:divers|humides?)|r[ée]seaux?\b.*\beaux?\b|\baep\b|am[ée]nagements? ext[ée]rieurs?/i,
   demolition: /d[ée]molition|d[ée]samiantage|d[ée]construction|curage/i,

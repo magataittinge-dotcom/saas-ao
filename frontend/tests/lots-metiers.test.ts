@@ -18,6 +18,8 @@ test('l’intitulé d’un lot évoque ses métiers', () => {
     assert.deepEqual(metiersDuLot(reseaux), ['vrd'], reseaux)
   assert.deepEqual(metiersDuLot('Terrassement - Gros œuvre'), ['gros_oeuvre', 'vrd'])
   assert.deepEqual(metiersDuLot('Couverture, évacuation des eaux pluviales'), ['couverture'])
+  assert.deepEqual(metiersDuLot('Fourniture de matériel d’éclairage public'), ['electricite'], 'comme la veille, qui range l’éclairage public et le photovoltaïque à l’électricité')
+  assert.deepEqual(metiersDuLot('Panneaux photovoltaïques'), ['electricite'])
 })
 
 test('les lots de vos métiers d’abord, les autres à part ; rien n’est séparé sans raison', () => {

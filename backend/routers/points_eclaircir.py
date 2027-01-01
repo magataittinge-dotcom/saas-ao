@@ -30,6 +30,7 @@ from services.date_questions import RAPPEL_REGLE, trouver_date_questions
 from services.document_tagger import get_documents_for_lot, ids_des_lots
 from services.echeance import echeance_de, jour_de
 from services.journaux import motif
+from services.exigences_du_lot import criteres_du_projet
 from services.piece_scannee import numerisee
 from services.pieces_lues import ccap_d_autres_lots, envoyable
 from services.pieces_recues import pieces_recues
@@ -160,7 +161,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
         extraits = pe.selectionner_extraits(pieces, pe.BUDGET_CARACTERES - len(publie) - len(recus))
         scannees = {d.file_name for d in docs if numerisee(d.extraction_warning)}
         org_id = user.organization_id
-        faits = pe.faits_connus(project.criteres_jugement, project.infos_marche)
+        faits = pe.faits_connus(criteres_du_projet(project), project.infos_marche)
         texts: dict[str, str] = {}
         paths: dict[str, str] = {}
         rangs: dict[str, int] = {}

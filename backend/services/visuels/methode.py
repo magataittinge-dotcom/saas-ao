@@ -27,8 +27,8 @@ _SUJET = re.compile(
     r"|objectifs?|organisation|moyens|matériels?|matériaux|normes?|références?|(?:auto)?-?contrôles?|points? (?:d['’]arrêt|singuliers?|de vigilance|d['’]attention)"
     r"|synthèse|qualité|sécurité|déchets|environnement|nuisances|hygiène|interfaces?|coordination|coactivité|engagements?|garanties?|délais?|planning"
     r"|calendrier|effectifs?|conclusion|gestion|remarques?|observations?|conditions?|dosages?|formulations?|caractéristiques|exigences|critères?)\b", re.IGNORECASE)
-# Ce que l'acheteur y gagne, dit à la fin de la partie : ni une étape, ni un sujet de plus.
-_GAIN = re.compile(r"^(?:(?:les?|la|nos|notre|votre|vos)\s|l['’])?(?:bénéfices?|avantages?|intérêts?|gains?|atouts?|résultats?|bilan)\b", re.IGNORECASE)
+# Ce que l'acheteur y gagne, ou « Ce que nos chantiers apportent », à la fin de la partie : ni une étape, ni un sujet de plus.
+_GAIN = re.compile(r"^(?:ce\s+qu(?:e|i)\s|ce\s+qu['’]|(?:(?:les?|la|nos|notre|votre|vos)\s|l['’])?(?:bénéfices?|avantages?|intérêts?|gains?|atouts?|résultats?|bilan)\b)", re.IGNORECASE)
 # Ce qu'on fait (« Dépose », « Terrassements », « Mise en service ») ou quand (« Eaux pluviales (S3) »), pas ce sur quoi on travaille.
 _GESTE = re.compile(
     r"^(?:(?:les?|la|une?|travaux)\s|l['’])?(?!(?:équipe|bâti|chemine|loge)ments?\b|(?:ouvr|éclair|gar|ét|vitr|carrel|bard|câbl)ages?\b|canalisations?\b)"

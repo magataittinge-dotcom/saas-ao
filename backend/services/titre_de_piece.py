@@ -275,7 +275,7 @@ def apres_lecture(nom: str, type_: str, texte: str) -> str:
     if type_ == "cadre_reponse":
         return "autre" if _CAHIER_TECHNIQUE.search(" ".join(sans_accents(texte[:_TETE_DU_CAHIER]).lower().split())) else type_
     if est_tableur(nom):
-        return TYPE_DPGF if type_ == "autre" and est_un_tableau_de_prix(texte) else type_
+        return TYPE_DPGF if type_ in ("autre", "notice") and est_un_tableau_de_prix(texte) else type_
     pages = _pages(nom, texte)
     if not pages:
         return type_

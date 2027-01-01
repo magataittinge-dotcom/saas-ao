@@ -48,6 +48,12 @@ def _fait(nom, *valeurs) -> list[dict]:
     (_fait("penalites_retard", "Voir article 4.3 du CCAP", "1/3000 par jour"), {"penalites_retard": "1/3000 par jour"}),
     (_fait("duree_marche", "Selon l'acte d'engagement", "8 mois", "10 mois"), {"duree_marche": "8 mois"}),
     (_fait("duree_marche", "Selon l'acte d'engagement", None), {"duree_marche": "Selon l'acte d'engagement"}),
+    # le délai de certains lots cède à celui de tous ; un délai commun, ou donné pour d'autres lots, ne cède pas
+    (_fait("duree_marche", "lot 2 : livraison le 21 mai ; lot 3 : pose le 4 juin", "préparation de 15 jours ; lot 1 : 3 mois ; lots 2 et 3 : 4 mois"),
+     {"duree_marche": "préparation de 15 jours ; lot 1 : 3 mois ; lots 2 et 3 : 4 mois"}),
+    (_fait("duree_marche", "lot 2 : 6 semaines", "lot 1 : 3 mois"), {"duree_marche": "lot 2 : 6 semaines"}),
+    (_fait("duree_marche", "8 mois ; lot 2 : 6 semaines", "lot 1 : 3 mois ; lot 2 : 6 semaines"), {"duree_marche": "8 mois ; lot 2 : 6 semaines"}),
+    (_fait("duree_marche", "8 mois", "lot 1 : 3 mois ; lot 2 : 6 semaines"), {"duree_marche": "8 mois"}),
     (_fait("objet", "Rénovation de l'école", "Lot 2 : façades"), {"objet": "Rénovation de l'école"}),
     # « false » est une réponse, zéro n'en est pas une
     (_fait("variantes_autorisees", False, True), {"variantes_autorisees": False}), (_fait("variantes_autorisees", None, True), {"variantes_autorisees": True}),

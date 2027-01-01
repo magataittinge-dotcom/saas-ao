@@ -70,6 +70,8 @@ def test_un_critere_reserve_a_un_autre_lot_ne_note_pas_celui_ci():
 @pytest.mark.parametrize("nom, lots, dit", [
     ("Prix (lots 1, 3 et 5)", "135", "Prix"), ("Valeur technique – lot 4", "4", "Valeur technique"), ("Délai [Lots 1 à 3]", "123", "Délai"),
     ("Environnement (tous les lots sauf le lot 2)", "1345", "Environnement"), ("Prix : lots 2 et 4", "24", "Prix"), ("Prix (pour le lot 5)", "5", "Prix"),
+    ("Lot 2 – Logistique et garanties", "2", "Logistique et garanties"), ("Lots 1 et 3 - Garanties / durabilité", "13", "Garanties / durabilité"),
+    ("Lot 2 – Délai : 10 points", "2", "Lot 2 – Délai : 10 points"), ("Lot 4 – 30", "12345", "Lot 4 – 30"), ("Lots techniques – qualité", "12345", "Lots techniques – qualité"),
     ("Moyens du lot", "12345", "Moyens du lot"), ("Coordination (interfaces entre lots)", "12345", "Coordination (interfaces entre lots)"),
     ("Prix des prestations du lot 3", "12345", "Prix des prestations du lot 3"),
 ])

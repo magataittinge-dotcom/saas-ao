@@ -324,6 +324,36 @@ def test_les_options_listees_sans_etre_imposees_se_disent_avec_leur_lot():
     assert _REQUIS["options"] and termes_du_fait("options", du_lot["value"])
 
 
+# Des options citées dans la liste des pièces de chaque lot, à chiffrer à part : rien ne les disait avant de remplir le tableau de prix.
+A_PART = ("4. CONTENU DE L'OFFRE\n4.1 Pièces administratives\n- DC1 signé ;\n4.2 Pièces techniques – Lot 1 : Voirie\n- Mémoire technique ;\n"
+          "- Descriptif et chiffrage distinct des options : béton désactivé, enrobé de synthèse\net parking Nord (grave, enrobé).\n"
+          "4.3 Pièces techniques – Lot 2 : Éclairage\n- Fiches techniques.\n4.4 Pièces techniques – Lot 3 : Jeux\n"
+          "- Chiffrage séparé de l’option Zone 4 (balançoire, portique).\n4.5 Pièces financières (par lot)\n- Devis, options chiffrées à part ;\n")
+
+
+@pytest.mark.parametrize("lot, noms, source", [
+    ("lot1", ["Béton désactivé", "Enrobé de synthèse", "Parking Nord (grave, enrobé)"], "Descriptif et chiffrage distinct des options : béton désactivé"),
+    ("lot3", ["Zone 4 (balançoire, portique)"], "Chiffrage séparé de l’option Zone 4"),
+])
+def test_les_options_a_chiffrer_a_part_se_disent_au_lot_dont_la_liste_les_demande(lot, noms, source):
+    options = build_critical_fields({}, [], [_piece(A_PART)], lot)["options"]
+    du_lot = pse.du_lot(options, lot)
+    assert [(p["code"], p["nom"], p["lot"]) for p in du_lot["value"]["prestations"]] == [("Option", nom, lot) for nom in noms]
+    assert du_lot["value"]["libres"] is False and du_lot["source"]["excerpt"].startswith(source)
+    assert pse.du_lot(options, "lot2")["value"] is None
+
+
+@pytest.mark.parametrize("phrase, nom, lot", [
+    ("4.2 Pièces de l'offre\n- Chiffrage à part des options : portail.", "Portail", None),
+    ("4.2 Lots 1 et 2\n- Chiffrage distinct de l'option portail.", "Portail", None),
+    ("- Chiffrage distinct des options : reconduction pour un an.", None, None), ("- Chiffrage distinct des options.", None, None),
+    ("- Chiffrage des options : voir le cadre.", None, None),
+])
+def test_une_option_a_part_sans_lot_vaut_pour_tous_et_le_reste_ne_dit_rien(phrase, nom, lot):
+    champ, _ = pse.options_prevues([_piece(phrase)], "lot1")
+    assert (champ and champ["prestations"]) == (nom and [{"code": "Option", "nom": nom, "lot": lot}])
+
+
 def test_une_option_numerotee_sans_lot_vaut_pour_tous_et_le_silence_du_reglement_n_est_pas_un_accord():
     champ, _ = pse.options_prevues([_piece("Les options suivantes sont demandées :\n- Option n° 1 : Portail\n- Option n°2 – Clôture\n\nArticle 4")])
     assert champ == {"ecartee": False, "libres": False, "prestations": [{"code": "Option 1", "nom": "Portail", "lot": None}, {"code": "Option 2", "nom": "Clôture", "lot": None}]}
