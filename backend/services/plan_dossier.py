@@ -90,7 +90,8 @@ def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict]
         return [{"texte": texte_du_lot(par_id[d.id], lot, project.lots_detectes), "source": {"type": origine, "document": d.file_name, "page": None}, "groupe": groupe_du_cadre(d), **plus}
                 for d in pieces if par_id.get(d.id)]
 
-    relevees = [(e, {"texte": e.exigence_text,                  # les mots de l'IA : le passage à montrer est celui qu'elle a cité
+    du_contrat = {d.file_name for d in docs if d.type in (*_PIECES_TECHNIQUES, "ccap")}
+    relevees = [(e, {"texte": e.exigence_text, "plan": e.source_document not in du_contrat,         # les mots de l'IA : le passage à montrer est celui qu'elle a cité
                      "source": {"type": "exigence", "id": e.id, "document": e.source_document, "page": e.source_page,
                                 "extrait": (e.source_excerpt or "")[:MAX_EXTRAIT]}})
                 for e in additifs.d_abord(exigences, docs)]
