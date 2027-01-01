@@ -247,6 +247,10 @@ def _decrites(plan: list[dict], voulues: list[dict]) -> list[str]:
 
 # ── La longueur ───────────────────────────────────────────────────────────────
 
+def _ceux_de(limite: dict) -> str:
+    return f"l'ensemble des {len(avec) + 1} chapitres de" if (avec := limite.get("avec")) else "le chapitre"
+
+
 def consigne_de_longueur(longueur: Longueur) -> str:
     """La limite de pages, pour tous les appels."""
     limite = longueur.limite
@@ -255,7 +259,7 @@ def consigne_de_longueur(longueur: Longueur) -> str:
     if not limite:
         return (f"{notes}. L'acheteur fixe {'ces limites' if len(longueur.notes) > 1 else 'cette limite'}. La consigne de l'appel donne à chaque partie "
                 "son nombre de mots : il remplace toute autre taille écrite dans les consignes générales et les référentiels.")
-    chapitres = " ; ".join(f"{accord(c['pages'], 'page', 'pages')} au plus pour le chapitre « {c['nom']} »" for c in limite.get("chapitres") or ())
+    chapitres = " ; ".join(f"{accord(c['pages'], 'page', 'pages')} au plus pour {_ceux_de(c)} « {c['nom']} »" for c in limite.get("chapitres") or ())
     tout = limite.get("en_tout") or (None if chapitres else limite)
     dite = " ; ".join(filter(None, (chapitres, tout and f"{tout['pages']} pages au plus pour tout le mémoire{', ' + tout['precision'] if tout['precision'] else ''}")))
     dite += f" ; {notes}" if notes else ""

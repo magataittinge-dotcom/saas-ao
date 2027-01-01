@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ClerkProvider } from '@clerk/clerk-react'
-import { carteLimite, carteLongueur, depassements, direLongueur, phraseLongueur, phraseNotes, resteDeLaPlace, type CaracteresImposes, type LimitePages, type LongueurMemoire, type NoteAPart } from '@/lib/longueurMemoire'
+import { carteLimite, carteLongueur, depassements, direLongueur, pagesDuChapitre, phraseLongueur, phraseNotes, resteDeLaPlace, type CaracteresImposes, type LimitePages, type LongueurMemoire, type NoteAPart } from '@/lib/longueurMemoire'
 import { versLeDossier, type SourcePlan } from '@/lib/planMemoire'
 import ChapitrePlan from '@/components/plan/ChapitrePlan'
 import LongueurPlan from '@/components/plan/LongueurPlan'
@@ -52,6 +52,20 @@ test('des chapitres limités : ils tiennent, ou celui qui déborde est nommé', 
   assert.equal(dite({}), 'Les 2 chapitres que l’acheteur limite tiennent dans leurs pages.')
   assert.equal(dite({ limite_pages: limite({ pages: 2, chapitres: chapitres.slice(0, 1) }) }), 'Le chapitre que l’acheteur limite tient dans ses pages.')
   assert.equal(dite({ depassement: '2 pages pour 1 au plus dans « Sécurité »' }), '2 pages pour 1 au plus dans « Sécurité ».')
+})
+
+test('une limite qui borne plusieurs chapitres ensemble compte chacun d’eux, et ne se dit que sous le premier', () => {
+  const chapitres = [{ id: 'g', nom: 'Environnement', pages: 2, avec: ['d', 't', 'm'] }]
+  const deux = limite({ pages: 25, chapitres, en_tout: { pages: 25, conseil: false, precision: 'annexes comprises', source: RC } })
+  assert.equal(direLongueur(deux, null), 'Le dossier limite 4 chapitres, 2 pages ensemble, et tout le mémoire à 25 pages, annexes comprises.')
+  assert.equal(pagesDuChapitre('g', deux, null), '2 pages au plus avec les 3 chapitres suivants')
+  assert.equal(pagesDuChapitre('d', deux, null), null)
+  assert.equal(pagesDuChapitre('g', limite({ chapitres: [{ ...chapitres[0], avec: ['d'] }] }), null), '2 pages au plus avec le chapitre suivant')
+  assert.equal(pagesDuChapitre('g', limite({ chapitres: [{ id: 'g', nom: 'Environnement', pages: 2 }] }), null), '2 pages au plus')
+  assert.equal(phraseLongueur(longueur({ pages: 11, pages_comptees: 2, limite_pages: limite({ pages: 2, chapitres }) })),
+    'Les 4 chapitres que l’acheteur limite tiennent dans leurs pages.')
+  const seuls = [...chapitres, { id: 'x', nom: 'Planning', pages: 1 }]
+  assert.equal(direLongueur(limite({ pages: 3, chapitres: seuls }), null), 'Le dossier limite 5 chapitres, de 1 à 2 pages seuls ou ensemble.')
 })
 
 test('Plan : chaque chapitre limité dit ses pages, et l’écran n’offre pas un nombre qui vaudrait pour tout le mémoire', () => {

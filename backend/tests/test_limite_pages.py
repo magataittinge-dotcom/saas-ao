@@ -66,6 +66,9 @@ def test_la_limite_du_memoire(texte, pages):
     ("Contenu de l'offre :\n- un acte d'engagement ;\n- un mémoire technique.\nCe document ne dépassera pas 18 pages.", 18),
     ("Le mémoire technique comprendra :\n- le planning ;\n- les fiches produits.\nCe document ne dépassera pas 18 pages.", 18),
     ("Le mémoire technique est-il limité ? Oui, à 20 pages maximum.", 20),
+    ("Partie limitée à 2 pages dans le mémoire (annexes comprises).\n----\nLe mémoire technique doit être limité à 25 pages maximum.", 25),
+    ("Ce chapitre est limité à 3 pages dans le mémoire technique.\nLe mémoire technique est limité à 30 pages.", 30),
+    ("Limité à 30 pages (mémoire technique)", 30),
 ])
 def test_de_quoi_parle_la_phrase(texte, pages):
     assert _pages(texte) == pages
@@ -360,6 +363,7 @@ def test_la_longueur_ecrite_au_bout_d_un_titre_est_celle_du_chapitre(titre, page
 @pytest.mark.parametrize("dessous, pages", [
     ("2 pages maximum", 2), ("(Maximum 2 pages)", 2), ("Nombre de pages maximum : 2", 2), ("Réponse limitée à deux pages.", 2),
     ("Ce chapitre ne dépassera pas 3 pages.", 3), ("Décrire l'équipe.\n2 pages au plus", 2),
+    ("Partie limitée à 2 pages.", 2),
     ("Le planning ne dépassera pas 1 page.", None), ("Le candidat décrit en 2 pages maximum son organisation", None),
     ("Équipe\n2 pages maximum\nMatériel\n1 page maximum", None),       # deux longueurs : celle du chapitre n'est pas dite
 ])

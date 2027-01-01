@@ -57,6 +57,7 @@ class ChapitreLimite(BaseModel):
     id: str
     nom: str
     pages: int
+    avec: list[str] = []                     # les autres chapitres que cette limite borne ensemble (« Partie limitée à 2 pages »)
 
 
 class LimiteDuTout(BaseModel):
