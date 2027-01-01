@@ -7,6 +7,7 @@ import io
 import os
 import stat
 import struct
+import subprocess
 import tempfile
 import zipfile
 import zlib
@@ -168,8 +169,8 @@ def test_plus_lourde_que_son_plafond_elle_est_rejetee_sans_remplir_le_disque(cli
     monkeypatch.setattr(projects_mod, "_ZIP_RATIO_MIN_DECLARED", 200_000)
     vus = []
     reel = archive_convertie._convertir
-    monkeypatch.setattr(archive_convertie, "_convertir", lambda base, entree, octets_max, pendant: vus.append(octets_max) or reel(
-        base, entree, octets_max, pendant))
+    monkeypatch.setattr(archive_convertie, "_convertir", lambda base, octets_max, pendant: vus.append(octets_max) or reel(
+        base, octets_max, pendant))
     bombe = _7z(("RC.pdf", b"%PDF-" + bytes(3_000_000)))
     assert len(bombe) < 2000
     r = _deposer(client, bombe, "DCE.7z")
@@ -218,27 +219,21 @@ def test_un_fichier_en_memoire_ou_deja_sur_le_disque(tmp_path):
 
 
 @avec_libarchive
-def test_le_programme_lit_une_archive_qui_a_un_nom(tmp_path, atelier, monkeypatch):
-    """Ubuntu (AppArmor) refuse à un programme isolé un fichier temporaire sans nom : chaque .7z y était dit « ne s'ouvre pas », ailleurs
-    jamais. Un envoi en est un."""
-    lus, reel = [], isolement.executer
-
-    def executer(*args, entree, **autres):
-        chemin = os.readlink(f"/proc/self/fd/{entree.fileno()}")
-        lus.append((os.path.dirname(os.path.dirname(chemin)), os.path.samestat(os.stat(chemin), os.fstat(entree.fileno()))))
-        return reel(*args, entree=entree, **autres)
-
-    monkeypatch.setattr(isolement, "executer", executer)
+def test_le_programme_ouvre_lui_meme_l_archive(atelier, monkeypatch):
+    """Ubuntu (AppArmor) refuse la taille d'un fichier reçu déjà ouvert à un programme isolé par un compte ordinaire : chaque .7z y était dit
+    « ne s'ouvre pas ». Ne se voit que là-bas ; ici, rien ne lui est passé ouvert."""
+    reel, entrees = subprocess.Popen, []
+    monkeypatch.setattr(isolement.subprocess, "Popen", lambda *args, **autres: entrees.append(autres["stdin"]) or reel(*args, **autres))
     with tempfile.TemporaryFile() as envoi:
         envoi.write(_7z(*DOSSIER))
         with archive_convertie.en_zip(envoi, 10**6) as ouverte:
-            assert len(zipfile.ZipFile(ouverte).namelist()) == len(DOSSIER) and lus == [(str(atelier), True)] and list(atelier.iterdir()) == []
+            assert len(zipfile.ZipFile(ouverte).namelist()) == len(DOSSIER) and entrees == [subprocess.DEVNULL] and list(atelier.iterdir()) == []
 
 
 @avec_libarchive
 def test_la_copie_de_l_archive_compte_dans_la_place_du_disque(client, db_session, ao, monkeypatch):  # noqa: F811
     vus = []
-    monkeypatch.setattr(archive_convertie, "_convertir", lambda base, entree, octets_max, pendant: vus.append(octets_max) or (base / "sortie.zip").write_bytes(_zip(("RC.pdf", RC))))
+    monkeypatch.setattr(archive_convertie, "_convertir", lambda base, octets_max, pendant: vus.append(octets_max) or (base / "sortie.zip").write_bytes(_zip(("RC.pdf", RC))))
     monkeypatch.setattr(stockage, "_place_du_disque", lambda: 9_000_000)
     octets = _7z(("RC.pdf", b"%PDF-" + os.urandom(1_000_000)))
     assert _deposer(client, octets, "DCE.7z").status_code == 200 and vus == [9_000_000 - len(octets)]
