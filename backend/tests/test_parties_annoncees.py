@@ -777,3 +777,32 @@ def test_une_grille_que_rien_ne_reprend_reste_le_plan(plus_bas):
     [lue] = _listes(_GRILLE + plus_bas, cadre=True)
     assert [s["numero"] for p in lue["parties"] for s in p["sous"]][:3] == ["2.1", "2.2", "3.1"]
     assert lue["parties"][0]["sous"][0]["libelle"] == "Moyens humains affectés"
+
+
+_TETE_DE_CADRE = "Extension du groupe scolaire du Port\n– Site de la Criée à Portville\n\nCADRE DE MEMOIRE {}\n\nLe candidat répond directement sur le document.\n"
+
+
+def test_un_cadre_range_par_sous_criteres_notes_suit_les_sous_criteres():
+    """Brest : « Sous- critère n° 1 (5 points) : … », le barème devant le titre ; le plan suivait les puces écrites dessous, et le lieu de
+    l'opération, sous un tiret en tête, en était la première rubrique."""
+    [lue] = _listes(_TETE_DE_CADRE.format("TECHNIQUE") +
+                    "Sous- critère n° 1 (5 points) : Qualité de la présentation de l’offre\n- Le présent cadre sera remis renseigné\n"
+                    "Sous-critère n° 2 (15 points) : Les moyens humains et matériels\n- Organigramme du chantier\n- Engins et échafaudages\n"
+                    "Sous-critère n° 3 (25 points)\xa0: Méthodologie\n- Modes opératoires\n- Phasage en site occupé\n", cadre=True)
+    assert [(p["numero"], p["libelle"]) for p in lue["parties"]] == [
+        ("1", "Qualité de la présentation de l’offre"), ("2", "Les moyens humains et matériels"), ("3", "Méthodologie")]
+    assert lue["parties"][1]["details"] == "- Organigramme du chantier\n- Engins et échafaudages"
+
+
+def test_le_lieu_de_l_operation_au_dessus_du_titre_n_est_pas_une_rubrique():
+    puces = ["les catégories de déchets rencontrées", "les modalités de tri sur le chantier", "les filières de recyclage"]
+    [lue] = _listes(_TETE_DE_CADRE.format("ENVIRONNEMENTAL") + "La réponse doit préciser :\n" + "".join(f"- {p}\n" for p in puces), cadre=True)
+    assert [p["libelle"].lower() for p in lue["parties"]] == puces
+
+
+@pytest.mark.parametrize("brut, titre", [
+    ("(15 points) : Les moyens humains", "Les moyens humains"), ("(25 pts) Méthodologie", "Méthodologie"),
+    ("Performance environnementale (5 points) : gestion des déchets", "Performance environnementale : gestion des déchets"),
+    ("Contrôle (3 points d'arrêt) : support", "Contrôle (3 points d'arrêt) : support")])
+def test_le_bareme_n_est_pas_dans_le_titre(brut, titre):
+    assert pa.libelle(brut) == titre

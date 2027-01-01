@@ -31,7 +31,7 @@ from services.pieces_demandees import dessin
 
 MAX_LIBELLE = 160                # « Enjeux spécifiques au chantier identifiés et mesures prévues pour … » : les mots de l'acheteur entiers
 MAX_PARTIES_LUES = 25
-MAX_DETAILS = 1500           # ce que l'acheteur écrit sous une rubrique, transmis à la rédaction
+MAX_DETAILS = 2500           # ce que l'acheteur écrit sous une rubrique, transmis à la rédaction
 MAX_EXTRAIT = 700            # de quoi retrouver et surligner la rubrique dans la pièce
 _MAX_OBJETS = 200            # occurrences de « mémoire technique » examinées dans un même texte
 _MAX_LISTES = 10             # listes gardées dans un même texte
@@ -47,6 +47,10 @@ _NOTE = re.compile(r"[\s(\[:;,/–—-]*(?:notee?s?\s+)?(?:(?:sur|/)\s*)?\d{1,3}
                    r"|[\s(\[:;,/–—-]*(?:(?:maxi(?:mum)?|max\.?|limitée?s?\s+à|en|sur)\s+)?(?:\d{1,3}|une|deux|trois|quatre|cinq|six|dix)\s*(?:pages?|p\.)"
                    r"(?:\s*(?:A\s?[34]|recto(?:[\s/-]*verso)?))*(?:\s*(?:au\s+)?(?:maxi(?:mum)?|max|plus)\b\.?)?(?:,?\s*hors\s[^()]{1,30})?"
                    r"\s*[)\]]?[\s.;,]*$", re.I)
+# « Sous-critère n° 2 (15 points) : Les moyens humains », « Performance environnementale (5 points) : gestion des déchets »
+_BAREME = r"\(\s*(?:not[ée]e?\s+)?(?:sur\s+)?\d{1,3}(?:[.,]\d{1,2})?\s*(?:%|pts?\b\.?|points?\b)(?:\s*(?:au\s+)?maxi?(?:mum)?\.?)?\s*\)"
+_BAREME_EN_TETE = re.compile(rf"^\s*{_BAREME}\s*[:–—-]?\s*(?=\w)", re.I)
+_BAREME_AU_MILIEU = re.compile(rf"\s*{_BAREME}(?=\s*[:–—-])", re.I)
 _COUPE_DE_PHRASE = re.compile(r"\.\s+(?=[A-ZÀ-Ý0-9])")
 _VAGUE = re.compile(r"[\s,;(]*(?:\betc\b[\s.…]*|…|\.\.\.)[)\s]*$", re.I)
 _LIEN_DE_LISTE = re.compile(r"^(?:\(?(?:[A-Za-z]|\d{1,2})\)\s+)?(?:(?:et|ou|puis|enfin|ainsi que)\b,?\s+)?(?:(?:[Ll]e cas échéant|[ÉéEe]ventuellement)\s*,?\s+)?")
@@ -97,7 +101,7 @@ _OUVERTE = re.compile(r"(?<=\w)\s*[(\[][^()\[\]]*$")                # « Moyens 
 def libelle(brut: str) -> str:
     """Le titre d'une partie : sans numéro, sans barème ni longueur (« (10 points) », « (2 pages maximum) »), en minuscules, coupé entre
     deux mots."""
-    t = " ".join(brut[:MAX_TITRE].split())
+    t = _BAREME_AU_MILIEU.sub("", _BAREME_EN_TETE.sub("", " ".join(brut[:MAX_TITRE].split()), count=1))
     t = _COUPE_DE_PHRASE.split(t, maxsplit=1)[0]               # le dernier s'arrête à la fin de sa phrase
     t = _sans_fin(_VAGUE, _sans_fin(_NOTE, t)).strip(f" {PUCES}{TIRETS};,.:")
     t = _OUVERTE.sub("", _LIEN_DE_LISTE.sub("", _sans_fin(_NOTE, t)))
@@ -458,7 +462,7 @@ def _elements(rubriques: Iterable[Rubrique]) -> list[_Element]:
     dans leurs lignes ; de même ce qui suit un deux-points ou une case du tableau (« Moyens humains : organigramme, CV »)."""
     sortie: list[_Element] = []
     for r in rubriques:
-        brut = sans_etiquette(r.titre.strip("\t "))
+        brut = _BAREME_EN_TETE.sub("", sans_etiquette(r.titre.strip("\t ")), count=1)
         titre, signe, suite = brut.partition("\t" if "\t" in brut else ":")
         if signe == ":" and _EN_SUSPENS.search(fond(titre)):
             nom, _, reste = suite.partition(":")
@@ -793,10 +797,17 @@ def _cases_sous_la_grille(t: Texte, lignes: list[Ligne], lues: list[Rubrique]) -
     return sortie
 
 
+_TITRE_DU_CADRE = re.compile(r"\W*(?:(?:trame|modele)\s+(?:de\s+|du\s+)?)?(?:cadre\s+(?:de\s+|du\s+)?)?(?:memoire|reponse)\b[^.:;]{0,80}$")
+_LIGNES_DE_TETE = 15
+
+
 def rubriques_du_cadre(t: Texte) -> list[Rubrique]:
     """Les rubriques du cadre de mémoire, sous-rubriques comprises, dans l'ordre de l'acheteur. Une adresse ou une note numérotée
     en tête du document n'est pas le cadre : parmi les listes possibles, celle qui a le plus de rubriques du métier."""
     lignes = t.lignes(0, _MAX_LIGNES_CADRE)
+    # « Extension du groupe scolaire / – Site du Port / CADRE DE MÉMOIRE TECHNIQUE » : l'opération et son lieu, pas une première rubrique
+    titre = next((i for i, x in enumerate(lignes[:_LIGNES_DE_TETE]) if not x.reperes and en_capitales(x.brut) and _TITRE_DU_CADRE.match(x.plie)), 0)
+    lignes = lignes[titre:]
     meilleure: list[Rubrique] = []
     note, essais, puces = (0, 1), 0, set()                     # des numéros simples, à défaut « 1.1 », à défaut des puces
     for i, ligne in enumerate(lignes):

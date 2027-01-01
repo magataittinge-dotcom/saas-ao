@@ -965,6 +965,14 @@ def test_un_cadre_par_critere_avec_un_seul_chapitre_chacun():
     assert pc.cadres_reunis(listes[:1]) == [] and pc.cadres_reunis([]) == []
 
 
+def test_le_memoire_environnemental_vient_apres_le_memoire_technique():
+    """Brest : deux cadres sans numéro, l'environnemental lu en premier."""
+    environnement = _cadre_lu(cadre("- les catégories de déchets", "- les filières de recyclage"), "Cadre de mémoire environnemental.docx")
+    technique = _cadre_lu(cadre("- Moyens humains", "- Méthodologie"), "Cadre de mémoire technique.docx")
+    assert _noms(pc.cadres_reunis([environnement, technique])) == _noms(pc.cadres_reunis([technique, environnement])) == [
+        "Cadre de mémoire technique.docx", "Cadre de mémoire environnemental.docx"]
+
+
 @pytest.mark.parametrize("second", [
     lambda: _cadre_lu(cadre_par_critere(*TECHNIQUE), "Le même en PDF"),
     lambda: _cadre_lu(cadre("1. Organisation et méthodologie", "Phases.", "2. Démarche environnementale", "Déchets."), "Une autre version"),
