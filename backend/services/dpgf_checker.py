@@ -2,8 +2,8 @@
 
 Des faits, à leur ligne du tableur, ou sous leur désignation dans un Word : une ligne sans prix ou à 0 €, une cellule en erreur de calcul, un total affiché qui n'est pas la
 somme de ses lignes, une ligne ou une quantité qui n'est plus celle de l'acheteur (`trame_des_prix`). Une ligne est à chiffrer quand elle porte une unité ou une quantité : un titre de chapitre, une note, un sous-total
-n'en ont pas ; ou quand la même est chiffrée dans une autre tranche. Les colonnes se repèrent par l'en-tête ; sans colonne d'unité ou de quantité et de prix reconnues, rien n'est vérifié
-(`nb_lignes` à 0, dit dans `notes`) : jamais de devinette. Lecture bloquante : à appeler hors de la boucle d'événements."""
+n'en ont pas ; ou quand la même est chiffrée dans une autre tranche. Les colonnes se repèrent par l'en-tête, ou par ce qu'elles contiennent quand
+l'acheteur ne les a pas titrées (`_sans_titres`) ; sans colonne d'unité ou de quantité et de prix reconnues, rien n'est vérifié (`nb_lignes` à 0, dit dans `notes`) : jamais de devinette. Lecture bloquante : à appeler hors de la boucle d'événements."""
 import logging
 import math
 import re
@@ -48,6 +48,8 @@ _HT = re.compile(r"\bh ?t\b|\bhors taxes?\b")
 _UNITAIRE = re.compile(r"\bunitaires?\b|\bp ?u(?: ?h ?t)?\b|\blettres?\b")
 _MONTANT = re.compile(r"\b(?:montants?|depenses?|tot(?:al|aux)?|global|somme)\b|\bp ?t(?: ?h ?t)?\b|^h ?t$")
 _PRODUIT = re.compile(r"^produits?(?: (?:h ?t|hors taxes?|en euros?|€))*$")         # quantité × prix unitaire ; ailleurs, un article
+_UNITE_COURANTE = re.compile(r"(?:u|ut|un|unites?|ens|ensembles?|ff?t?|forf|forfaits?|gl|global|m|ml|m l|m2|m3|kg|t|h|j|jours?|semaines?|mois|pm|p|pces?|pieces?)")
+_UNITES_MIN = 5             # dans une même colonne, pour reconnaître un tableau de prix sans ses titres de colonnes
 _COTE = re.compile(r"(?:m ?[23l]|l|h|lg|la?rg(?:eur)?|long(?:ueur)?|ep(?:aisseur)?|haut(?:eur)?|prof(?:ondeur)?|diam(?:etre)?)")
 _PRIX = re.compile(r"€|\b(?:prix|couts?|valeur|h ?t|hors taxes?|euros?|chiffres?)\b")
 
@@ -315,6 +317,30 @@ def _colonnes(lignes: List[list], i: int, stricte: bool) -> Optional[_Colonnes]:
                      tuple(norm(t) for t in titres), hauteur)
 
 
+def _sans_titres(lignes: List[list]) -> Optional[Tuple[int, _Colonnes]]:
+    """(indice du premier ouvrage, colonnes) d'un tableau dont l'acheteur n'a pas titré les colonnes : l'une ne dit que des unités, à droite
+    des ouvrages ; la quantité la suit, puis le prix unitaire et le montant. Ce que l'entreprise a écrit doit le confirmer (quantité × prix =
+    montant). Au moindre doute, rien."""
+    textes = [(i, j, norm(v)) for i, ligne in enumerate(lignes) for j, v in enumerate(ligne) if isinstance(v, str) and v.strip()]
+    unites = Counter(j for _i, j, t in textes if _UNITE_COURANTE.fullmatch(t))
+    unite, combien = unites.most_common(1)[0] if unites else (0, 0)
+    if combien < _UNITES_MIN:
+        return None
+    ouvrages = [i for i, j, t in textes if j == unite and _UNITE_COURANTE.fullmatch(t)]
+    designation = colonne_de_texte(lignes[ouvrages[0]:], avant=unite, exclues=set())
+    if designation is None or sum(j == unite and i >= ouvrages[0] for i, j, _t in textes) > 1.25 * combien:
+        return None
+    chiffres = [[_nombre(v) for v in [*lignes[i], None, None, None][unite + 1:unite + 4]] for i in ouvrages]
+    avec_prix, avec_montant = [c for c in chiffres if c[1]], [c for c in chiffres if c[2]]
+    justes = [c for c in chiffres if all(c) and abs(c[0] * c[1] - c[2]) <= max(0.02, 0.001 * abs(c[2]))]
+    if avec_prix and (not avec_montant or len(justes) < 0.8 * sum(1 for c in avec_prix if c[2])):
+        return None
+    if not avec_prix and not avec_montant and any(c[0] for c in chiffres) and not any(c[0] == 1 for c in chiffres):
+        return None                                         # « m² | 12,50 » : un prix, peut-être, et non une quantité
+    return ouvrages[0], _Colonnes(designation, range(designation, designation + 1), (unite, unite + 1), (unite,), True, (unite + 2,), (), (unite + 3,),
+                                  (), (), 0)
+
+
 def _laissee_a_l_entreprise(titre: str) -> bool:
     return bool(_A_L_ENTREPRISE.search(titre) or (_MATERIEL.match(titre) and re.search(r"\bmarques?\b|\bfabricants?\b|\bpropose", titre)))
 
@@ -412,6 +438,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     """Ce qu'un onglet contient, ou None s'il n'est pas un tableau de prix (page de garde, récapitulatif, planning)."""
     lignes = [list(l)[:MAX_COLONNES] for l in islice(brutes, _MAX_LIGNES)]
     debut = next(((i, c) for i in range(min(len(lignes), ZONE_ENTETE)) if (c := _colonnes(lignes, i, stricte=False))), None)
+    debut = debut or (None if word else _sans_titres(lignes))
     if debut is None:
         return None
     i, colonnes = debut

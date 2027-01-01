@@ -145,7 +145,7 @@ def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
     ("Les moyens humains", "Moyens humains"),
     ("L'organigramme du chantier", "Organigramme du chantier"),
     ("Les moyens humains (compris organigramme et compétences) et matériels spécifiquement dédiés au chantier pour assurer le bon déroulement des…",
-     "Moyens humains (compris organigramme et compétences) et matériels"),
+     "Moyens humains et matériels spécifiquement dédiés au chantier"),
     ("La complétude du plan d’action environnementale", "Plan d’action environnementale"),
     ("Les moyens humains affectés au chantier", "Moyens humains affectés au chantier"),
     ("Des indications concernant la provenance des principales fournitures et, éventuellement, les coordonnées des fabricants",
@@ -588,6 +588,7 @@ def test_les_points_ecrits_entre_parentheses_font_les_parties_du_chapitre():
 
 
 @pytest.mark.parametrize("note", [
+    "Mesures prises pour limiter les nuisances (bruit, poussières, circulation, propreté)", "Qualité du mémoire technique (matériaux, procédés, mise en œuvre)",
     "Gestion des nuisances (riverains, commerces, écoles)",                               # des exemples, pas des parties
     "Moyens humains et matériels (encadrement, 2 équipes de 4, engins)",                  # un nombre : une consigne
     "Méthodologie (modes opératoires, planning)", "Méthodologie et planning",
@@ -595,6 +596,38 @@ def test_les_points_ecrits_entre_parentheses_font_les_parties_du_chapitre():
 ])
 def test_une_parenthese_qui_precise_un_mot_ne_fait_pas_de_parties(note):
     assert [p["sous"] for p in pc.liste_des_notes(_notes(note))["parties"]] == [[]]
+
+
+@pytest.mark.parametrize("note,titre", [
+    ("L'entreprise atteste respecter le Planning joint au DCE et / ou raccourcit ses délais", "Respect du Planning joint au DCE"),
+    ("Le candidat s'engage à respecter les délais et propose les moyens correspondants", "Respect des délais"),
+    ("L'entreprise garantit le respect de la charte de chantier", "Respect de la charte de chantier"),
+    ("Le soumissionnaire s'engage au respect de l'environnement", "Respect de l'environnement"),
+    ("L'entreprise s'engage sur la disponibilité des effectifs pendant le mois d'août", "Disponibilité des effectifs pendant le mois d'août"),
+    ("Les moyens humains et matériels alloués au chantier sont cohérents avec cet engagement", "Moyens humains et matériels alloués au chantier"),
+    ("Qualité du mémoire technique (matériaux, procédés, mise en œuvre)", "Matériaux, procédés et mise en œuvre"),
+    ("Complétude du dossier technique (Fiches techniques en outre) et cohérences avec les prescriptions du Dossier DCE",
+     "Dossier technique et cohérences avec les prescriptions du Dossier DCE"),
+    ("Qualité des matériaux", "Qualité des matériaux"), ("Pertinence du phasage et des délais", "Pertinence du phasage et des délais")])
+def test_un_sous_critere_ecrit_en_phrase_se_titre_par_ce_qui_est_juge(note, titre):
+    """« Planning joint au DCE et / ou raccourcit ses délais », « Moyens humains et matériels alloués au chantier sont cohérents »."""
+    assert pc.titre_court(note) == titre
+
+
+def test_les_mots_qui_precisent_un_sous_critere_ne_font_pas_tout_le_plan():
+    """Un règlement de gymnase : « matériaux, procédés, mise en œuvre » passaient pour les trois premiers chapitres du mémoire, devant le
+    planning, noté le premier et le plus cher."""
+    criteres = [{"nom": "Planning et organisation", "poids": 30, "sous_criteres": [{"nom": "Planning détaillé"}, {"nom": "Moyens humains et matériels"}]},
+                {"nom": "Valeur technique", "poids": 25, "sous_criteres": [{"nom": "Qualité du mémoire technique (matériaux, procédés, mise en œuvre)"},
+                                                                          {"nom": "Gestion des déchets"}]}]
+    texte = ("7.1 Critères\nPlanning et organisation : 30 %\n• Planning détaillé\n• Moyens humains et matériels\nValeur technique : 25 %\n"
+             "• Qualité du mémoire technique (matériaux, procédés, mise en œuvre)\n• Gestion des déchets\n")
+    textes = [{"texte": texte, "source": {"document": "RC.pdf", "page": 9, "type": "rc"}}]
+    notes, annoncees = pc.liste_des_notes(criteres, textes), listes_du_memoire(textes)
+    assert annoncees                            # lues comme une liste de parties
+    assert pc.liste_du_plan([*annoncees, notes]) is notes
+    assert [t for t, _parties in _gardees(pc.proposer(criteres, [*annoncees, notes]))] == [
+        "Planning détaillé", "Moyens humains et matériels", "Matériaux, procédés et mise en œuvre", "Gestion des déchets"]
 
 
 def test_les_memes_mots_sous_deux_criteres_font_deux_chapitres():

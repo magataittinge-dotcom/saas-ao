@@ -64,6 +64,7 @@ _APRES_LE_LIEN = re.compile(rf"(?<=\s){_LE}")
 _DERNIER_MOT = re.compile(r"(?<=\set\s)(?:l'|(?:les?|la)\s)(?=\w+$)")          # « maîtrise des consommations et le suivi »
 _PRECISION = re.compile(r"(?<=.{12})\s*\([^()]*\)[\s.;,]*$")   # « … (indiquer la durée de disponibilité des pièces de rechange) » : dit à la rédaction
 _ENUMERATION = re.compile(r"\s*\([^()]*[,;…][^()]*\)")      # « Moyens humains (nombre, rôle, compétences…) et matériels »
+_AU_MILIEU = re.compile(r"(?<=\w)\s*\([^()]*\)\s*(?=(?:et|ou)\s)")          # « Complétude du dossier technique (fiches en outre) et cohérence avec… »
 _POSSESSIF = {"à ses ": "aux ", "de ses ": "des "}           # « la réponse à ses contraintes » : à lui seul, un titre ne dit pas de qui
 _TITRE_LONG = 80
 _EXACT_LONG = 120           # au-delà, les mots mêmes de l'acheteur s'arrêtent à un groupe de mots ; sans coupe possible, ils restent entiers
@@ -73,12 +74,37 @@ _EXACT_LONG = 120           # au-delà, les mots mêmes de l'acheteur s'arrêten
 _CONCERNANT = re.compile(r"(?:(?:les?|la|des)\s)?(?:moyens|dispositions|mesures|methodes|procedures|engagements)\s(?:\w+\s){0,4}?concernant\s(?=(?:l'|(?:les?|la)\s)\w)")
 
 
+# Ce qu'un règlement note s'écrit parfois en phrase : « L'entreprise atteste respecter le planning joint au DCE et / ou raccourcit ses délais ».
+_S_ENGAGE = re.compile(r"(?:chaque\s|les?\s|la\s|l')(?:candidat|entreprise|entrepreneur|soumissionnaire)s?\s"
+                       r"(?:(?:atteste|garantit|assure|certifie|s'engage)\s(?:(?:a|de)\s)?(?:(?P<respecte>respecter\s)|(?:le\s|au\s|du\s)(?=respect\b))|s'engage\ssur\s)")
+_DU = {"le ": "du ", "les ": "des ", "la ": "de la ", "l'": "de l'"}
+_OU_IL_FAIT = re.compile(r"\s(?:et|ou|et\s?/\s?ou)\s(?:il\s|elle\s)?[a-z]{4,}(?:t|e)\s(?:ses|son|sa|les?|la)\s")
+_EST_JUGE = re.compile(r"\s(?:est|sont|soient|soit)\s(?:(?:bien|suffisamment|parfaitement)\s)?(?:coherent|adapte|suffisant|conforme|adequat|pertinent|compatible|clair)e?s?\b")
+_QUALITE_DU_MEMOIRE = re.compile(r"(?:la\s)?(?:qualite|pertinence|clarte|precision|contenu)\s(?:du\s|de\s(?:la\s|l'))(?:memoire|note|offre)(?:\s(?:technique|methodologique))?\s*\((?P<quoi>[^()]{8,70})\)$")
+
+
+def _sans_la_phrase(titre: str) -> str:
+    """« Les moyens humains et matériels alloués au chantier sont cohérents avec cet engagement » se titre par ce qui est jugé."""
+    if (m := _QUALITE_DU_MEMOIRE.match(fond(titre))) and len(dits := [dit for brut in re.split(r"[,;]", titre[m.start("quoi"):m.end("quoi")]) if (dit := brut.strip(" .…"))]) > 1:
+        return f"{', '.join(dits[:-1])} et {dits[-1]}"
+    if juge := _EST_JUGE.search(fond(titre), 10):
+        titre = titre[:juge.start()]
+    if m := _S_ENGAGE.match(fond(titre)):
+        reste = titre[m.end():]
+        if fait := _OU_IL_FAIT.search(fond(reste), 10):
+            reste = reste[:fait.start()]
+        article = next((a for a in _DU if fond(reste).startswith(a)), None) if m["respecte"] else None
+        return f"Respect {_DU[article]}{reste[len(article):]}" if article else reste
+    return titre
+
+
 def titre_court(libelle: str, exact: bool = False) -> str:
     """Le titre d'une rubrique dans le mémoire. ``exact`` (cadre de l'acheteur) : ses mots, tels quels. Dans une phrase du
     règlement : « Des indications concernant la provenance des principales fournitures et, éventuellement, … » se titre
     « Provenance des principales fournitures ». Un titre trop long s'arrête à la fin d'un groupe de mots."""
     titre = libelle
     if not exact:
+        titre = _sans_la_phrase(titre)
         for motif in (_CANDIDAT, VERBE_DE_TETE, _ENTREE, *([_CONCERNANT] if len(titre) > _TITRE_LONG else []), _ARTICLE):
             if m := motif.match(fond(titre)):
                 titre = titre[m.end():]
@@ -89,6 +115,8 @@ def titre_court(libelle: str, exact: bool = False) -> str:
             titre = titre[:m.start()] + titre[m.end():]
         titre = _PRECISION.sub("", _ENUMERATION.sub("", titre))
         titre = re.sub(r"\b(?:à|de) ses (?=\w)", lambda dit: _POSSESSIF[dit.group(0)], titre)
+        if len(titre) > _TITRE_LONG:
+            titre = _AU_MILIEU.sub(" ", titre)
         titre = sans_dire_signe(titre)          # « Transmission du planning d'exécution signé par l'entreprise » : « Planning d'exécution »
     if titre.endswith("…") or len(titre) > (_EXACT_LONG if exact else _TITRE_LONG):
         plie = fond(titre)
@@ -169,10 +197,10 @@ _ENUMERES, _ENUMERE_LONG = range(3, _MAX_SOUS_A_PUCES + 1), 90
 
 def points_enumeres(nom: str) -> list[str]:
     """« Organisation des travaux (reconnaissance du chantier, identification des contraintes, méthodologie, planning prévisionnel…) » : ce que
-    celui qui note cherche sous ce titre, point par point. Une parenthèse qui précise un mot (« commerces, circulation, écoles ») n'en est pas."""
+    celui qui note cherche sous ce titre, point par point. Une parenthèse qui précise un mot (« bruit, poussières, circulation, propreté ») n'en est pas."""
     m = _ENTRE_PARENTHESES.search(nom)
     dits = [dit for brut in re.split(r"[,;]", m[1]) if (dit := libelle(brut.strip(" .…")))] if m else []
-    if len(dits) not in _ENUMERES or any(len(dit) > _ENUMERE_LONG or re.search(r"\d", dit) for dit in dits) or 2 * sum(bool(sujets(dit)) for dit in dits) < len(dits):
+    if len(dits) not in _ENUMERES or 2 * sum(" " in dit for dit in dits) < len(dits) or any(len(dit) > _ENUMERE_LONG or re.search(r"\d", dit) for dit in dits) or 2 * sum(bool(sujets(dit)) for dit in dits) < len(dits):
         return []
     return dits
 
@@ -227,12 +255,19 @@ def liste_du_plan(listes: list[dict]) -> dict | None:
     le plan : ses demandes se rangent dans les chapitres."""
     donnees = [l for l in listes if l["plan"]]
     completes = [l for l in donnees if len(l["parties"]) >= _MIN_RUBRIQUES]
-    annoncees = [l for l in completes if not l.get("notes") and not l["jointes"]]
+    notees = [l for l in completes if l.get("notes")]
+    annoncees = [l for l in completes if not l.get("notes") and not l["jointes"] and not _d_une_note(l, notees)]
     ecrites = [l for l in annoncees if l["memoire"] and not _relevee(l)]
     entieres = [l for l in annoncees if not l.get("partielle") and not (ecrites and _relevee(l))]
     cadres = [l for l in donnees if l["cadre"] and len(l["parties"]) >= 2]
-    notees = [l for l in completes if l.get("notes")]
     return next(iter([*cadres, *_du_memoire_d_abord(entieres), *notees, *_du_memoire_d_abord(annoncees), *completes]), None)
+
+
+def _d_une_note(liste: dict, notees: list[dict]) -> bool:
+    """« • Qualité du mémoire technique (matériaux, procédés, mise en œuvre) » : ces mots précisent un des sous-critères notés, ils ne sont pas
+    les chapitres de tout le mémoire."""
+    dits = [fond(p["libelle"]) for p in liste["parties"]]
+    return any(all(dit in extrait for dit in dits) for l in notees for p in l["parties"] if (extrait := fond(p["source"].get("extrait") or "")))
 
 
 def _relevee(liste: dict) -> bool:

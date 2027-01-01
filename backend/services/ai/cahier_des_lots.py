@@ -37,6 +37,9 @@ _DE_TOUS = re.compile(r"\b(?:tous les lots|chaque lot|toutes les entreprises|cha
 _TITRE = re.compile(r"lots?\b\s*(?:n\s*[°ºo]\s*)?(?P<numero>\d{1,2}[a-z]?\b)?[\s:.–—-]*(?P<nom>[^\W\d].*)", re.IGNORECASE)
 _AU_SOMMAIRE = re.compile(r"(?:\.{3,}|…|\t|\s{3,})\s*\d+\s*$|\.{4,}")
 _ANNEXE = re.compile(r"annexes?\b", re.IGNORECASE)
+# « 4.7 LOT N°08 – VENTILATION » dans une notice ou un rapport ; son chapitre va jusqu'au lot suivant, ou au chapitre 5
+_CHAPITRE = re.compile(r"^[ \t]{0,8}(?:(?P<rang>\d{1,2}(?:\.\d{1,2}){0,3})[.)]?[ \t]{1,3})?(?P<titre>(?:lots?\b|[^\W\d_])[^\n]{1,140})$", re.IGNORECASE | re.MULTILINE)
+_CHAPITRE_MIN = 1_000           # plus court, c'est la liste des lots ou une ligne de tableau
 
 
 class _Partage(NamedTuple):
@@ -127,16 +130,46 @@ def _lots_des_parties(pages: list[str], noms: dict[str, str]) -> list[Optional[s
 
 
 def _titre_de_partie(ligne: str, mots: dict[str, frozenset[str]]) -> Optional[str]:
-    """Le lot de ce titre : son numéro, que son nom ne dément pas, ou à défaut le seul dont le nom a tous ces mots."""
+    """Le lot de ce titre : son numéro, que son nom ne dément pas ; s'il n'en a pas, ou un que le règlement n'a pas, le seul dont le nom a
+    tous ces mots."""
     m = _TITRE.fullmatch(ligne)
     if not m or len(ligne) > _LIGNE_MAX or _AU_SOMMAIRE.search(ligne):
         return None
     dits = _mots(m["nom"])
     nommes = [numero for numero, siens in mots.items() if dits and dits <= siens]
-    if not m["numero"]:
+    numero = (lots_cites(f"lot {m['numero']}") or [""])[0] if m["numero"] else ""
+    if numero not in mots:
         return nommes[0] if len(nommes) == 1 else None
-    numero = (lots_cites(f"lot {m['numero']}") or [""])[0]
-    return numero if numero in mots and (not nommes or numero in nommes) else None
+    return numero if not nommes or numero in nommes else None
+
+
+def chapitre_du_lot(texte: str, cible: Optional[LotCible]) -> Optional[tuple[int, int]]:
+    """Où commence et finit, dans une notice ou un rapport, le chapitre que son titre donne à ce lot ; le plus long, None s'il n'y en a pas."""
+    if cible is None or not cible.autres:
+        return None
+    mots = {numero: _mots(nom) for numero, nom in ((cible.numero, cible.designation), *cible.autres)}
+    ouvert: Optional[tuple[int, list[int]]] = None
+    chapitres: list[tuple[int, int]] = []
+    for m in _CHAPITRE.finditer(texte):
+        rang, d_un_lot = [int(n) for n in (m["rang"] or "").split(".") if n], m["titre"][:3].lower() == "lot"
+        ligne_d_apres = texte[m.end() + 1:m.end() + 1 + _LIGNE_MAX].split("\n")[0]
+        if not (d_un_lot or rang) or _AU_SOMMAIRE.search(m["titre"]) or _AU_SOMMAIRE.search(ligne_d_apres):
+            continue
+        if ouvert and (d_un_lot or _suit(rang, ouvert[1])):
+            chapitres.append((ouvert[0], m.start()))
+            ouvert = None
+        # « Lot VRD », sans numéro ni capitales, est une case de tableau ; « lot 08 justifie que… », une phrase
+        en_titre = rang or m["titre"].startswith("LOT") or re.match(r"L\w+\W+(?:[nN]\W*)?\d", m["titre"])
+        if d_un_lot and en_titre and _titre_de_partie(m["titre"].strip(), mots) == cible.numero:
+            ouvert = (m.start(), rang)
+    chapitres += [(ouvert[0], len(texte))] if ouvert else []
+    debut, fin = max(chapitres, key=lambda c: c[1] - c[0], default=(0, 0))
+    return (debut, fin) if fin - debut >= _CHAPITRE_MIN else None
+
+
+def _suit(rang: list[int], ouvert: list[int]) -> bool:
+    """« 4.8 » et « 5 » suivent « 4.7 » ; « 4.7.1 » en fait partie, « 12 fixations par plaque » n'est pas un titre."""
+    return any(rang == [*ouvert[:n], ouvert[n] + 1] for n in range(len(ouvert)))
 
 
 def lots_par_page(texte: str) -> list[Optional[str]]:

@@ -15,7 +15,7 @@ from services.cahiers_acheteur import se_dit_acte
 from services.dpgf_ouvrages import est_tableur, est_un_tableau_de_prix
 from services.sans_accents import sans_accents
 from services.type_de_piece import (
-    CAHIER_DES_CHARGES, D_INFORMATION, cite_une_annexe, clauses_citees, d_apres_le_nom, de_l_existant, en_mots, est_un_word, reunion,
+    CAHIER_DES_CHARGES, D_INFORMATION, cite_une_annexe, clauses_citees, d_apres_le_nom, de_l_existant, en_mots, est_un_word, reunion, texte_public,
 )
 
 PAGE = "\n\n\n"            # entre deux pages d'un PDF (`document_processor`) ; un Word n'en a pas
@@ -279,6 +279,8 @@ def apres_lecture(nom: str, type_: str, texte: str) -> str:
     pages = _pages(nom, texte)
     if not pages:
         return type_
+    if type_ in ("autre", "information") and texte_public(nom, texte):
+        return "information"
     if type_ == "rc" and len(texte) > _TEXTE_LU and not _CONSULTE.search(texte):
         return "autre"                          # « RC Dupont.pdf », « Règlement facture 12.pdf »
     if type_ in _CLAUSES_LUES:

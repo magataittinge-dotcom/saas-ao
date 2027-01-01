@@ -50,7 +50,7 @@ NOMS = {
         Avis_dattribution_marche_tx.pdf|Avis d'attribution.pdf|Annonce légale marché école.pdf|Avis appel public marché à prix global.pdf""",
     "dc4_template": """DC4 sous-traitance.doc|D.C.4.pdf|Annexe AE - sous-traitance.docx|vrd_05_-_annexe_AE_-_sous-traitance.pdf|DC4.xlsx
         12. Annexe AE DC4 Ecole.docx|Annexe 1 à l'AE - Demande d'acceptation d'un sous-traitant.pdf|Déclaration de sous-traitance.pdf|Acte spécial.doc""",
-    "information": """Cerfa 13824-04 signé.pdf|cerfa_16702-01 - DP - A signer.pdf|Récépissé dépôt demande DP.pdf|Arrêté non opposition DP.pdf|arrêté_DP_0350012600205.pdf|PC 035 001 26 A0012.pdf|prescriptions_ABF.pdf|Avis architecte des bâtiments de France.pdf|Guide fabricant conduits 3CEp.pdf|Déclaration préalable.pdf|Arrêté permis de construire.pdf|Liste des pièces du DCE.pdf|DENT_TABLEAU DE DIFFUSION-Ind2.pdf|DCE - Nomenclature des pièces.pdf|Liste des lots + Estimation.pdf|Bordereau de pièces.xls|Liste des plans.pdf
+    "information": """CCAG travaux.pdf|Cahier des clauses administratives générales.pdf|Cerfa 13824-04 signé.pdf|cerfa_16702-01 - DP - A signer.pdf|Récépissé dépôt demande DP.pdf|Arrêté non opposition DP.pdf|arrêté_DP_0350012600205.pdf|PC 035 001 26 A0012.pdf|prescriptions_ABF.pdf|Avis architecte des bâtiments de France.pdf|Guide fabricant conduits 3CEp.pdf|Déclaration préalable.pdf|Arrêté permis de construire.pdf|Liste des pièces du DCE.pdf|DENT_TABLEAU DE DIFFUSION-Ind2.pdf|DCE - Nomenclature des pièces.pdf|Liste des lots + Estimation.pdf|Bordereau de pièces.xls|Liste des plans.pdf
         00 - Bordereau des pièces - RC CCAP CCTP.pdf|Sommaire DCE.pdf|Charte BIM.pdf|2026-01-13-Charte Graphique DWG.pdf|Convention BIM.pdf
         Cahier des charges BIM.pdf|Note explicative DC1.pdf|Notice d'utilisation DC2.pdf|762 - DOE.pdf|CCTP lot 2 - DOE (3).pdf""",
     # Rien de sûr : l'écran le demande au client
@@ -58,7 +58,7 @@ NOMS = {
         Annexe 1 à l'acte d'engagement.docx|Annexe RC.pdf|Attestation RC pro.pdf|Bâtiment A et E.pdf|Contrat de sous-traitance.pdf|Avis technique 14-15.pdf
         Liste des pièces à fournir.pdf|Avis favorable commission.pdf|Nomenclature des sols.pdf|Détail des prix.pdf|Détail financier.pdf|Détail de l'offre.pdf|Détail notation.pdf|Sous-traitants.pdf
         2026050312345_Reponse.pdf|Devis 2026139912345TPF.pdf|RE_DT à prévoir.pdf|Règlement intérieur.pdf|Règlement de voirie.pdf|Prescriptions réglementaires.pdf|Charte chantier propre à signer.pdf|Schéma directeur.pdf|Etat descriptif de division.pdf
-        CCAG travaux.pdf|Cahier des clauses administratives générales.pdf|CCTP lot 3.xlsx
+        CCTP lot 3.xlsx
         Liste des CCTP.pdf|NF DTU 20.1 CCT.pdf
         RC Pro 2026.pdf|RC SMABTP.pdf|RC exploitation.pdf|Notes CCTP.docx|Synthèse du RC.docx|Descriptif de l'entreprise.pdf|Mémoire technique.pdf""",
 }

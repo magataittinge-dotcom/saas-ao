@@ -82,7 +82,7 @@ def test_une_piece_que_la_redaction_n_a_pas_est_nommee():
 
 @pytest.mark.parametrize("nom,type_", [
     ("Liste des lots + Estimation.pdf", "autre"), ("Liste des lots + Estimation.pdf", "information"), ("AAPC.pdf", "avis"), ("DC4.pdf", "dc4_template"),
-    ("Budget prévisionnel.pdf", "autre"), ("DC1.docx", "dc1_template"), ("DPGF.pdf", "dpgf_template"),
+    ("CCAG travaux 2021.pdf", "information"), ("Budget prévisionnel.pdf", "autre"), ("DC1.docx", "dc1_template"), ("DPGF.pdf", "dpgf_template"),
     ("BPU.pdf", "bpu_template"), ("Attestation de visite.docx", "attestation_visite_template")])
 def test_ni_prix_ni_formulaire_et_rien_n_en_est_dit(nom, type_):
     assert _lire([_piece(nom, type_, "Lot 02 Gros œuvre 73 000,00 € " * 20)]) == ""
@@ -159,6 +159,18 @@ def test_une_piece_trop_longue_garde_ce_que_l_analyse_en_a_cite():
     citations = [_exigence(f"Phrase numéro {i:05} sans intérêt pour ce lot.", piece.file_name) for i in range(2_000, 2_900, 7)]
     lignes = _lire([_piece("CCTP lot 02.pdf", "cctp", _remplissage(8_000))], exigences=citations).splitlines()
     assert len(lignes) == len(set(lignes)) > 2_900, "des passages voisins n'en font qu'un, sans rien répéter"
+
+
+def test_une_notice_trop_longue_garde_son_debut_et_le_chapitre_du_lot():
+    """Vu sur une salle de sport : la rédaction du lot ventilation recevait la notice acoustique coupée avant son chapitre ventilation."""
+    chapitre = "4.2 LOT N°05 – GROS ŒUVRE\n4.2.1 DOCUMENTS À FOURNIR\nVoile de 18 cm, Rw 57 dB.\n" + _remplissage(60) + "Joint sous le voile.\n"
+    notice = ("Notice acoustique, objectifs.\n4.2 LOT N°05 – GROS ŒUVRE ........ 12\n" + _remplissage(500) + "4.1 LOT N°01 – TERRASSEMENTS\nRemblai.\n" + _remplissage(40)
+              + chapitre + "5 LEXIQUE\nRw : indice.\n" + _remplissage(500))
+    corps = _lire([_piece("Notice acoustique.pdf", "notice", notice)]).partition("\n")[2]
+    debut, du_lot = corps.split(md._COUPE)
+    assert du_lot == chapitre and notice.startswith(debut) and debut.startswith("Notice acoustique, objectifs.")
+    assert len(debut) + len(du_lot) == 20_000
+    assert _lire([_piece("Notice.pdf", "notice", notice.replace("GROS ŒUVRE", "PEINTURE"))]).partition("\n")[2] == notice.replace("GROS ŒUVRE", "PEINTURE")[:20_000]
 
 
 def test_du_ccap_seule_l_execution_guide_le_choix():
