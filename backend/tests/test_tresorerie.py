@@ -105,6 +105,15 @@ def _dite(texte: str, id_: str, **infos) -> dict:
      ["Pour la recevoir", "Prévue au-dessus"]),
     ("Une avance de 5 % est versée. Lorsque l'avance excède 80 000 €, elle est garantie par une garantie à première demande.",
      ["Au-dessus de 80\u00a0000\u00a0€ d'avance, il faut d'abord une garantie à première demande de votre banque."], ["caution", "Prévue au-dessus"]),
+    # Le seuil est celui du marché, pas de l'avance (Le Relecq-Kerhuon) : 14 000 € d'avance, et la banque à prévenir tout de même.
+    ("Le montant de l'avance est fixé à 7 % du montant initial du marché. Si le montant du marché est supérieur à 200 000 € H.T., le versement de "
+     "l'avance est conditionné par la constitution d'une garantie à première demande par le titulaire.",
+     ["Pour un marché de plus de 200\u00a0000\u00a0€ HT, il faut d'abord une garantie à première demande de votre banque."], ["d'avance,", "Prévue au-dessus"]),
+    ("Avance de 7 %. Je souhaite bénéficier de l'avance : oui / non si le montant du marché est supérieur à 200 000 € HT, le versement de l'avance est "
+     "conditionné par une garantie à première demande.",
+     ["Pour un marché de plus de 200\u00a0000\u00a0€ HT, il faut"], ["d'avance,", "Prévue au-dessus"]),
+    ("Une avance de 5 % est versée. Si le montant du marché est supérieur à 200 000 € HT, une visite est obligatoire. La retenue de garantie est "
+     "remplacée par une garantie à première demande.", [], ["garantie", "au-dessus", "Pour un marché"]),
     ("Une avance de 5 % est versée. 7.2 Garanties financières de l'avance\nLe titulaire doit justifier de la constitution d'une caution\npersonnelle et "
      "solidaire ou d'une garantie à première demande à concurrence de 100,00 % du montant de l'avance.",
      ["Pour la recevoir, il faut d'abord une garantie à première demande ou une caution de votre banque."], []),
