@@ -59,14 +59,14 @@ def test_passe2_prefixe_commun_identique_et_cache_ecrit_une_fois(client, db_sess
     appels, journal = [], []
     verrou = threading.Lock()
 
-    def _faux(self, dce_text, system_prompt, label="", skills_ref="", project_id=None,
+    def _faux(self, dce_text, system_prompt, label="", project_id=None,
               progress_cb=None, suffixe="", role=None):
         with verrou:
             journal.append(("debut", label))
         if "commun" in label:
             time.sleep(0.05)
         with verrou:
-            appels.append({"label": label, "texte": dce_text, "suffixe": suffixe, "skills": skills_ref})
+            appels.append({"label": label, "texte": dce_text, "suffixe": suffixe})
             journal.append(("fin", label))
         return {"requirements": [{"exigence": f"Exigence {label}", "source_document": "CCTP",
                                   "source_page": 1, "source_excerpt": "x", "category": "technique",
@@ -101,7 +101,6 @@ def test_passe2_prefixe_commun_identique_et_cache_ecrit_une_fois(client, db_sess
     communs = [a for a in appels if "-commun" in a["label"]]
     assert len(communs) == 3                                         # une fois par lot
     assert len({a["texte"] for a in communs}) == 1                   # préfixe identique
-    assert len({a["skills"] for a in communs}) == 1                  # référentiels identiques
     assert len({a["suffixe"] for a in communs}) == 3                 # un en-tête par lot
     assert all("Lot 0" in a["suffixe"] for a in communs)             # l'en-tête du lot vient après
     assert all("Prescriptions communes" not in a["texte"]

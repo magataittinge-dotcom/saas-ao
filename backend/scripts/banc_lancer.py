@@ -12,7 +12,7 @@ DOSSIER contient `dossier.json` et le texte des pièces (aucune base n'est lue) 
      "passe2": [{"type": "CCTP", "fichier": "cctp_lot02.txt"}],
      "reference": "reference.json"}
 Seuls `passe1` ou `passe2` sont obligatoires. Les appels sont ceux de l'analyse (routers/analysis.py) : mêmes
-fonctions de `DCEAnalyzer`, mêmes consignes, même découpage, même en-tête de lot, mêmes référentiels.
+fonctions de `DCEAnalyzer`, mêmes consignes, même découpage, même en-tête de lot.
 
 Sécurités :
 - Le modèle passe uniquement par les variables de rôle (MODELE_ANALYSE_FIN, MODELE_ANALYSE_RAPIDE), posées dans ce
@@ -141,7 +141,7 @@ def estimer(dossier: Dossier, etape: str) -> dict:
     """Appels (même découpage que l'analyse) et coût estimé en euros, par rôle. Aucun appel."""
     from services import couts_ia
     from services.ai import dce_analyzer, modeles
-    systeme = len(dce_analyzer.DCE_PASS1_SYSTEM) + len(dce_analyzer._build_dce_skills(dossier.lot)[0])
+    systeme = len(dce_analyzer.DCE_PASS1_SYSTEM)
     appels, euros = 0, 0.0
     par_role: dict = {}
     for role, texte in _textes_par_role(dossier, etape):
@@ -207,26 +207,23 @@ def lancer_un(dossier: Dossier, dossier_sortie: Path, etape: str, plafond_eur: f
     with jetons.collecter() as collecte, garde_cout.plafonner(plafond_eur):
         try:
             if etape in ("tout", "passe1"):
-                skills1, _ = dce_analyzer._build_dce_skills(None)
                 resultats["passe1"] = analyseur._run_pass_chunked(
-                    dossier.passe1, DCE_PASS1_SYSTEM, "passe1-admin", skills1, None, "",
+                    dossier.passe1, DCE_PASS1_SYSTEM, "passe1-admin", None, "",
                     "Analyse des pièces administratives") if dossier.passe1 else {}
             elif passe1_de is not None:
                 resultats["passe1"] = json.loads((passe1_de / "passe1.json").read_text(encoding="utf-8"))
             if etape in ("tout", "passe2"):
                 exigences: list = []
                 if dossier.passe2_commun:
-                    skills_c, _ = dce_analyzer._build_dce_skills(None)
                     r2c = analyseur._run_pass_chunked(
-                        dossier.passe2_commun, DCE_PASS2_SYSTEM, "passe2-commun", skills_c, None, entete,
+                        dossier.passe2_commun, DCE_PASS2_SYSTEM, "passe2-commun", None, entete,
                         "Analyse des pièces techniques", entete_apres=True, role=ROLE_PASSE_2)
                     exigences += r2c.get("requirements", [])
                     if r2c.get("partial_analysis"):
                         resultats["passe2_partielle"] = True
                 if dossier.passe2:
-                    skills_l, _ = dce_analyzer._build_dce_skills(dossier.lot)
                     r2 = analyseur._run_pass_chunked(
-                        dossier.passe2, DCE_PASS2_SYSTEM, "passe2-lot", skills_l, None, entete,
+                        dossier.passe2, DCE_PASS2_SYSTEM, "passe2-lot", None, entete,
                         "Analyse des pièces techniques", role=ROLE_PASSE_2)
                     exigences += r2.get("requirements", [])
                     if r2.get("partial_analysis"):

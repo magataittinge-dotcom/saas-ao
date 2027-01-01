@@ -81,14 +81,14 @@ def _passe2_commune():
     from services.ai.dce_analyzer import DCEAnalyzer, ROLE_PASSE_2
     DCEAnalyzer()._run_pass_chunked(
         "Texte technique commun inventé.", "Système inventé.", "passe2-lot1-commun",
-        "", None, "EN-TETE", "Analyse", entete_apres=True, role=ROLE_PASSE_2)
+        None, "EN-TETE", "Analyse", entete_apres=True, role=ROLE_PASSE_2)
 
 
 def _passe2_lot():
     from services.ai.dce_analyzer import DCEAnalyzer, ROLE_PASSE_2
     DCEAnalyzer()._run_pass_chunked(
         "Texte technique du lot inventé.", "Système inventé.", "passe2-lot1",
-        "", None, "EN-TETE", "Analyse", role=ROLE_PASSE_2)
+        None, "EN-TETE", "Analyse", role=ROLE_PASSE_2)
 
 
 # ── Passe 2 rapide ──────────────────────────────────────────────────────────────────────────────────────────────────

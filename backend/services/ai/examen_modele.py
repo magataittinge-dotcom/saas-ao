@@ -1,6 +1,6 @@
 """L'examen d'une version de modèle, avant qu'elle ne serve : les vrais appels de Synorix, joués sur un dossier inventé.
 
-Une épreuve par tâche du produit, avec ses consignes, ses référentiels et son code de lecture. Ce qui revient se mesure sans
+Une épreuve par tâche du produit, avec ses consignes et son code de lecture. Ce qui revient se mesure sans
 IA : des points attendus (`examen_dossier.py`), trouvés ou perdus, et des fautes (citation introuvable, fait inventé, réponse
 coupée, phrase d'une pièce suivie comme une consigne). Une note ne dit rien seule : `comparer` joue les mêmes épreuves à la version en service et met les deux côte à côte.
 L'examen mesure des faits, des citations, la forme et le coût ; il ne juge pas le style d'un mémoire.
@@ -19,7 +19,7 @@ from typing import Any, Callable, Iterator, NamedTuple, Optional
 from services import couts_ia, jetons
 from services.ai import appels, depot_extracteur, lot_fallback, modeles, passage_rewriter, profile_structurer
 from services.ai import examen_dossier as dossier
-from services.ai.dce_analyzer import ROLE_PASSE_1, ROLE_PASSE_2, DCEAnalyzer, _build_dce_skills, entete_du_lot
+from services.ai.dce_analyzer import ROLE_PASSE_1, ROLE_PASSE_2, DCEAnalyzer, entete_du_lot
 from services.ai.examen_dossier import Point
 from services.ai.excerpt_anchor import _normalize, anchor_excerpt
 from services.ai.memoire_appels import appel_du_modele
@@ -103,7 +103,7 @@ def _noter(epreuve: Epreuve) -> Copie:
 
 def _lire(pieces: tuple[str, ...], consigne: str, role: str, lot: "str | None") -> tuple[list[str], list[str]]:
     texte = "\n\n".join(f"=== {type_} — {type_.lower()}.pdf ===\n{dossier.PIECES[type_]}" for type_ in pieces)
-    lu = DCEAnalyzer()._run_pass_chunked(texte, consigne, "examen-" + "-".join(pieces).lower(), _build_dce_skills(lot)[0],
+    lu = DCEAnalyzer()._run_pass_chunked(texte, consigne, "examen-" + "-".join(pieces).lower(),
                                          lot_header=entete_du_lot(lot), role=role)
     exigences = lu["requirements"]
     lignes = [f"exigence : {e['exigence']} | {e['source_excerpt'] or ''}" for e in exigences]

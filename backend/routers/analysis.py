@@ -666,7 +666,6 @@ def _run_analysis_job_corps(
     (`borne_analyse.ISSUES`) pour la ligne de calibrage (1c)."""
     from concurrent.futures import ThreadPoolExecutor
     from database import SessionLocal
-    from services.ai.dce_analyzer import _build_dce_skills
     from services.ai.prompts import DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
 
     analyzer = DCEAnalyzer()
@@ -697,10 +696,9 @@ def _run_analysis_job_corps(
                             project_id, len(commun_reqs))
             else:
                 completer = bool(commun_reqs)       # seuls des additifs sont lus : ils corrigent les faits déjà rangés
-                skills1, _ = _build_dce_skills(None)
                 r1 = analyzer._run_pass_chunked(
                     pass1_text, DCE_PASS1_SYSTEM, "passe1-admin",
-                    skills1, project_id, f"{recus}\n\n", "Analyse des pièces administratives",
+                    project_id, f"{recus}\n\n", "Analyse des pièces administratives",
                 )
                 relevees = r1.get("requirements", [])
                 a_verifier.update(r1.get("a_verifier", ()))
@@ -738,9 +736,8 @@ def _run_analysis_job_corps(
 
         # ── Spécifique par lot, parallèle borné (2) ─────────────────────────
         # Pièces communes (Généralités…) : même préfixe pour tous les lots,
-        # référentiels communs, en cache. Le premier lot qui y arrive écrit le
+        # en cache. Le premier lot qui y arrive écrit le
         # cache seul ; les autres attendent, puis le lisent en parallèle.
-        skills_communs, _ = _build_dce_skills(None)
         verrou_commun = threading.Lock()
         cache_ecrit = threading.Event()
 
@@ -748,7 +745,7 @@ def _run_analysis_job_corps(
             def _analyser():
                 return analyzer._run_pass_chunked(
                     spec["pass2_commun"], DCE_PASS2_SYSTEM, f"passe2-{spec['lot_id']}-commun",
-                    skills_communs, project_id, spec["lot_header"],
+                    project_id, spec["lot_header"],
                     spec["etape"],
                     entete_apres=True,
                     role=ROLE_PASSE_2,
@@ -773,10 +770,9 @@ def _run_analysis_job_corps(
                 exigences.extend(commune.get("requirements", []))
                 a_verifier.update(commune.get("a_verifier", ()))
             if spec["pass2_text"]:
-                skills_lot, _ = _build_dce_skills(spec["lot_label"])
                 r2 = analyzer._run_pass_chunked(
                     spec["pass2_text"], DCE_PASS2_SYSTEM, f"passe2-{spec['lot_id']}",
-                    skills_lot, project_id, spec["lot_header"],
+                    project_id, spec["lot_header"],
                     spec["etape"],
                     role=ROLE_PASSE_2,
                 )

@@ -1,5 +1,5 @@
 """Le métier d'un lot se lit dans son nom, par mots entiers (services/corps_metier.py) : de lui dépendent la méthode de référence que reçoit
-la rédaction, l'ordre des références de l'entreprise et les DTU de l'analyse. « ELECTRICITE » contient « ite » : il recevait la méthode des
+la rédaction et l'ordre des références de l'entreprise. « ELECTRICITE » contient « ite » : il recevait la méthode des
 façades."""
 import re
 import time
@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from services import corps_metier
-from services.ai import dce_analyzer, memoire_generator
+from services.ai import memoire_generator
 
 FACADES, GROS_OEUVRE, PEINTURE, ELECTRICITE = (
     "01-facades-ite-ravalement.md", "02-gros-oeuvre-maconnerie.md", "03-peinture-revetements.md", "04-electricite.md")
@@ -140,17 +140,3 @@ def test_la_redaction_lit_d_abord_les_references_du_metier(monkeypatch):
     entreprise = requetes[0]["messages"][0]["content"][0]["text"]
     assert entreprise.index("Tableau général basse tension") < entreprise.index("Chantier ")
     assert entreprise.count('"Chantier ') == 34         # 35 au plus, aucune écartée avant
-
-
-# ── Les DTU de l'analyse ─────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("lot, sections", [
-    ("ELECTRICITE", ["Électricité"]), ("LOT 3 ETANCHEITE", ["Couverture"]), ("Terrassement - VRD", ["VRD"]), ("GROS-ŒUVRE", ["Gros œuvre / Maçonnerie"]),
-    ("I.T.E. et ravalement", ["Façades / Ravalement", "Isolation thermique / ITE"]), ("Protection du site", []),
-    ("Cloisons, doublages, plâtrerie", ["Plâtrerie / Cloisons"]), ("Charpente bois", ["Charpente / Structure bois"]),
-    ("Plomberie, sanitaires, chauffage", ["Plomberie / Sanitaire", "Chauffage / Climatisation"]), ("Portes extérieures", ["Menuiserie / Fermeture"]),
-])
-def test_l_analyse_recoit_les_dtu_du_lot(lot, sections):
-    texte, noms = dce_analyzer._build_dce_skills(lot)
-    assert noms[-1] == f"normes-dtu-btp[{', '.join(sections)}]"
-    assert "Réglementation transversale" in texte

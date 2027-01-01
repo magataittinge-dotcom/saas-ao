@@ -20,7 +20,7 @@ def test_detail_des_tranches_sans_compteur_ni_jargon(monkeypatch):
                         lambda pid, ratio, detail=None: details.append(detail))
     monkeypatch.setattr(dce_analyzer, "_build_call_texts", lambda t: ["a", "b", "c"])
 
-    def _fake_sync(self, texte, system_prompt, etiquette, skills_ref, project_id, progress_cb=None, suffixe="", role=None):
+    def _fake_sync(self, texte, system_prompt, etiquette, project_id, progress_cb=None, suffixe="", role=None):
         if progress_cb:
             progress_cb(0.5)
             progress_cb(1.0)
@@ -28,7 +28,7 @@ def test_detail_des_tranches_sans_compteur_ni_jargon(monkeypatch):
 
     monkeypatch.setattr(dce_analyzer.DCEAnalyzer, "_sync_call", _fake_sync)
     a = dce_analyzer.DCEAnalyzer.__new__(dce_analyzer.DCEAnalyzer)
-    a._run_pass_chunked("texte inventé", "sys", "passe1-admin", "", "p-attente", "",
+    a._run_pass_chunked("texte inventé", "sys", "passe1-admin", "p-attente", "",
                         "Analyse des pièces administratives")
     vus = {d for d in details if d}
     assert vus == {"Analyse des pièces administratives"}, vus
@@ -46,7 +46,7 @@ def test_libelles_des_passes_du_routeur_sans_jargon(client, db_session, test_org
 
     labels = []
 
-    def _fake(self, pass_text, system_prompt, label, skills_ref="", project_id=None,
+    def _fake(self, pass_text, system_prompt, label, project_id=None,
               lot_header="", detail_label="Analyse", entete_apres=False):
         labels.append(detail_label)
         return {"requirements": [], "criteres_jugement": [], "infos_marche": {}}

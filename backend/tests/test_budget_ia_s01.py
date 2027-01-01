@@ -150,14 +150,14 @@ def test_la_collecte_suit_les_fils_du_pool():
 def test_les_tranches_de_l_analyse_sont_collectees(monkeypatch):
     from services.ai import dce_analyzer
 
-    def faux_appel(self, texte, system, etiquette, skills, project_id, progress_cb=None, suffixe="", role=None):
+    def faux_appel(self, texte, system, etiquette, project_id, progress_cb=None, suffixe="", role=None):
         jetons.ligne_jetons(etiquette, modeles.modele_pour("MODELE_ANALYSE_FIN"), USAGE_INVENTE)
         return {"requirements": [], "criteres_jugement": [], "infos_marche": {}}
     monkeypatch.setattr(dce_analyzer.DCEAnalyzer, "_sync_call", faux_appel)
     monkeypatch.setattr(dce_analyzer, "_build_call_texts", lambda t: ["a", "b", "c", "d"])
     analyseur = dce_analyzer.DCEAnalyzer.__new__(dce_analyzer.DCEAnalyzer)
     with jetons.collecter() as collecte:
-        analyseur._run_pass_chunked("texte", "système", "passe2-lot1", [], None, "", "")
+        analyseur._run_pass_chunked("texte", "système", "passe2-lot1", None, "", "")
     assert len(collecte) == 4
 
 

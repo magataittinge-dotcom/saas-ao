@@ -135,7 +135,7 @@ def test_analyse_passe_2_commune_avec_suffixe(capture):
     capture.texte = DCE_JSON
     DCEAnalyzer()._run_pass_chunked(
         "Texte technique commun inventé.", "Système inventé.", "passe2-lot1-commun",
-        "", None, "EN-TETE-DU-LOT-INVENTE", "Analyse", entete_apres=True, role=ROLE_PASSE_2)
+        None, "EN-TETE-DU-LOT-INVENTE", "Analyse", entete_apres=True, role=ROLE_PASSE_2)
     assert capture.create == [] and len(capture.stream) == 1
     _verifier_passe_2(capture.stream[0])
     assert "EN-TETE-DU-LOT-INVENTE" in json.dumps(capture.stream[0]["messages"])
@@ -146,7 +146,7 @@ def test_analyse_passe_2_lot(capture):
     capture.texte = DCE_JSON
     DCEAnalyzer()._run_pass_chunked(
         "Texte technique du lot inventé.", "Système inventé.", "passe2-lot1",
-        "", None, "EN-TETE-DU-LOT-INVENTE", "Analyse", role=ROLE_PASSE_2)
+        None, "EN-TETE-DU-LOT-INVENTE", "Analyse", role=ROLE_PASSE_2)
     assert capture.create == [] and len(capture.stream) == 1
     _verifier_passe_2(capture.stream[0])
 
