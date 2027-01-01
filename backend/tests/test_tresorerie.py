@@ -212,6 +212,24 @@ def test_le_plafond_des_penalites_se_dit_une_fois(retard, attendu):
     assert _by_id(build_tresorerie({**INFOS_MARCHE, "penalites_retard": retard}, DOCS), "penalites")["valeur"] == (attendu or retard)
 
 
+_MAJOREE = ("En cas de dépassement du délai d'exécution, le titulaire encourt une pénalité de {}, par jour calendaire de retard.\n{}\n"
+            "Aucun montant plafond de pénalité pour retard n'est prévu au contrat. Les pénalités ne sont pas plafonnées.")
+_MAJORATION = "Au-delà d’un délai de 14 jours, une pénalité majorée s’applique La pénalité majorée\nest de {} €."
+
+
+@pytest.mark.parametrize("montant, suite, dite, attendu", [
+    ("100,00€", _MAJORATION.format("150,00"), "100 € par jour de retard", "100 € par jour de retard, puis 150 € au-delà de 14 jours, sans plafond"),
+    ("500 €", "Au delà du 10ème jour de retard, la pénalité est portée à 1 000 €.", None, "500 € par jour, puis 1 000 € au-delà de 10 jours, sans plafond"),
+    ("100 €", _MAJORATION.format("150"), "100 €/jour, 150 € au-delà de 14 jours", "100 €/jour, 150 € au-delà de 14 jours, sans plafond"),      # dit une fois
+    ("200 €", _MAJORATION.format("150"), None, "200 € par jour, sans plafond"),                                                         # pas plus cher
+    ("100 €", "Une absence en réunion coûte 200 € par absence. " + _MAJORATION.format("500"), None, "100 € par jour, sans plafond"),      # de l'absence
+    ("1/1 000 du montant du marché", _MAJORATION.format("150"), None, "1/1 000 du montant du marché par jour, sans plafond"),
+])
+def test_la_penalite_qui_augmente_quand_le_retard_dure(montant, suite, dite, attendu):
+    infos = {"penalites_retard": dite} if dite else {}
+    assert _dite(_MAJOREE.format(montant, suite), "penalites", **infos)["valeur"] == attendu
+
+
 def test_revision_prix_detected_with_formula(lignes):
     ligne = _by_id(lignes, "revision_prix")
     assert ligne is not None

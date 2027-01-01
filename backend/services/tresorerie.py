@@ -239,6 +239,8 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List, lot: Optional[str
     retard = infos.get("penalites_retard") or lues.retard
     if retard:
         plafond = f", plafonnées à {lues.plafond} du montant" if lues.plafond else ", sans plafond" if lues.sans_plafond else ""
+        if lues.majoree and not re.search(r"au[- ]del[àa]|major", retard, re.IGNORECASE):
+            retard += f", puis {lues.majoree}"
         lignes.append(_ligne(
             "penalites", "Pénalités de retard", retard if penalites.dit_son_plafond(retard) else retard + plafond,
             "Montant retenu automatiquement par jour de dépassement du délai "
