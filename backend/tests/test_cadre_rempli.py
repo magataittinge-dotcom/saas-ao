@@ -433,6 +433,28 @@ def test_les_reponses_vont_dans_les_cases_et_non_dans_le_rappel_des_criteres(bor
     assert not any("Voir ci-dessous" in "".join(l) for l in lignes)
 
 
+def test_la_case_du_premier_chapitre_n_est_pas_un_rappel_de_ceux_d_apres():
+    lignes = _rempli(cadre("1. Planning prévisionnel", [("",)], "2. Méthodologie d'exécution", "2.1 Phasage des travaux", [("",)],
+                           "2.2 Repérage des réseaux", [("",)]))
+    assert ["Réponse à" in l[0] for l in lignes if isinstance(l, list)] == [True] * 3
+
+
+def test_un_titre_raccourci_se_retrouve_dans_celui_du_cadre_sans_son_numero():
+    court = "Dispositions prises pour assurer la continuité des circulations"
+    long = f"{court} piétonnes, cyclables et automobiles pendant toute la durée des travaux, de jour comme de nuit, y compris le week-end"
+    lignes = lu(remplir(cadre("1. Moyens humains et matériels", [("",)], long, [("",)]), libelles={**LIBELLES, METHODE: court}))
+    assert "Nous suivons trois phases." in [l for l in lignes if isinstance(l, list)][1][0]
+    with pytest.raises(cr.CadreInadapte):
+        remplir(cadre("1. Moyens humains et matériels", [("",)], f"Méthodologie d'exécution et {long}", [("",)]))
+
+
+def test_un_saut_de_page_dans_une_case_n_est_pas_une_ligne():
+    doc = Document(io.BytesIO(cadre("Dehors", [("Dedans",)])))
+    for p in (doc.paragraphs[0], doc.tables[0].cell(0, 0).paragraphs[0]):
+        p.add_run().add_break(WD_BREAK.PAGE)
+    assert [cr._en_lignes(p._p) for p in (doc.paragraphs[0], doc.tables[0].cell(0, 0).paragraphs[0])] == ["Dehors\n", "Dedans"]
+
+
 def test_une_grille_qui_est_le_cadre_lui_meme_recoit_les_reponses():
     """Les mêmes titres, sans rien plus bas : le tableau est bien celui à remplir."""
     lignes = _rempli(cadre([("2-Valeur technique", "40 pts"), ("2.1- Moyens humains du chantier", "20 pts"), ("", ""),

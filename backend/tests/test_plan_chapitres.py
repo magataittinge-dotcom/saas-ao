@@ -789,6 +789,26 @@ def test_chaque_rubrique_d_un_cadre_decoupe_comme_la_grille_ne_sert_que_son_sous
     assert (r["total"], r["servis"]) == (7, 7)
 
 
+def test_une_rubrique_que_le_cadre_ne_connait_plus_se_retrouve_a_son_titre():
+    """Le plan validé avant que l'acheteur, ou Synorix, ne redécoupe le cadre : ses repères ont changé, pas ses titres."""
+    [suivie] = _listes(_CADRE_COMME_LA_GRILLE, cadre=True)
+    plan = [{**p, "attendue": p["attendue"] and f"ancien-{p['attendue']}"} for p in pc.proposer(_GRILLE, [suivie])]
+    r = pm.rattacher_criteres(plan, _GRILLE, suivie["parties"])
+    methodes = [[s["nom"] for s in noms] for cle, noms in r["par_partie"].items() if any(s["nom"].startswith("Méthodologie du repérage") for s in noms)]
+    assert methodes == [["Méthodologie du repérage des réseaux et marquage-piquetage"]]
+
+
+def test_un_sous_critere_va_d_abord_au_chapitre_qui_porte_le_nom_du_critere():
+    liste = ("2. Valeur technique\n2.1. Phasage du chantier\n2.2. Évacuation des gravats et des déchets\n"
+             "3. Valeur environnementale\n3.1. Tri, bennes et filières\n3.2. Bruit et poussières\n")
+    criteres = [{"nom": "Valeur technique", "poids": 50, "sous_criteres": [{"nom": "Phasage", "poids": 50}]},
+                {"nom": "Valeur environnementale", "poids": 10, "sous_criteres": [{"nom": "Gestion des déchets", "poids": 10}]}]
+    [suivie] = _listes(liste, cadre=True)
+    plan = pc.proposer(criteres, [suivie])
+    siennes = [cle for cle, noms in pm.rattacher_criteres(plan, criteres, suivie["parties"])["par_partie"].items() if any("déchets" in s["nom"] for s in noms)]
+    assert {p["chapitre"]["titre"] for p in plan if p["cle"] in siennes} == {"Valeur environnementale"}
+
+
 def test_un_titre_du_cadre_ne_finit_pas_sur_des_points_de_suspension():
     dit = "Indiquer la provenance des fournitures les références des fournisseurs correspondants et les fiches techniques correspondant aux produits et prestations…"
     assert pc.titre_court(dit, exact=True) == dit.removesuffix(" et prestations…")
@@ -822,6 +842,7 @@ def test_une_rubrique_ne_prend_pas_le_sujet_par_lequel_commence_la_suivante():
     ("Note sur les moyens mis en œuvre pour assurer la gestion des déchets", ["partie_b.dechets"]),
     ("Moyens entrepris par la société pour réduire les émissions de gaz à effet de serre", ["partie_c.mesures_environnementales"]),
     ("Moyens prévus pour réaliser les travaux", ["partie_c.effectifs", "partie_c.materiels"]),
+    ("Réduction des gaz à effet de serre", ["partie_c.mesures_environnementales"]),
     ("Émissions sonores du chantier", []),
 ])
 def test_les_moyens_d_une_action_parlent_de_l_action(titre, principales):

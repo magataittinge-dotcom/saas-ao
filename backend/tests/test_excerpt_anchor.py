@@ -130,7 +130,7 @@ def test_la_page_d_une_ligne_courte(monkeypatch):
     """Le mot entier : « RIB » n'est pas dans « distribution ». Introuvable, la page que l'IA a dite reste."""
     from services.ai import excerpt_anchor as ea
     monkeypatch.setattr(ea, "_pages_normalisees", lambda _chemin: [ea._normalize(t) for t in ("La distribution.", "Sommaire", LISTE)])
-    demandes = [{"source_excerpt": "- un RIB ;", "source_document": "RC.pdf", "source_page": 1},
+    demandes = [{"source_excerpt": "- RIB ;", "source_document": "RC.pdf", "source_page": 1},
                 {"source_excerpt": "Un plan", "source_document": "RC.pdf", "source_page": 2}]
     ea.resolve_pages(demandes, {"RC.pdf": "RC.pdf"})
     assert [d["source_page"] for d in demandes] == [3, 2]
