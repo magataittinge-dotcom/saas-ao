@@ -75,6 +75,8 @@ def compteur(cadre: bytes, *, libelles: dict[str, str], candidat: Sequence[tuple
     cible = cr.ouvrir_le_cadre(cadre)
     lignes = cr._toutes_les_lignes(cible)
     mise = _MiseEnPage(cible)
+    # les éléments se reconnaissent à leur `id` : lxml en refait un à chaque lecture, sous un numéro déjà servi, tant que personne ne les tient
+    mise.tenus = list(cible.element.body.iter())
 
     def compter(contenu: dict[str, Any], chapitres: Collection[str] | None = None) -> PagesDuCadre:
         reperes = cr._reperer(lignes, contenu, libelles, visuels)
