@@ -7,7 +7,7 @@ Ubuntu 24.04, le système du serveur, seul ou dans WSL. Les mêmes outils existe
 ```bash
 sudo apt install -y git python3.12-venv postgresql-16 postgresql-16-pgvector redis-server \
   libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui fonts-crosextra-carlito fonts-liberation \
-  tesseract-ocr tesseract-ocr-fra
+  tesseract-ocr tesseract-ocr-fra libarchive13t64
 sudo -u postgres createuser --superuser "$USER"   # poste de développement seulement
 createdb saas_ao
 ```

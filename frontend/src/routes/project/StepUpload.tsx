@@ -19,7 +19,7 @@ import BarreEtape, { ActionsBarre, BilanBarre, BoutonSuite } from '@/components/
 import VaultSavePrompt, { type VaultSuggestion } from '@/components/vault/VaultSavePrompt'
 import { takePendingUpload } from '@/lib/pendingUpload'
 import { preparerEnvois } from '@/lib/dossierGlisse'
-import { fichiersEcartes, nonOuverts, restesDehors, reunirNonEnvoyes, FORMATS_ACCEPTES, FORMATS_DEPOT, POIDS_MAX, TOUT_EST_PARTI, type NonEnvoyes } from '@/lib/formatsDepot'
+import { estArchive, fichiersEcartes, nonOuverts, restesDehors, reunirNonEnvoyes, FORMATS_ACCEPTES, FORMATS_DEPOT, POIDS_MAX, TOUT_EST_PARTI, type NonEnvoyes } from '@/lib/formatsDepot'
 import { GabaritEtape, SectionEtape, ActionsBarreTel } from '@/components/etape'
 import { Bouton } from '@/components/ui/bouton'
 import { Carte } from '@/components/ui/carte'
@@ -256,7 +256,7 @@ export default function StepUpload({ project }: Props) {
       let hasZip = false
 
       for (const [i, { nom, fichier: file, nombre }] of envois.entries()) {
-        if (file.name.toLowerCase().endsWith('.zip')) hasZip = true
+        if (estArchive(file.name)) hasZip = true
         try {
           const result = await envoyerEnPatientant(() => uploadService.uploadProjectDocument(
             project.id, file,

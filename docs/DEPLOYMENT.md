@@ -85,7 +85,7 @@ apt install -y \
   nginx libnginx-mod-http-brotli-static certbot python3-certbot-nginx \
   libreoffice-core-nogui libreoffice-writer-nogui libreoffice-calc-nogui fonts-crosextra-carlito \
   fonts-liberation \
-  tesseract-ocr tesseract-ocr-fra poppler-utils restic fail2ban rsync git curl jq
+  tesseract-ocr tesseract-ocr-fra libarchive13t64 poppler-utils restic fail2ban rsync git curl jq
 ```
 - `postgresql-16-pgvector` : **requis**, la migration 0003 crée l'extension `vector` (corpus RAG).
 - LibreOffice sans interface graphique (Writer pour les Word, Calc pour les tableurs) : export PDF du
@@ -97,6 +97,7 @@ apt install -y \
   l'aperçu de ses Word. Vérifier : `fc-list | grep -i liberation`.
 - Tesseract et ses données françaises : le texte des pièces scannées. Vérifier : `tesseract --list-langs` cite `fra`. Sans
   eux, un scan reste annoncé « sans texte à lire ».
+- `libarchive13t64` : ouverture des dossiers publiés en .7z ou en .rar. Sans elle, le client lit qu'il doit les décompresser.
 - `poppler-utils` : `pdffonts` et `pdfinfo`, pour les vérifications (le code n'en dépend pas).
 - `restic` : sauvegardes chiffrées hors du VPS (§11). `libnginx-mod-http-brotli-static` : fichiers `.br`
   du build (§8).
@@ -395,6 +396,13 @@ réseau, ni secret, ni `uploads/`, une pièce à la fois sur la machine, un seul
 SYNORIX_OCR=1                                       # 0 : aucune reconnaissance
 SYNORIX_OCR_DIR=/srv/synorix/backend/cache/ocr      # verrou + dossiers jetables (ReadWritePaths)
 ```
+
+### libarchive : dossiers publiés en .7z ou en .rar
+
+L'archive est rouverte comme un ZIP (`services/archive_convertie.py`), dans le même bac à sable, à la place d'une conversion
+LibreOffice (jamais les deux à la fois), puis lue comme lui : mêmes plafonds, mêmes pièces. Mesuré : 160 Mo en 10 s, 26 Mo de mémoire.
+Une archive protégée par un mot de passe, en plusieurs volumes ou « solide » en RAR 4 ne s'ouvre pas : le client lit qu'il doit la
+décompresser. Réglage facultatif : `SYNORIX_ARCHIVES_DIR=/srv/synorix/backend/cache/archives` (dossiers jetables).
 
 ---
 

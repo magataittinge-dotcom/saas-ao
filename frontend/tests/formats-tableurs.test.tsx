@@ -9,7 +9,7 @@ test('dépôt du DCE : .xlsm, .ods, .odt et .rtf dans le sélecteur et dans le t
   const proposes = Object.values(FORMATS_ACCEPTES).flat()
   assert.ok(proposes.includes('.xlsm') && proposes.includes('.ods') && proposes.includes('.odt') && proposes.includes('.rtf'))
   // le texte des formats, en mots du métier (une seule phrase pour tous les écrans de dépôt) : Word couvre .rtf, Excel .xlsm, OpenDocument .ods et .odt
-  assert.equal(FORMATS_DEPOT, 'PDF, Word, Excel, OpenDocument ou ZIP, jusqu’à 2 Go par fichier')
+  assert.equal(FORMATS_DEPOT, 'PDF, Word, Excel, OpenDocument, ZIP, 7z ou RAR, jusqu’à 2 Go par fichier')
   // FIN-B1 : dit dans la zone de dépôt (rien de déposé) et sous la liste (un dossier est là)
   const src = sansCommentaires(lire('src/routes/project/StepUpload.tsx'))
   assert.match(src, /formats=\{FORMATS_DEPOT\}/)

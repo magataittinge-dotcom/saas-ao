@@ -5,7 +5,7 @@ import { useDropzone } from 'react-dropzone'
 import { useCreateProject } from '@/hooks/useProject'
 import { setPendingUpload } from '@/lib/pendingUpload'
 import { dossierGlisse } from '@/lib/dossierGlisse'
-import { fichiersEcartes, FORMATS_ACCEPTES, FORMATS_DEPOT, POIDS_MAX, TOUT_EST_PARTI, type NonEnvoyes } from '@/lib/formatsDepot'
+import { estArchive, fichiersEcartes, FORMATS_ACCEPTES, FORMATS_DEPOT, POIDS_MAX, TOUT_EST_PARTI, type NonEnvoyes } from '@/lib/formatsDepot'
 import { nomAODepuisFichier } from '@/lib/nomAO'
 import { messageErreur } from '@/lib/erreurs'
 import { Bouton } from '@/components/ui/bouton'
@@ -38,10 +38,10 @@ export default function ZoneDepotAO({ titre, precision, geste, suite, aGauche, c
   const [nonEnvoyes, setNonEnvoyes] = useState<NonEnvoyes>(TOUT_EST_PARTI)
 
   // Un dossier glissé, un ZIP, un PDF, ou plusieurs fichiers à la fois : l'AO prend le nom du dossier, sinon celui du premier fichier
-  // (un ZIP s'il y en a un). Tous partent à l'étape de dépôt, qui les envoie et dit ceux que le navigateur a écartés.
+  // (une archive s'il y en a une). Tous partent à l'étape de dépôt, qui les envoie et dit ceux que le navigateur a écartés.
   const creerAvec = useCallback((fichiers: File[], laisses: NonEnvoyes) => {
     setEchec(null)
-    const premier = fichiers.find((f) => f.name.toLowerCase().endsWith('.zip')) ?? fichiers[0]
+    const premier = fichiers.find((f) => estArchive(f.name)) ?? fichiers[0]
     const name = nomAODepuisFichier(dossierGlisse(fichiers) ?? premier.name)
     createProject({ name }, {
       onSuccess: (project) => {

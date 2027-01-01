@@ -14,7 +14,7 @@ import zlib
 import pytest
 
 from routers import projects as projects_mod
-from services import archive_convertie, stockage
+from services import archive_convertie, libreoffice_isole, stockage
 from tests.test_archive_fichiers_laisses import _ecartes
 from tests.test_depot_memes_noms import CCTP, DOCS, RC, _archive, _pieces, _zip, ao  # noqa: F401
 
@@ -25,6 +25,7 @@ DOSSIER = (("DCE publié/Pièces/RC.pdf", RC), ("DCE publié/Lot 2/CCTP.pdf", CC
 @pytest.fixture(autouse=True)
 def atelier(tmp_path, monkeypatch):
     monkeypatch.setenv("SYNORIX_ARCHIVES_DIR", str(tmp_path / "archives"))
+    (tmp_path / "archives").mkdir()
     return tmp_path / "archives"
 
 
@@ -96,7 +97,7 @@ def test_le_dossier_s_ouvre_comme_un_zip(client, db_session, ao, atelier, faire,
     assert _ecartes(r.json()) == [("Façade.dwg", "format")]
     par_zip = {nom: (p.type, p.related_lots, p.file_size) for nom, p in _pieces(db_session).items()}
     assert sorted(par_zip) == ["CCTP - Lot 2.pdf", "RC.pdf"] and par_zip["CCTP - Lot 2.pdf"][1] == ["2"] and par_zip["RC.pdf"][0] == "rc"
-    assert [p.name for p in atelier.iterdir()] == ["archives.lock"]
+    assert list(atelier.iterdir()) == []
 
 
 @FORMATS
@@ -106,7 +107,7 @@ def test_dans_le_zip_de_la_plateforme(client, db_session, ao, atelier, faire, ex
     dedans = faire(*DOSSIER, ("DCE publié/Diagnostics.zip", _zip(("Amiante.pdf", CCTP))))
     r = _archive(client, (f"DCE publié{extension}", dedans))
     assert sorted(_pieces(db_session)) == ["Amiante.pdf", "CCTP - Lot 2.pdf", "RC.pdf"] and _ecartes(r) == [("Façade.dwg", "format")]
-    assert [p.name for p in atelier.iterdir()] == ["archives.lock"]
+    assert list(atelier.iterdir()) == []
 
 
 @FORMATS
@@ -126,7 +127,7 @@ def test_redepose_rien_ne_double(client, db_session, ao, faire, extension):  # n
 def test_une_archive_qui_ne_s_ouvre_pas_le_dit_et_n_entre_pas(client, db_session, ao, atelier, nom, octets, constat):  # noqa: F811
     r = _deposer(client, octets, nom)
     assert r.status_code == 400 and constat in r.json()["detail"] and "Décompressez-la sur votre appareil" in r.json()["detail"]
-    assert _pieces(db_session) == {} and [p.name for p in atelier.iterdir()] == ["archives.lock"]
+    assert _pieces(db_session) == {} and list(atelier.iterdir()) == []
     r = _archive(client, ("RC.pdf", RC), (f"Annexes/{nom}", octets))
     assert _ecartes(r) == [(nom, "illisible")] and list(_pieces(db_session)) == ["RC.pdf"]
 
@@ -166,7 +167,7 @@ def test_plus_lourde_que_son_plafond_elle_est_rejetee_sans_remplir_le_disque(cli
     assert r.status_code == 413 and "trop lourde" in r.json()["detail"] and vus == [200_000]
     r = client.post(DOCS, files={"file": ("DCE.zip", _zip(("DCE.7z", bombe)), "application/zip")})
     assert r.status_code == 413 and _pieces(db_session) == {}
-    assert [p.name for p in atelier.iterdir()] == ["archives.lock"]
+    assert list(atelier.iterdir()) == []
 
 
 @avec_libarchive
@@ -188,7 +189,7 @@ def test_le_zip_rouvert_compte_dans_la_place_du_disque(client, db_session, ao, m
 @avec_libarchive
 def test_une_archive_deja_en_cours_d_ouverture(client, db_session, ao, monkeypatch):  # noqa: F811
     monkeypatch.setattr(archive_convertie, "_ATTENTE_S", 0.05)
-    with archive_convertie._VERROU:
+    with libreoffice_isole.une_place(1, AssertionError):
         assert _deposer(client, _7z(*DOSSIER), "DCE.7z").status_code == 503
         r = client.post(DOCS, files={"file": ("DCE.zip", _zip(("RC.pdf", RC), ("DCE.7z", _7z(*DOSSIER))), "application/zip")})
     assert r.status_code == 503 and _pieces(db_session) == {}

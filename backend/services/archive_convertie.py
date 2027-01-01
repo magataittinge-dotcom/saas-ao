@@ -14,7 +14,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -23,7 +22,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import IO, Optional
 
-from services import isolement, landlock
+from services import isolement, landlock, libreoffice_isole
 from services.archive_enfant import DEMESUREE, PROTEGEE
 
 logger = logging.getLogger(__name__)
@@ -32,14 +31,13 @@ __all__ = ["ArchiveNonOuverte", "EXTENSIONS", "disponible", "en_zip"]
 
 EXTENSIONS = frozenset({".7z", ".rar"})
 _ATTENTE_S, _DELAI_S = 200, 300     # la réponse au navigateur tombe à dix minutes (deploy/nginx/synorix-proxy.conf)
-_MEMOIRE_MO = 1024                  # le dictionnaire d'un .7z « ultra » : 64 Mo
+_MEMOIRE_MO = 512                   # le plus gros dictionnaire de 7-Zip, réglage « ultra » : 256 Mo
 
 _SERVICES = Path(__file__).resolve().parent
-_VERROU = threading.Lock()
 
 
 class ArchiveNonOuverte(RuntimeError):
-    """``raison`` : ``attente`` (une autre archive tient la place), ``demesuree`` (plus que ``octets_max``), ``protegee`` (par un mot
+    """``raison`` : ``attente`` (une autre archive ou une conversion de Word tient la place), ``demesuree`` (plus que ``octets_max``), ``protegee`` (par un mot
     de passe), ``echec`` (abîmée, ou trop longue à ouvrir), ``indisponible``."""
 
     def __init__(self, raison: str) -> None:
@@ -67,7 +65,7 @@ def en_zip(source: IO[bytes], octets_max: int, *, pendant: Optional[Callable[[in
     if not disponible():
         raise ArchiveNonOuverte("indisponible")
     racine = _dossier()
-    with isolement.UneALaFois(_VERROU, racine / "archives.lock", _ATTENTE_S, lambda: ArchiveNonOuverte("attente")):
+    with libreoffice_isole.une_place(_ATTENTE_S, lambda: ArchiveNonOuverte("attente")):
         isolement.balayer_anciens(racine, "archive-")
         base = racine / f"archive-{uuid.uuid4().hex}"
         try:

@@ -34,7 +34,7 @@ export function ZoneDepot({ racine, entree, survol, titre, phrase, bouton, forma
   titre: ReactNode
   phrase?: ReactNode
   bouton?: ReactNode
-  /** « PDF, Word, Excel, OpenDocument ou ZIP, jusqu'à 2 Go ». */
+  /** « PDF, Word, Excel, OpenDocument, ZIP, 7z ou RAR, jusqu'à 2 Go par fichier ». */
   formats?: ReactNode
   suite?: readonly string[]
   /** Écrans d'accueil : le texte au centre de la zone (une seule colonne). */

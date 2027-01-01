@@ -53,7 +53,8 @@ TimeoutStopSec=30
 #   sauvegarde de nuit (<= 1 Go, minuteur à 03 h, quand l'API est calme) et fichier d'échange de 2 Go en dernier recours.
 # Ce groupe compte l'API (~150 Mo au repos, jusqu'à ~400 Mo avec des mémoires en cours : estimation, à relever
 # avec `systemctl show synorix-api -p MemoryPeak`), au plus 2 enfants PDFium
-# (603 Mo au pic mesuré chacun, recyclés au-delà de 350 Mo), UNE conversion LibreOffice (992 Mo au pic mesuré) et UNE
+# (603 Mo au pic mesuré chacun, recyclés au-delà de 350 Mo), UNE conversion LibreOffice (992 Mo au pic mesuré ; l'ouverture
+# d'une archive .7z ou .rar, 512 Mo au plus, attend la même place) et UNE
 # reconnaissance de pages numérisées (100 Mo au pic mesuré, A4 à 300 points par pouce ; 184 Mo un instant à 600 points en couleur) :
 # pire cas simultané 400 + 2 x 603 + 992 + 100 = 2698 Mo. MemoryHigh 2800 = juste au-dessus du pire cas : en dessous,
 # aucun ralentissement ; au-delà, le noyau ralentit et récupère. MemoryMax 3240 = pire cas + 20 % : à ce seuil,
