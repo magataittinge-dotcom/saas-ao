@@ -117,13 +117,25 @@ def test_la_question_nomme_les_pieces_et_leur_source():
     assert "nous la transmettre" in pa.question(a._replace(pieces=[pa.Annonce("sol", "l’étude de sol", "Étude de sol")]))["question"]
 
 
-@pytest.mark.parametrize("question, deja", [
-    ("Pourriez-vous mettre à disposition le calendrier prévisionnel et le cadre du mémoire justificatif annoncés ?", True),
-    ("Pourriez-vous nous transmettre le calendrier prévisionnel ?", False),                 # le cadre reste à demander
-    ("Pourriez-vous préciser si le mémoire décrit le phasage ?", False), ("", False)])
-def test_l_analyse_les_demande_deja(question, deja):
+@pytest.mark.parametrize("question, restent", [
+    ("Pourriez-vous mettre à disposition le calendrier prévisionnel et le cadre du mémoire justificatif annoncés ?", []),
+    ("Le calendrier et le cadre du mémoire seront-ils mis à disposition des candidats ?", []),
+    ("Pourriez-vous nous transmettre le calendrier prévisionnel ?", ["cadre"]),
+    ("Pourriez-vous préciser si le mémoire décrit le phasage ?", ["planning", "cadre"]), ("", ["planning", "cadre"])])
+def test_ce_que_l_analyse_demande_deja_ne_se_redemande_pas(question, restent):
     a = pa.Absentes("RC.pdf", 2, [pa.Annonce("planning", "le planning prévisionnel", "x"), pa.Annonce("cadre", "le cadre", "y")])
-    assert pa.deja_demandees(a, [question]) is deja and pa.deja_demandees(a, []) is False
+    reste = pa.a_demander(a, [question])
+    assert ([p.code for p in reste.pieces] if reste else []) == restent and pa.a_demander(a, []) == a
+
+
+def test_les_annexes_du_cahier_et_un_lot_de_revetements_de_sols():
+    """Laboratoire : ni l'étude de sol ni le rapport du contrôleur n'étaient au dépôt ; « CCTP08-SOLS.pdf » passait pour la première."""
+    liste = piece("rc", "RC.pdf", "5 - Contenu du dossier de consultation\n- Le CCAP\n- Le CCTP et ses annexes notamment :\n   - Etude géotechnique et pluviale\n"
+                                  "   - Contrôle technique : RICT\n   - Plans\n6 - Offres\n")
+    sols = (piece("cctp", "CCTP08-SOLS.pdf"), piece("dpgf_template", "DPGF08-SOLS.xlsx"))
+    assert absentes(liste, *CLES, *sols) == ["sol", "rict"]
+    assert absentes(liste, *CLES, *sols, piece("autre", "Étude de sol.pdf")) == ["rict"]
+    assert absentes(liste, *CLES, piece("cctp", "CCTP VRD - annexe rapport G2 PRO.pdf")) == ["rict"]
 
 
 @pytest.mark.parametrize("motif", ["dossier de consultation des entreprises ", "le plan de ", "diagnostic de reperage ", "contenu du dossier de consultation\n", "piece n° 1 "])

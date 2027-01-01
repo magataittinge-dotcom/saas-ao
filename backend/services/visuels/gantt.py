@@ -86,9 +86,9 @@ def _mois(nombre: int, un_mois: float, taille: float) -> tuple[int, list[tuple[s
     return nombre or 1, [(f"M1-M{nombre}",)]
 
 
-def gantt_svg(phases, th: Theme, *, paysage: bool | None = None) -> tuple[str, str, bool, float] | None:
+def gantt_svg(phases, th: Theme, *, paysage: bool | None = None, espacees: bool = False) -> tuple[str, str, bool, float] | None:
     """(svg, texte alternatif, paysage, largeur_cm) ou None s'il n'y a rien à montrer. ``paysage`` : à la largeur d'une page couchée, ou
-    debout ; None : selon sa durée."""
+    debout ; None : selon sa durée. ``espacees`` : des semaines de travaux que le calendrier ne fait pas se suivre, sans mois donc."""
     propres = phases_valides(phases)
     if not propres:
         return None
@@ -108,7 +108,7 @@ def gantt_svg(phases, th: Theme, *, paysage: bool | None = None) -> tuple[str, s
     corps: list[str] = []
 
     # En-tête : mois relatifs puis numéros de semaine
-    n_mois = math.ceil(duree / SEMAINES_PAR_MOIS) if duree >= 8 else 0
+    n_mois = math.ceil(duree / SEMAINES_PAR_MOIS) if duree >= 8 and not espacees else 0
     par, noms = _mois(n_mois, SEMAINES_PAR_MOIS * sw_, taille_axe)
     for n, dits in enumerate(noms):
         xa = x0 + n * par * SEMAINES_PAR_MOIS * sw_
@@ -147,12 +147,14 @@ def gantt_svg(phases, th: Theme, *, paysage: bool | None = None) -> tuple[str, s
         y += h
     corps.append(ligne(0, y_fin, W, y_fin, th.filet, 0.75))
 
-    pied = f"Durée totale du planning : {accord(duree, 'semaine', 'semaines')}. S1 = première semaine ; 1 mois = 4,3 semaines."
+    pied = f"Durée totale du planning : {accord(duree, 'semaine', 'semaines')}" + (
+        " de travaux, non consécutives. S1 = première semaine de travaux." if espacees else
+        f". S1 = première semaine{' ; 1 mois = 4,3 semaines' if n_mois else ''}.")
     corps.append(t(0, y_fin + 14, pied, taille_axe, False, th.discret))
     hauteur = y_fin + 22
     svg = document_svg(W, hauteur, "".join(corps), "Planning prévisionnel des travaux")
     alt = "Planning prévisionnel des travaux, en semaines : " + " ; ".join(
-        f"{p['nom']} ({semaines(p)}, {p['duree']} sem.)" for p in propres) + f". Durée totale : {accord(duree, 'semaine', 'semaines')}."
+        f"{p['nom']} ({semaines(p)}, {p['duree']} sem.)" for p in propres) + f". Durée totale : {accord(duree, 'semaine', 'semaines')}{' de travaux, non consécutives' if espacees else ''}."
     largeur_cm = 25.7 if paysage else 17.0
     maxi = HAUTEUR_MAX_PAYSAGE if paysage else HAUTEUR_MAX_PORTRAIT
     if hauteur > maxi:      # beaucoup de phases : on réduit pour tenir sur la page
@@ -160,8 +162,8 @@ def gantt_svg(phases, th: Theme, *, paysage: bool | None = None) -> tuple[str, s
     return svg, alt, paysage, largeur_cm
 
 
-def construire(phases, th: Theme, *, debout: bool = False) -> Visuel | None:
-    res = gantt_svg(phases, th, paysage=False if debout else None)
+def construire(phases, th: Theme, *, debout: bool = False, espacees: bool = False) -> Visuel | None:
+    res = gantt_svg(phases, th, paysage=False if debout else None, espacees=espacees)
     if not res:
         return None
     svg, alt, paysage, largeur_cm = res

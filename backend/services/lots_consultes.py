@@ -13,6 +13,7 @@ from typing import NamedTuple, Optional
 from models.project import types_portant
 from services.listes_texte import Texte, ligne_de_sommaire
 from services.lots_cites import lots_cites
+from services.sans_accents import sans_accents
 from services.texte_libre import abreger
 
 _NUM = r"(?:n\s?[°ºo]?s?\.?\s*)?\d{1,2}(?:[a-z](?![a-z]))?(?![\d/])"
@@ -34,6 +35,9 @@ _PEUT_ETRE = re.compile(r"\b(?:en\s+cas|si|pourra\w*|peut|possibilite|eventuel\w
 _SUITE, _PHRASE = re.compile(r":|[.;](?=\s)"), 300
 _UN_LOT = re.compile(rf"\W*(?:lots?\b[\s:–—-]*){{0,2}}(?P<numero>{_NUM})(?=\s*[:.–—-]?\s*[^\W\d_]{{3}})")
 _TITRE = re.compile(r"\s*\d{1,2}(?:\.\d{1,2}){1,3}\b|\s*(?:article|chaque\s+lot)\b")
+# « 00 Désamiantage – Curage (hors présente consultation) », « Démolition (marché déjà attribué) » : l'intitulé le dit lui-même
+_INTITULE = re.compile(r"[(\[-]\s*(?:lot\s+|marche\s+)?(?:hors\s+(?:de\s+)?(?:la\s+)?(?:presente\s+)?(?:consultation|marche)\b|deja\s+attribue\b"
+                       r"|(?:non|pas)\s+concerne\w*\s+par\s+(?:la\s+(?:presente\s+)?|cette\s+)consultation\b)")
 _LIGNES_DE_LISTE = 40
 _REGARDEES = 40
 _EXTRAIT = 320
@@ -49,12 +53,18 @@ def marquer(pieces: Collection, lots: list[dict]) -> Optional[dict]:
     l'opération se rangent avec elle, et le client peut toujours en choisir un."""
     numeros = [str(lot["id"]).removeprefix("lot") for lot in lots]
     dits = lots_consultes([p.extracted_text or "" for p in pieces if p.type in types_portant("rc")], numeros)
-    if not dits:
+    nommes = {numero: lot["nom"] for numero, lot in zip(numeros, lots) if se_dit_hors_consultation(lot.get("nom"))}
+    if not dits and (not nommes or len(nommes) == len(lots)):
         return None
     for numero, lot in zip(numeros, lots):
-        if numero not in dits.lots:
+        if numero in nommes or (dits and numero not in dits.lots):
             lot["hors_consultation"] = True
-    return {"phrase": dits.phrase}
+    return {"phrase": dits.phrase if dits else abreger(" ; ".join(nommes.values()), _EXTRAIT)}
+
+
+def se_dit_hors_consultation(nom: Optional[str]) -> bool:
+    """L'intitulé du lot, tel que l'acheteur l'écrit, dit que ce lot n'est pas à prendre ici."""
+    return bool(_INTITULE.search(sans_accents(re.sub("[–—]", "-", nom or "")).lower()))
 
 
 def lots_consultes(reglements: Collection[str], detectes: Collection[str]) -> Optional[Consultes]:

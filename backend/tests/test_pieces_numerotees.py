@@ -197,6 +197,45 @@ def test_sans_lot_00_au_reglement_sa_piece_vaut_pour_tous():
     assert dans_sa_serie(_p(CAHIERS_00[0]), [], LOTS) == ["all"]
 
 
+def test_le_cahier_00_reste_a_tous_quand_le_lot_00_se_traite_ailleurs():
+    """Laboratoire : « 00 Désamiantage (hors présente consultation) », et un « CCTP lot 00 » qui porte les prescriptions communes."""
+    lots = [{**lot, "hors_consultation": True} if lot["id"] == "lot0" else lot for lot in AVEC_LE_ZERO]
+    assert attacher([_p("CCTP lot 00.pdf")], lots) == {}
+    assert attacher([_p("CCTP lot 00.pdf")], AVEC_LE_ZERO) == {"CCTP lot 00.pdf": ["lot0"]}
+
+
+# ─── « CCTP03-CB.pdf » : des noms trop courts pour dire le lot, une page de garde qui le dit ────────────────────
+
+ABREGES = ["21-DCE-CCTP00.pdf", "21-DCE-CCTP01-GO.pdf", "21-DCE-CCTP03-RF.pdf", "21-DCE-CCTP05-MEX_ALU.pdf"]
+
+
+def _garde(lot, *citations):
+    return "\n".join(["MAITRISE D'OUVRAGE", "Commune inventée", f"CCTP LOT {lot}", "DCE", *citations])
+
+
+def _abreges(*gardes):
+    return [_p(nom, texte=_garde(lot, "Suivant CCT lot 00.", "Réservations par le lot 2, réseaux du lot 6.")) for nom, lot in zip(ABREGES, gardes)]
+
+
+def test_la_page_de_garde_confirme_le_numero_du_nom():
+    """Dix cahiers d'un dossier étaient lus pour chaque lot : « CB », « GO » ne disent pas l'intitulé, et chacun cite les autres lots."""
+    assert attacher(_abreges("00", "01", "03", "05"), LOTS) == {ABREGES[1]: ["1"], ABREGES[2]: ["3"], ABREGES[3]: ["5"]}
+
+
+def test_un_cahier_abrege_range_sous_un_autre_type_rejoint_son_lot_une_fois_corrige(client, db_session, test_org):
+    _ao(db_session, test_org.id, lots_detectes=LOTS)
+    for i, piece in enumerate(_abreges("00", "01", "03", "05")):
+        _piece(db_session, f"a{i}", piece.extracted_text, "autre" if i == 2 else "cctp", piece.file_name, related_lots=["all"])
+    assert client.patch(f"/api/projects/{PID}/documents/a2", json={"type": "cctp"}).status_code == 200
+    assert _lots_en_base(db_session)[ABREGES[2]] == ["3"]
+
+
+def test_une_page_de_garde_qui_ne_suit_pas_le_numero_ne_confirme_rien():
+    assert attacher(_abreges("00", "02", "04", "06"), LOTS) == {}
+    assert attacher([_p(nom, texte="Le lot 1 installe la base vie.") for nom in ABREGES], LOTS) == {}
+    assert attacher([_p(nom, texte=f"CCTP\nLots {n} et 7") for n, nom in enumerate(ABREGES)], LOTS) == {}
+
+
 # ─── Un contrat pour quelques lots, un autre pour le reste ────────────────────
 
 CONTRATS = ("B03 Contrat Tout lot sauf 4 et 6.doc", "B04 Contrat Lot 4.doc", "B05 Contrat Lot 6.doc")

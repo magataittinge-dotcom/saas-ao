@@ -920,6 +920,14 @@ _D_UNE_OPTION = re.compile(r"\b(?:contenu|interet)\s+(?:de\s+(?:la|chaque|cette)
                            r"|\bchapitre\s+(?:\w+\s+){0,2}?(?:a|pour|par)\s+(?:chaque|la|chacune\s+des)\s+(?:variantes?|pse|prestations?\s+supplementaires?)\b")
 
 
+def _rubrique_deja_lue(source: dict, listes: list[dict]) -> bool:
+    """Ce que l'analyse a relevé d'une seule rubrique, que la pièce donne déjà dans sa propre liste : ses exemples, redits par l'IA entre
+    parenthèses (« prélèvements, surplus, réemploi »), ne sont pas des rubriques de plus."""
+    cite = _MOT.findall(fond(source.get("extrait") or ""))
+    return bool(cite) and any(p["source"].get("document") == source.get("document") and p["source"].get("type") != source.get("type")
+                              and cite == _MOT.findall(fond(p["libelle"])) for liste in listes for p in liste["parties"])
+
+
 def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
     """Ce que le dossier demande dans le mémoire, liste par liste : ``{"cadre", "plan", "memoire", "jointes", "partielle", "parties"}``.
 
@@ -935,7 +943,10 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
     il ne donne pas de liste."""
     sortie = []
     for entree in textes:
-        t, source = Texte(entree.get("texte") or ""), entree.get("source") or {}
+        source = entree.get("source") or {}
+        if _rubrique_deja_lue(source, sortie):
+            continue
+        t = Texte(entree.get("texte") or "")
         if entree.get("cadre"):
             lues = [(_Annonce(0, 0, True), "memoire", _elements(rubriques_du_cadre(t)))]
         else:

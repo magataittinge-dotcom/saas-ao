@@ -196,13 +196,14 @@ class Niveaux:
         return None
 
     def _sous_numero(self, repere: Repere) -> int | None:
-        """« 2.4 » se range sous « 2 », même s'il est le premier ; sans titre « 2 », à côté de « 1.3 »."""
+        """« 2.1 » ouvre les sous-numéros de « 2 », sans titre « 2 » il va à côté de « 1.3 ». Dans un cadre, « 2.4 » peut être le premier ;
+        ailleurs, « 6.2 - Visites sur site » après le point 6 d'une liste est l'article suivant du règlement."""
         if "." not in repere.ecrit:
             return None
         chemin = repere.ecrit.rpartition(".")[0]
         for i, ouvert in enumerate(self.ouverts):
             if ouvert.ecrit == chemin:
-                return i + 1
+                return i + 1 if self.trous or repere.rang == 1 or i + 1 < len(self.ouverts) else None
         if not self.ouverts:
             return 0 if self.trous or repere.rang == 1 else None
         return 0 if self.trous and self.ouverts[0].ecrit.count(".") == repere.ecrit.count(".") else None
@@ -407,6 +408,10 @@ def _apres_la_page(t: Texte, lignes: list[Ligne], i: int, niveaux: Niveaux) -> i
     return None
 
 
+# « Les fiches techniques des produits proposés   Non » : une pièce du tableau « Libellés | Signature », pas la suite du point d'au-dessus.
+_RANGEE_SIGNEE = re.compile(r"[\w)»]\s+(?:Oui|Non)\s*$")
+
+
 def _reprend(parent: Iterable[Repere], possibles: Iterable[Repere]) -> bool:
     """La ligne continue la liste dont l'annonce fait partie : même puce, ou numéro suivant."""
     return any(p.genre == r.genre and (r.rang is None or r.rang == p.rang + 1) for p in parent for r in possibles)
@@ -465,8 +470,8 @@ def lire_liste(t: Texte, lignes: list[Ligne], parent: Iterable[Repere] = (), lar
             derniere.titre, derniere.fin, derniere.fin_titre = ligne.brut.strip(), ligne.fin, ligne.fin
             avant, coupure = ligne.brut, False
             continue
-        if ligne.reperes and not cadre:
-            break                                              # le titre suivant du règlement
+        if not cadre and (ligne.reperes or _RANGEE_SIGNEE.search(ligne.brut)):
+            break                                              # le titre suivant du règlement, ou la pièce suivante de son tableau
         rangee = "\t" in ligne.brut and "\t" not in avant       # le tableau sous le titre, pas sa suite
         if (not dessous and not coupure and not article and not rangee and len(derniere.titre) < MAX_TITRE
                 and suit(avant, ligne.brut.strip(), len(avant) >= 0.8 * largeur, souple=not cadre)):

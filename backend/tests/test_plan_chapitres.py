@@ -1167,3 +1167,16 @@ def test_la_methodologie_va_a_la_sous_rubrique_qui_la_demande():
     assert (organisation, "partie_c.methodologie") in cles(organisation, "Gestion des interfaces")
     deux = dict(cles(organisation, "Méthodologie d'exécution"))
     assert deux["Méthodologie d'exécution"] == "partie_c.methodologie" and deux[organisation] == "partie_b.demarrage"
+
+
+@pytest.mark.parametrize("sous_traitance, critere, attendus", [
+    ("En cas de sous-traitance, préciser les entreprises", "Qualité des moyens matériels et des matériaux proposés", ["Matériel proposé", "Matériaux proposés"]),
+    ("En cas de sous-traitance, préciser les entreprises", "Qualité des moyens matériels et du personnel", ["Matériel proposé"]),
+    ("Fournisseurs et sous-traitants", "Qualité des moyens matériels et des matériaux proposés", ["Matériel proposé"]),
+    ("Approvisionnements du chantier", "Qualité des moyens matériels et des matériaux proposés", ["Matériel proposé"]),
+    ("Provenance des matériaux, sous-traitance", "Qualité des moyens matériels et des matériaux proposés", ["Matériel proposé"])])
+def test_des_materiaux_notes_ont_leur_partie(sous_traitance, critere, attendus):
+    """Morlaix : 10 % de la note portaient aussi sur « des matériaux proposés », et seule la partie de la sous-traitance tenait ce sujet."""
+    texte = f"Le mémoire technique comprendra :\n- Méthodologie d'exécution ;\n- Matériel proposé ;\n- Planning d'intervention ;\n- {sous_traitance}.\n"
+    plan = pc.proposer(_notes("Méthodologie", critere), _listes(texte))
+    assert [p["titre"] for p in plan if not p["retiree"] and p["chapitre"]["titre"] == "Matériel proposé" and p["cle"] != "partie_c.effectifs"] == attendus

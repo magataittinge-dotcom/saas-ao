@@ -10,7 +10,7 @@ from typing import Iterable, Optional
 
 from models.project import types_portant
 from services.document_tagger import LOT_ZERO, PIECES_D_UN_LOT, est_commune, lots_de_la_piece, rattache_au_lot
-from services.lots_cites import dit_tous_les_lots, lots_cites, lots_ecrits, lots_exclus
+from services.lots_cites import dit_tous_les_lots, lot_de_la_garde, lots_cites, lots_ecrits, lots_exclus
 from services.sans_accents import sans_accents
 from services.veille.metiers import deduire_metiers
 
@@ -81,8 +81,9 @@ def _ccap_par_lot(ccaps: list, lots: list) -> dict:
 
 
 def _du_lot_zero(pieces: list, dits: dict, lots: list) -> dict:
-    """{id: [lot 0]} des pièces du « Lot 00 – Désamiantage », quand le dossier a ce lot. Sans lui, « CCTP lot 00.pdf » vaut pour tous."""
-    if not any(re.fullmatch(r"lot0+", str(lot.get("id") or "")) for lot in lots):
+    """{id: [lot 0]} des pièces du « Lot 00 – Désamiantage », quand le dossier a ce lot. Sans lui, « CCTP lot 00.pdf » vaut pour tous ;
+    de même quand il se traite ailleurs (`hors_consultation`) : un cahier donné ici sous ce numéro est celui des prescriptions communes."""
+    if not any(re.fullmatch(r"lot0+", str(lot.get("id") or "")) and not lot.get("hors_consultation") for lot in lots):
         return {}
     return {p.id: [LOT_ZERO] for p in pieces
             if est_commune(dits[p.id]) and lots_cites(p.file_name or "") == ["0"] and _GENERALES.isdisjoint(_jetons(p.file_name))}
@@ -220,7 +221,7 @@ def _de_la_serie(serie: list[tuple], dits: dict, intitules: dict[str, set[str]])
             return []           # ces numéros-là ne sont pas ceux des lots
         if len(ailleurs) > 1 and not titree:
             continue            # « 01_CCTP_GO-Charpente-Peinture » : plusieurs lots dans la même pièce
-        if siens or titree:
+        if siens or titree or lot_de_la_garde(piece.extracted_text or "") == numero:       # « …CCTP03-CB.pdf », « CCTP LOT 03 » en page de garde
             confirmes.add(piece.id)
         rendues.append((piece, numero))
     assez = len({numero for piece, numero in rendues if piece.id in confirmes}) > 1 and 2 * len(confirmes) >= len(serie)

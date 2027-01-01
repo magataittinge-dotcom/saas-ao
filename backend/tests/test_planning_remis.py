@@ -102,7 +102,7 @@ def test_les_phases_saisies_passent_avant_celles_du_texte():
     contenu = {"partie_c": {"delai": CALENDRIER}}
     assert du_memoire(contenu, {"gantt_phases": saisies}).phases == saisies
     assert len(du_memoire(contenu, {"gantt_phases": []}).phases) == 3
-    assert du_memoire({}, {"gantt_phases": saisies}) == (saisies, [])
+    assert du_memoire({}, {"gantt_phases": saisies}) == (saisies, [], False)
 
 
 def test_les_tableaux_dates_suivent_avec_leur_intertitre():
@@ -153,6 +153,12 @@ def test_il_porte_la_marque_et_ne_nomme_ni_le_memoire_ni_l_outil():
         textes = "".join(z.read(n).decode() for n in z.namelist() if n.endswith(".xml"))
     assert "Synorix" not in textes and "Mémoire technique" not in textes
     assert "Planning détaillé — Réfection de la cour" in textes
+
+
+@pytest.mark.parametrize("phrase, espacees", [("Ces semaines ne sont pas consécutives.", True), ("", False)])
+def test_des_semaines_non_consecutives_le_disent_aussi_dans_le_fichier(phrase, espacees):
+    assert du_memoire({"partie_c": {"delai": f"{CALENDRIER}\n{phrase}"}}, None).espacees is espacees
+    assert du_memoire({"partie_c": {"delai": f"{CALENDRIER}\n{phrase}"}}, {"gantt_phases": [{"nom": "La mienne", "duree_semaines": 2}]}).espacees is False
 
 
 def test_sans_raison_sociale_le_candidat_reste_a_completer():

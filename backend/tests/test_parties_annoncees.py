@@ -849,3 +849,42 @@ def test_le_lieu_de_l_operation_au_dessus_du_titre_n_est_pas_une_rubrique():
     ("Contrôle (3 points d'arrêt) : support", "Contrôle (3 points d'arrêt) : support")])
 def test_le_bareme_n_est_pas_dans_le_titre(brut, titre):
     assert pa.libelle(brut) == titre
+
+
+def test_les_exemples_d_une_rubrique_redits_par_l_analyse_ne_sont_pas_des_rubriques():
+    """Morlaix : « … (prélèvements, mise en œuvre, surplus, réemploi, déchets) », les mots de l'IA sur une rubrique du règlement, ouvraient les
+    parties « Prélèvements » et « Surplus »."""
+    rubrique = "Mesures prises sur le chantier pour la protection de l’environnement"
+    reglement = {"texte": f"Le mémoire technique comprendra :\n- Méthodologie d’exécution ;\n- {rubrique} ;\n- Planning d’intervention.\n",
+                 "source": {"type": "champ", "document": "RC.pdf", "page": None}}
+    relevee = {"texte": "Décrire dans le mémoire les mesures de protection de l'environnement (prélèvements, surplus, réemploi, déchets).",
+               "source": {"type": "exigence", "id": "1", "document": "RC.pdf", "page": 8, "extrait": f"{rubrique} ;"}}
+    assert [len(l["parties"]) for l in pa.listes_du_memoire([reglement, relevee])] == [3]
+    ailleurs = {**relevee, "source": {**relevee["source"], "document": "CCAP.pdf"}}
+    autre_passage = {**relevee, "source": {**relevee["source"], "extrait": "Le mémoire dira les prélèvements, les surplus, le réemploi et les déchets"}}
+    for garde in (ailleurs, autre_passage):
+        assert [len(l["parties"]) for l in pa.listes_du_memoire([reglement, garde])] == [3, 4], "ce que la pièce n'a pas déjà dit reste demandé"
+
+
+_SIX_POINTS = "Le mémoire technique comprendra :\n1. Méthodologie d'exécution ;\n2. Matériel proposé ;\n3. Planning d'intervention.\n"
+
+
+def test_l_article_suivant_n_est_pas_sous_le_dernier_point():
+    """Morlaix : après le point « 6. » de l'article 6.1, l'article « 6.2 - Visites sur site » (et le téléphone à appeler) passait pour sa sous-rubrique."""
+    [lue] = _listes(_SIX_POINTS + "Les fiches techniques des produits proposés par le candidat Non\n\n\nLe candidat déclare ses sous-traitants dans son offre.\n\n"
+                    "3.2 - Visites sur site\nLa visite est recommandée.\nContact :\nUne personne, 02 00 00 00 00\n")
+    assert [(p["libelle"], p["details"], p["sous"]) for p in lue["parties"]][-1] == ("Planning d'intervention", "", [])
+
+
+def test_l_article_suivant_termine_la_liste_sans_rangee_signee():
+    [lue] = _listes(_SIX_POINTS + "3.2 - Visites sur site\nLa visite est recommandée.\n")
+    assert (lue["parties"][-1]["details"], lue["parties"][-1]["sous"]) == ("", [])
+
+
+def test_des_sous_numeros_dans_l_ordre_restent_sous_leur_point():
+    [lue] = _listes(_SIX_POINTS + "3.1 Planning des approvisionnements\n3.2 Planning des travaux\n")
+    assert [s["libelle"] for s in lue["parties"][-1]["sous"]] == ["Planning des approvisionnements", "Planning des travaux"]
+    [lue] = _listes(_SIX_POINTS + "3.1 Planning des approvisionnements\n3.3 Planning des travaux\n")
+    assert len(lue["parties"][-1]["sous"]) == 2, "un sous-numéro sauté, la liste continue"
+    [lue] = _listes(_SIX_POINTS + "Il dira aussi :\n- les délais de commande, oui ou non tenus\n")
+    assert "délais de commande" in str(lue["parties"][-1]), "une phrase qui dit « oui ou non » n'est pas une rangée du tableau des pièces"

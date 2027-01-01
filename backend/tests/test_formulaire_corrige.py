@@ -458,6 +458,21 @@ def test_une_piece_se_range_ou_le_reglement_la_demande(client, ao, test_org, tmp
     assert ligne["avec_l_offre"] is dossier.startswith("02_Offre")      # l'écran la range du même côté
 
 
+@pytest.mark.parametrize("type_, quand, dossier", [
+    ("rc_civile", "attribution", "01_Candidature"), ("decennale", "attribution", "01_Candidature"), ("rc_civile", "depot", "02_Offre"),
+    ("moyens_materiels", "attribution", "02_Offre")])
+def test_les_deux_attestations_d_assurance_restent_ensemble(client, ao, test_org, tmp_path, type_, quand, dossier):
+    """Morlaix : la décennale, promise au règlement, partait avec la candidature, et la responsabilité civile, demandée par le CCAP, avec l'offre."""
+    ao.query(ChecklistItem).delete()
+    (tmp_path / "attestation.pdf").write_bytes(b"%PDF-1.4")
+    ao.add(Document(id="att", organization_id=test_org.id, type="autre", category="autres", status="valid", file_name="Attestation.pdf", file_url="/uploads/attestation.pdf"))
+    _demander(ao, "exigence", "Une assurance en responsabilité civile.", "offre")
+    ao.add(ChecklistItem(id="seule", project_id=AO, document_type_required=type_, source_kind="vault", status="present", document_group="fournir",
+                         linked_document_id="att", source_exigence_id="exigence", quand=quand))
+    ao.commit()
+    assert [n.split("/")[0] for n in _zip(client)[0]] == [dossier]
+
+
 def test_le_rib_que_demande_l_acte_d_engagement_part_avec_l_offre(client, ao, test_org, tmp_path):
     """Lue dans l'acte d'engagement, la demande est rangée par l'analyse avec la candidature : l'acte, lui, est une pièce de l'offre."""
     ao.query(ChecklistItem).delete()

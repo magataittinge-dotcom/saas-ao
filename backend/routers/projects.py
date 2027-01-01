@@ -13,7 +13,7 @@ from functools import partial
 from types import SimpleNamespace
 from typing import IO, Annotated, List, NamedTuple, Optional, Any
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Request, UploadFile, File, Form
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, defer
 from pydantic import BaseModel, Field
 
@@ -43,7 +43,7 @@ from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, sui
 from services.chrono import chronometre
 from services.journaux import motif
 from services.lots_suivis import DECIDER, LotAffiche, avancer, cle_du_lot, lot_de_la_demande, memoire_du_lot, ouvrir, renommer
-from services.lots_cites import dit_tous_les_lots, lots_cites
+from services.lots_cites import EN_TETE_DE_PIECE, dit_tous_les_lots, lots_cites
 from services.pieces_par_lot import TYPES_SUIVIS
 from services.rangement_archive import Dossiers, lots_de, nommer
 from services.texte_libre import sans_controles
@@ -1262,7 +1262,8 @@ def _ranger_sous(db: Session, doc: ProjectDocument, type_: str) -> None:
     # corrigé, et n'était jamais analysé.
     doc.related_lots = lots_de_la_piece(doc)
     if (connus := doc.project.lots_detectes) and not doc.is_user_completed:
-        voisines = pieces_recues(db, doc.project_id, ProjectDocument.id, ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots)
+        garde = func.substr(ProjectDocument.extracted_text, 1, EN_TETE_DE_PIECE).label("extracted_text")        # des voisines, la page de garde suffit
+        voisines = pieces_recues(db, doc.project_id, ProjectDocument.id, ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots, garde)
         doc.related_lots = pieces_numerotees.dans_sa_serie(doc, voisines, connus)
     retypee = len(types) > 1
     project_id, org_id = doc.project_id, doc.project.organization_id if retypee or lots != doc.related_lots else None

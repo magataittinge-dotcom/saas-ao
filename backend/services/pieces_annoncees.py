@@ -13,6 +13,7 @@ from typing import NamedTuple, Optional
 
 from models.project import TYPE_ADDITIF, TYPE_AE, TYPE_CADRE, TYPE_DPGF, TYPES_GRILLES_DE_PRIX, types_portant
 from services.accords import enumerer
+from services.document_tagger import PIECES_D_UN_LOT
 from services.listes_texte import CLASSE_PUCES, Texte, fond, ligne_de_sommaire, titre_d_article
 from services.texte_libre import abreger
 from services.titre_de_piece import PAGE, page_du_rang
@@ -48,11 +49,13 @@ _PIECES = {
                      r"amiante|dta|daat|raat"),
     "plomb": Piece("le diagnostic plomb", r"(?:diagnostic|reperage|rapport|recherche|constat)s? [^,;]{0,40}plomb|plomb\b|crep\b", (), r"plomb|crep"),
     "sol": Piece("l’étude de sol", r"(?:etude|rapport|mission|diagnostic|reconnaissance)s? [^,;]{0,30}(?:geotechnique|sols?\b)", (), r"geotech\w*|sols?|g[1-5]\w*"),
-    "rict": Piece("le rapport initial du contrôleur technique (RICT)", r"rapport initial (?:de|du) control|rict\b", (), r"rict|control\w+ technique"),
+    "rict": Piece("le rapport initial du contrôleur technique (RICT)", r"rapport initial (?:de|du) control|(?:controle technique ?[:(–-]? ?)?rict\b", (), r"rict|control\w+ technique"),
     "declaration": Piece("le modèle de déclaration ou d’attestation de candidature",
                          r"(?:modele d[e'] ?|cadre d[e'] ?)?(?:l')?(?:attestation|declaration) (?:et declaration )?(?:de )?(?:candidature|sur l'honneur)", (),
                          r"honneur|candidature|attestation|declaration"),
 }
+# « CCTP08-SOLS.pdf » est le cahier des revêtements de sols : du nom d'une pièce d'un lot, seuls ces mots disent l'étude de sol
+_TRACES_AU_LOT = {"sol": re.compile(r" (?:geotech\w*|g[1-5]\w*) ")}
 # L'article défini, un numéro, une puce, « Pièce n° 3 : » devant le nom de la pièce
 _DEVANT = rf"[\s{CLASSE_PUCES}]*(?:(?:piece|document|annexe)? ?(?:n ?° ?)?\d{{1,2}}(?:\.\d{{1,2}}){{0,2}} ?[.):–-]?\s+|[a-z][.)]\s+)?(?:(?:le|la|les|un|une|des) |l')?(?:present\w? )?"
 _ANNONCES = {code: re.compile(rf"{_DEVANT}(?:{piece.annonce})") for code, piece in _PIECES.items()}
@@ -121,7 +124,8 @@ def _du_reglement(texte: str) -> tuple[int, dict[str, str]]:
 def _porte(piece, codes: set[str], liste: int) -> set[str]:
     """Les pièces cherchées que ce fichier contient : à son nom, sinon en tête de ses pages. Des clauses citent les autres pièces au fil
     du texte : une ligne doit alors commencer par le nom de la pièce. `liste` : où commence celle du règlement, -1 pour un autre fichier."""
-    trouvees = {code for code in codes if _TRACES[code].search(en_mots(piece.file_name))}
+    traces = {**_TRACES, **_TRACES_AU_LOT} if piece.type in PIECES_D_UN_LOT else _TRACES
+    trouvees = {code for code in codes if traces[code].search(en_mots(piece.file_name))}
     debut = 0
     for page in piece.extracted_text.split(PAGE):
         fin = debut + len(page) + len(PAGE)
@@ -159,12 +163,14 @@ def absentes(pieces: Collection) -> Optional[Absentes]:
     return None
 
 
-_LES_DEMANDE = re.compile(r" (?:transm\w+|communiqu\w+|fourni\w*|joindre|mettre a disposition|mise a disposition|telecharg\w+|publier|publies?) ")
+_LES_DEMANDE = re.compile(r" (?:transm\w+|communiqu\w+|fourni\w*|joindre|mettre a disposition|mis(?:es?)? a disposition|telecharg\w+|publier|publies?) ")
 
 
-def deja_demandees(a: Absentes, questions: Iterable[str]) -> bool:
-    """Une question de l'analyse demande déjà toutes ces pièces à l'acheteur ; « préciser le phasage » n'en demande aucune."""
-    return any(_LES_DEMANDE.search(mots) and all(_TRACES[p.code].search(mots) for p in a.pieces) for mots in map(en_mots, questions))
+def a_demander(a: Absentes, questions: Iterable[str]) -> Optional[Absentes]:
+    """Ces pièces, sans celles qu'une question de l'analyse demande déjà à l'acheteur ; « préciser le phasage » n'en demande aucune."""
+    demandes = [mots for mots in map(en_mots, questions) if _LES_DEMANDE.search(mots)]
+    restent = [p for p in a.pieces if not any(_TRACES[p.code].search(mots) for mots in demandes)]
+    return a._replace(pieces=restent) if restent else None
 
 
 _FEMININES = {"sol"}

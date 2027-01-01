@@ -25,6 +25,9 @@ _DU_CCAP = re.compile(rf"{_NUMERO}\s+{_DU_CAHIER}")          # quand le CCAP est
 _CHEZ_ELLE = re.compile(rf"^\W*{_NUMERO}")                   # « Annexe 1 : bordereau des prix et délais », écrit dans l'acte
 _EN_TETE = re.compile(r"^\W*annexe\s+(?:n\s?\W?\s?)?(\d{1,2})\b(?!\s*[.,]\d)(\W*\n.*|.*)$", re.M)
 _DES_PRIX = re.compile(r"\b(?:prix|dpgf|bpu|dqe|tarif\w*|estimati\w+|financiere?)\b")
+# « l'annexe insertion « Action d'insertion professionnelle » », « l'Annexe à l'acte d'engagement intitulée « … » » : par son titre, sans numéro
+_NOMMEE = re.compile(r"\bannexe\b(?P<avant>[^«\"“]{0,80})[«\"“]\s*(?P<titre>[^»\"”]{6,})")
+_DE_PLUS = 1            # mot que la demande ajoute au titre : « Action d'insertion professionnelle obligatoire »
 _COLONNES = re.compile(r"\bprix\s+(?:unitaire|total)|\b(?:montant|total)\s+(?:total\s+)?(?:ht|h\.t|hors)\b|\bp\.?u\.?\s*(?:ht|h\.t)")
 _AU_SOMMAIRE = re.compile(r"(?:\.{3,}|\t)\s*\d+\s*$")
 _A_REMPLIR = re.compile(r"\b(?:signature|cachet)\b|(?:[._]{6,}|\bfait a\b.*)\s*$", re.M)
@@ -75,7 +78,13 @@ def _portee_par(ligne: ChecklistLine, piece, annexes: dict[str, Annexe]) -> Opti
     if annexe := annexes.get(numero or ""):
         mots = _mots(_plat(ligne.label))
         return numero if (annexe.des_prix if ligne.canonical_type in _TABLEAUX else mots & annexe.mots or not mots) else None
-    if numero or ligne.trame_id or ligne.canonical_type != "autre" or ligne.source_document != piece.file_name:
+    if numero or ligne.trame_id or ligne.canonical_type != "autre":
+        return None
+    if (dite := _NOMMEE.search((ligne.label or "").lower())) and not re.search(_DU_CAHIER, _plat(dite["avant"])):
+        mots = _mots(_plat(dite["titre"]))
+        if nommees := [n for n, annexe in annexes.items() if len(annexe.mots) > 1 and annexe.mots <= mots and len(mots - annexe.mots) <= _DE_PLUS]:
+            return nommees[0] if len(nommees) == 1 else None
+    if ligne.source_document != piece.file_name:
         return None
     titre = " ".join(sans_accents(ligne.label).upper().split())
     return next((n for n, annexe in annexes.items() if len(titre) >= 12 and titre in annexe.texte), None)

@@ -68,18 +68,24 @@ def intitule(noms: Iterable[str]) -> str:
 _CITE = re.compile(r"\b(?:macro-?)?lots?(?![^\W\d_])[^\n\t]{0,60}", re.IGNORECASE)
 _TITRE = re.compile(r"(?:^|[\n\t])[^\w\n\t]{0,12}(?:(?:dce|cctp|c?dpgf|bpu|dqe|ae|acte d['’]engagement)[^\w\n\t]{1,5}){0,3}(?P<lot>(?:macro[ -]?)?lot(?![^\W\d_])[^\n\t]{0,60})",
                     re.IGNORECASE)
-_EN_TETE_DE_PIECE = 2_000       # lettres : une page de garde
+EN_TETE_DE_PIECE = 2_000       # lettres : une page de garde
 
 
 def lot_du_titre(texte: str) -> Optional[str]:
     """Le lot qu'une pièce porte en titre, « Lot n° 02 : Peinture » sur une ligne de sa première page, si elle n'en cite aucun autre. Celle du
     lot 2b peut citer le lot 2, dont il est une partie."""
-    titre = _TITRE.search(texte, 0, _EN_TETE_DE_PIECE)
-    lots = lots_cites(titre["lot"]) if titre else []
-    if len(lots) != 1 or lots == ["0"]:
+    if (lot := lot_de_la_garde(texte)) is None:
         return None
-    siens = {lots[0], lots[0].rstrip(ascii_lowercase)}
-    return None if any(set(lots_cites(cite)) - siens for cite in {*_CITE.findall(texte)}) else lots[0]
+    siens = {lot, lot.rstrip(ascii_lowercase)}
+    return None if any(set(lots_cites(cite)) - siens for cite in {*_CITE.findall(texte)}) else lot
+
+
+def lot_de_la_garde(texte: str) -> Optional[str]:
+    """« CCTP LOT 03 » sur la page de garde, même si la suite cite d'autres lots. Seul, il ne suffit pas : un cahier de plusieurs lots
+    s'ouvre aussi sur le premier. Il confirme le numéro que porte déjà le fichier."""
+    titre = _TITRE.search(texte, 0, EN_TETE_DE_PIECE)
+    lots = lots_cites(titre["lot"]) if titre else []
+    return lots[0] if len(lots) == 1 and lots != ["0"] else None
 
 
 def dit_tous_les_lots(nom: str) -> bool:

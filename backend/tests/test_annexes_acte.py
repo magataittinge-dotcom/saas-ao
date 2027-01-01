@@ -50,6 +50,33 @@ def test_un_doute_laisse_la_ligne(label):
     assert _lire(label) == [("Acte d'engagement (AE)", "completer", "acte_engagement", "ae"), (label, "fournir", "autre", None)]
 
 
+# ─── Trente-neuvième dossier : nommée par son titre, au règlement et au volet social, jamais par son numéro ────────────────────
+
+SOCIAL = f"ACTE D'ENGAGEMENT\nANNEXE N° 1 : DÉSIGNATION DES CO-TRAITANTS\n{CORPS}\nANNEXE N° 2 : ACTION D’INSERTION PROFESSIONNELLE\n{CORPS}"
+
+
+def test_une_annexe_nommee_par_son_titre_part_aussi_avec_l_acte():
+    """La même feuille était demandée deux fois, à joindre, alors que l'acte d'engagement la porte."""
+    assert _lire("Annexe insertion « Action d'insertion professionnelle »",
+                 "Annexe à l'acte d'engagement « Action d’insertion professionnelle obligatoire »", acte=SOCIAL) == [
+        ("Acte d'engagement (AE), annexe 2 comprise", "completer", "acte_engagement", "ae")]
+
+
+@pytest.mark.parametrize("label", [
+    "Conditions d'exécution de l'action d'insertion professionnelle",                      # une autre feuille, sans le mot « annexe »
+    "Annexe « Conditions d'exécution de l'action d'insertion professionnelle »",           # … ou avec
+    "Annexe au CCAP « Action d'insertion professionnelle »",
+    "Annexe « Action »",
+    "Annexe insertion",
+])
+def test_un_titre_qui_n_est_pas_le_sien_laisse_la_ligne(label):
+    assert len(_lire(label, acte=SOCIAL)) == 2
+
+
+def test_un_titre_d_un_seul_mot_ne_designe_pas_une_annexe():
+    assert len(_lire("Annexe « Charte d'insertion »", acte=SOCIAL.replace("ACTION D’INSERTION PROFESSIONNELLE", "INSERTION"))) == 2
+
+
 def test_le_sommaire_de_l_acte_n_est_pas_son_annexe():
     acte = f"Sommaire\nANNEXE 1 : CLAUSE DE CONFIDENTIALITÉ\t13\nANNEXE 2 : RGPD ........ 14\n{CORPS}"
     assert len(_lire("Annexe 1 à l'AE : clause de confidentialité", acte=acte)) == 2

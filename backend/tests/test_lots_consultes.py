@@ -64,6 +64,39 @@ def test_les_autres_lots_sont_marques_jamais_retires():
     assert lc.marquer([_piece("ccap", "RELANCE DU LOT 1")], seuls) is None and seuls == [{"id": "lot1"}, {"id": "lot2"}]
 
 
+@pytest.mark.parametrize("nom, dit", [
+    ("Lot 00 — Désamiantage – Curage (hors présente consultation)", True),
+    ("Lot 1 — Démolition (marché déjà attribué)", True),
+    ("Lot 2 — Espaces verts – hors marché", True),
+    ("Lot 3 — Mobilier [non concerné par la présente consultation]", True),
+    ("Lot 4 — Gros œuvre hors d'eau hors d'air", False),
+    ("Lot 5 — Ravalement (hors marchés subséquents)", False),
+    ("Lot 6 — Marché de maintenance (hors pièces)", False),
+    (None, False),
+])
+def test_l_intitule_dit_lui_meme_que_le_lot_est_ailleurs(nom, dit):
+    assert lc.se_dit_hors_consultation(nom) is dit
+
+
+def test_un_lot_que_son_intitule_ecarte():
+    def lots():
+        return [{"id": "lot0", "nom": "Lot 00 — Curage (hors présente consultation)"}, {"id": "lot1", "nom": "Lot 01 — Voirie"}, {"id": "lot2", "nom": "Lot 02 — Gros œuvre"}]
+    seul = lots()
+    assert lc.marquer([_piece("rc", "Les prestations sont réparties en 2 lots")], seul) == {"phrase": "Lot 00 — Curage (hors présente consultation)"}
+    assert [l.get("hors_consultation") for l in seul] == [True, None, None]
+    avec_phrase = lots()
+    assert lc.marquer([_piece("rc", "La présente consultation concerne uniquement les lots 0 et 2.")], avec_phrase)["phrase"].startswith("La présente")
+    assert [l.get("hors_consultation") for l in avec_phrase] == [True, True, None]
+    tous = lots()[:1]
+    assert lc.marquer([_piece("rc", "")], tous) is None and "hors_consultation" not in tous[0]       # jamais une liste vide
+
+
+def test_le_compte_annonce_ne_paie_pas_un_appel_pour_le_lot_d_ailleurs():
+    from services.ai.lot_fallback import should_trigger
+    lots = [{"id": "lot0", "nom": "Lot 00 — Curage (hors présente consultation)"}, {"id": "lot1", "nom": "Lot 01 — Voirie"}, {"id": "lot2", "nom": "Lot 02 — Gros œuvre"}]
+    assert [should_trigger(lots, annonce, True)[0] for annonce in (1, 2, 3, 4)] == [True, False, False, True]
+
+
 def test_l_ecran_des_lots_le_recoit(client, db_session, test_org, monkeypatch):
     import routers.projects as projects_mod
     db_session.add(Project(id="p-relance", organization_id=test_org.id, name="AO"))

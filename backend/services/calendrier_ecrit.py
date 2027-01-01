@@ -21,6 +21,8 @@ _A_DESSINER = 3                          # deux barres n'apprennent rien de plus
 SEMAINES = re.compile(r"\b(?:s|semaines?)\s?(\d{1,3})(?!\d)(?:\s?(?:a|au|-)\s?(?:s|semaines?)?\s?(\d{1,3})(?![\d/]))?", re.I)
 _SANS_PLACE = re.compile(r"\b(?:avant|apres|jusqu.?(?:a|en)|a partir de|a compter de|des)(?: la| le)?\s*$", re.I)
 _TIRETS = re.compile("[‐‑‒–—]")          # `sans_accents` les perdrait
+_ESPACEES = re.compile(r"\b(?:semaines?|interventions?)\b[^.]{0,60}?\b(?:non|pas)(?: necessairement| forcement)? (?:consecutives?|continues?)\b|"
+                       r"\bsemaines?\b[^.]{0,60}?\b(?:ne se suivent pas|discontinues?)\b", re.I)
 _COLONNE = re.compile(r"\b(?:semaines?|periode|calendrier|planning)\b", re.I)
 # « 3.2 L'organisation du chantier et intégration des contraintes de planning » : l'acheteur y attend le calendrier.
 _PLACE = re.compile(r"\b(?:plannings?|calendriers?|phasages?|delais?|programme d.?execution)\b", re.I)
@@ -29,6 +31,7 @@ _PLACE = re.compile(r"\b(?:plannings?|calendriers?|phasages?|delais?|programme d
 class Calendrier(NamedTuple):
     section: str                         # « partie_c.delai »
     phases: list[dict[str, Any]]
+    espacees: bool = False               # « 6 semaines de travaux non consécutives, dans les créneaux du planning enveloppe »
 
 
 def textes(contenu: Any) -> dict[str, str]:
@@ -41,7 +44,7 @@ def textes(contenu: Any) -> dict[str, str]:
 
 def du_memoire(contenu: Any) -> Calendrier | None:
     """Le plus détaillé des calendriers écrits, à sa place dans le mémoire."""
-    lus = [Calendrier(cle, phases) for cle, texte in textes(contenu).items() if phases_valides(phases := phases_ecrites(texte))]
+    lus = [Calendrier(cle, phases, bool(_ESPACEES.search(" ".join(sans_accents(texte).split())))) for cle, texte in textes(contenu).items() if phases_valides(phases := phases_ecrites(texte))]
     return max(lus, key=lambda c: len({p["nom"] for p in c.phases}), default=None)
 
 

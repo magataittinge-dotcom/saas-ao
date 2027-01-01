@@ -94,7 +94,7 @@ def construire_visuels(variables: dict, cfg, logo_image: bytes | None = None, te
             from .gantt import construire as gantt
             if variables.get("gantt_phases"):
                 _placer(gantt(variables["gantt_phases"], th, debout=debout), "gantt", visuels, gardees)
-            elif (ecrit := a_dessiner(content_json)) and (dessine := gantt(ecrit.phases, th, debout=debout)):
+            elif (ecrit := a_dessiner(content_json)) and (dessine := gantt(ecrit.phases, th, debout=debout, espacees=ecrit.espacees)):
                 dessine.section, dessine.nom = tuple(ecrit.section.split(".")), PLANNING_ECRIT
                 visuels.append(dessine)
         except Exception as exc:
