@@ -33,7 +33,7 @@ from services.sujets_memoire import Sujet, dans_le_temps, sujets
 
 _MIN_RUBRIQUES = 3                          # une liste plus courte ne fait pas un plan ; deux suffisent à un cadre joint
 _MAX_SOUS, _MAX_SOUS_A_PUCES = 15, 8        # au-delà, les sous-rubriques restent dans la demande du chapitre
-_MAX_RUBRIQUES = 30                         # chapitres et sous-rubriques réunis
+_MAX_RUBRIQUES = 36                         # chapitres et sous-rubriques réunis (vu : dix chapitres et vingt-cinq puces, dans quarante pages)
 _MAX_PROPOSEES = 50                         # sur les 60 parties d'un plan : l'entreprise peut encore en ajouter
 
 

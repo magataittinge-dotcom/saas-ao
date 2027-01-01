@@ -132,6 +132,8 @@ _HORS_MEMOIRE = re.compile(
     # la suite du règlement
     r"jugement|negociation|voies (?:et delais )?de recours|conditions? (?:d'envoi|de remise|de participation)|"
     r"renseignements complementaires|delai de validite|"
+    # « apportant toutes les précisions nécessaires, pour traduire son savoir-faire » : comment le remplir, pas de quoi parler
+    r"(?:toute?s? )?(?:les )?(?:precisions|informations|indications|elements|explications|justifications?|renseignements) (?:necessaires?|utiles?)\b(?! (?:sur|relati|concernant))|"
     # l'identité et la signature
     r"signature|date\b|cachet|fait a\b|nom commercial|raison sociale|denomination|siret|"
     r"adresse(?! de l'(?:agence|atelier|antenne|depot))|objet (?:du|de la|de l')|intitule (?:du|de l)|lots? (?:n|concerne|vise)|"

@@ -481,6 +481,14 @@ def test_la_case_sous_chaque_numero_fait_le_chapitre_meme_quand_les_numeros_reco
     assert [numero for numero, *_ in lues(sans_case)][:2] != ["I.1", "I.2"]
 
 
+def test_toutes_les_precisions_necessaires_n_est_pas_une_partie():
+    """Vu : le plan avait une partie « Toutes les précisions nécessaires, pour traduire son savoir-faire »."""
+    phrase = ("Le mémoire technique sera complété avec soin, le candidat apportant toutes les précisions nécessaires, pour traduire son savoir-faire et la bonne "
+              "compréhension de la prestation à réaliser et ses contraintes.")
+    assert _lus(phrase) and not any("précisions" in dit for dit in _lus(phrase))
+    assert pa._hors_memoire("Informations utiles") and not pa._hors_memoire("Informations utiles sur la sécurité du chantier")
+
+
 @pytest.mark.parametrize("dit, titre", [
     ("Moyens pour garantir la sante et la securité du chantier", "Moyens pour garantir la santé et la sécurité du chantier"),
     ("Véhicules que l'entreprise utilise a proximité", "Véhicules que l'entreprise utilise a proximité"),
