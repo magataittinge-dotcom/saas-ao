@@ -192,7 +192,7 @@ def test_barres_isolees_et_etoiles_non_appariees_ne_laissent_rien():
 @pytest.mark.parametrize("texte, attendu", [
     ("Fin de phrase. ### Eau potable", "Fin de phrase.\n\n### Eau potable"),
     ("- une puce ; #### Suite", "- une puce ;\n\n#### Suite"),
-    ("### Titre ## bis", "### Titre ## bis"), ("| a. ### b | c |", "| a. ### b | c |"), ("Lot n° ## 2", "Lot n° ## 2"),
+    ("### Titre. ## bis", "### Titre. ## bis"), ("| a. ### b | c |", "| a. ### b | c |"), ("Lot n° ## 2", "Lot n° ## 2"),
     ("Repère. #12 en rouge", "Repère. #12 en rouge"), ("Sans dièse.", "Sans dièse.")])
 def test_un_intertitre_colle_a_la_phrase_prend_sa_ligne(texte, attendu):
     assert md.titres_a_la_ligne(texte) == attendu

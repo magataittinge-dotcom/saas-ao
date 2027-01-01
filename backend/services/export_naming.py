@@ -185,7 +185,8 @@ _EXEMPLE = re.compile(r"(?m)^\W*(?:ex\w*\W+)?(\d{1,2}(?:\.\d{1,2})?)[_ -]+[a-z0-
 def _convention_en_liste(norme: str) -> Optional[dict]:
     """La même règle, un élément par ligne. Il faut la pièce, l'entreprise ou le lot, et un exemple de nom juste dessous : sans lui, la
     liste peut être celle d'une page de garde."""
-    lignes = [re.sub(r"^\W+|\W+$", "", ligne) for ligne in norme.split("\n")]
+    brutes = norme.split("\n")
+    lignes = [re.sub(r"^\W+|\W+$", "", ligne) if len(ligne) <= 80 else "" for ligne in brutes]          # un élément de la liste est court
     i = 0
     while i < len(lignes):
         suite: list[str] = []
@@ -194,7 +195,7 @@ def _convention_en_liste(norme: str) -> Optional[dict]:
             suite.append(trouve)
         dits = [nom for nom in suite if nom]
         if "{piece}" in dits and len(set(dits)) == len(dits) >= 2:
-            exemple = _EXEMPLE.search("\n".join(norme.split("\n")[i + len(suite):i + len(suite) + 5]))
+            exemple = _EXEMPLE.search("\n".join(ligne[:200] for ligne in brutes[i + len(suite):i + len(suite) + 5]))
             if exemple:
                 return {"template": "_".join(dits), "raw": exemple[0].strip(), "pointe": "." in exemple[1]}
         i += max(len(suite), 1)
