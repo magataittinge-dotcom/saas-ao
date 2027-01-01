@@ -15,7 +15,7 @@ from functools import partial
 from typing import Any, Protocol
 
 from services.limite_pages import PRESENTATION_COURTE, presentation
-from services.memoire_criteres import _racines_precises
+from services.memoire_criteres import _racines, _racines_precises
 from services.structure_memoire import MODELE, chapitre_de, cle_entiere, parties_suivies, plan_range
 from services.visuels.assemblage import PLANNING_ECRIT
 
@@ -100,16 +100,22 @@ def _points(plan: list[dict], d_ordinaire: dict[str, float]) -> dict[str, float]
     groupes: dict[str, list[dict]] = {}
     for p in plan:
         groupes.setdefault(p["chapitre"]["id"] if p.get("chapitre") else cle_entiere(p), []).append(p)
-    criteres = {(c.get("id"), c["nom"], c.get("part", c["poids"])) for p in plan for c in p.get("criteres") or ()}
-    ponderes = all(poids for _id, _nom, poids in criteres)
+    criteres = {(c.get("id"), c["nom"], c.get("part", c["poids"]), c.get("critere")) for p in plan for c in p.get("criteres") or ()}
+    ponderes = all(poids for _id, _nom, poids, _critere in criteres)
     points: dict[str, float] = {}
-    for identifiant, nom, poids in criteres:
+    for identifiant, nom, poids, critere in criteres:
         racines = _racines_precises(nom)
         servent = {id(g): [any((c.get("id"), c["nom"]) == (identifiant, nom) for c in p.get("criteres") or ()) for p in g] for g in groupes.values()}
         du_nom = [g for g in groupes.values() if g[0].get("chapitre") and racines & _racines_precises(g[0]["chapitre"]["titre"])]
         entiers = [g for g in groupes.values() if all(servent[id(g)])]
-        siens = ([groupes[identifiant]] if identifiant in groupes else entiers if len(du_nom) > 1 and all(g in entiers for g in du_nom) else
-                 du_nom or [g for g in groupes.values() if any(servent[id(g)])])
+        if identifiant in groupes:
+            siens = [groupes[identifiant]]
+        elif du_critere := [g for g in groupes.values() if critere and g[0].get("chapitre") and _racines(g[0]["chapitre"]["titre"]) == _racines(critere)]:
+            siens = du_critere                                  # le chapitre porte le nom du critère entier : tous ses sous-critères y sont
+        elif len(du_nom) > 1 and all(g in entiers for g in du_nom):
+            siens = entiers
+        else:
+            siens = du_nom or [g for g in groupes.values() if any(servent[id(g)])]
         poids_des_groupes = [sum(min(d_ordinaire[cle_entiere(p)], _AJOUT) for p in g) for g in siens]
         for groupe, du_groupe in zip(siens, poids_des_groupes):
             de_ses_parties = sum(d_ordinaire[cle_entiere(p)] for p in groupe)

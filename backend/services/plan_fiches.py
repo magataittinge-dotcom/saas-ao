@@ -275,7 +275,7 @@ def pour_generation(plan: list[dict], rattachement: dict, moyens: Moyens = Moyen
             "partie": p["partie"], "sous_cle": p["cle"].split(".", 1)[1], "titre": p["titre"],
             "ajout": ".ajout_" in p["cle"],
             "criteres": [{"id": id_du_critere(s["critere"], s["nom"]), "nom": s["nom"], "poids": s["poids"]} | (
-                {"part": parts[s["critere"], s["nom"]]} if (s["critere"], s["nom"]) in parts else {}) for s in rattachement["par_partie"].get(p["cle"], [])],
+                {"critere": s["critere"], "part": parts[s["critere"], s["nom"]]} if (s["critere"], s["nom"]) in parts else {}) for s in rattachement["par_partie"].get(p["cle"], [])],
             "lignes": lignes(p["cle"]),
             "voulu": texte_libre_propre((p.get("fiche") or {}).get("voulu")),
             "demandes": [mots(d) for d in par_partie.get(p["cle"], [])],

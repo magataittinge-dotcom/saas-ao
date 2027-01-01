@@ -239,6 +239,14 @@ def test_un_critere_dont_les_sous_criteres_n_ont_pas_de_poids_ne_prend_que_le_si
     for c in plan[2]["criteres"]:
         c["part"] = parts["Démarche environnementale", c["nom"]]
     assert 2 * _plus(_longueur(4, plan), "partie_c.mesures_environnementales") <= sans
+    # le chapitre qui porte le nom du critère a tous ses points, même si un autre parle aussi de déchets
+    demarche = {"id": "c9", "titre": "Démarche environnementale", "numero": "3", "demande": None}
+    plan = [_partie("partie_c.methodologie", METHODE, "", sous[0], ("Gestion des déchets", None)),
+            _partie("partie_c.mesures_environnementales", demarche, "", *((nom, None) for _critere, nom in parts))]
+    for c in (c for p in plan for c in p["criteres"] if c["poids"] is None):
+        c.update(critere="Démarche environnementale", part=2.5)
+    assert lr._points(plan, {"partie_c.methodologie": 1800, "partie_c.mesures_environnementales": 350}) == {
+        "partie_c.methodologie": 30, "partie_c.mesures_environnementales": 5}
     # le règlement ne dit rien du critère non plus, ou les autres prennent déjà tout son poids : rien à partager
     assert parts_non_dites([{**environnement, "poids": None}]) == parts_non_dites(None) == {}
     assert parts_non_dites([{**environnement, "sous_criteres": [{"nom": "Déchets", "poids": 5}, {"nom": "Bruit", "poids": None}]}]) == {}
