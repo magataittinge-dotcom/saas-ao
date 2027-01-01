@@ -367,6 +367,8 @@ def test_un_sous_critere_que_la_liste_du_reglement_ne_dit_pas_a_son_chapitre():
 @pytest.mark.parametrize("fichiers, critere, servis", [
     (("26-032 CRT.odt", "26-032 PAE.odt"), "Valeur environnementale de l'offre (PAE)", 3),
     (("Annexe 1.docx", "Cadre performance environnementale.docx"), "Performance environnementale", 3),
+    (("CADRE TECHNIQUE.docx", "CADRE ENVIRONNEMENTAL.docx"), "Performance environnementale – gestion des déchets de chantier", 3),      # un mot, et lui seul l'a
+    (("CADRE ENVIRONNEMENT 1.docx", "CADRE ENVIRONNEMENT 2.docx"), "Performance environnementale – gestion des déchets de chantier", 2),
     (("26-032 CRT.odt", "Annexe 2.odt"), "Valeur environnementale de l'offre (PAE)", 1),                 # rien ne dit que c'est ce cadre
     (("CRT et PAE.odt", "PAE bis.odt"), "Valeur environnementale de l'offre (PAE)", 1),                  # ni lequel
     (("26-032 CRT.odt", "26-032 PAE.odt"), "Gestion des déchets (PAE)", 1),                              # un chapitre porte son nom

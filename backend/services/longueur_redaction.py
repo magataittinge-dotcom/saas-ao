@@ -94,8 +94,8 @@ class _Tailles:
 
 def _points(plan: list[dict], d_ordinaire: dict[str, float]) -> dict[str, float]:
     """Les points des sous-critères du règlement, partie par partie ; sans pondération, chacun compte autant. Au plan de l'acheteur, ceux
-    d'un sous-critère vont au chapitre qui lui répond ou qui en porte le nom, à défaut à ceux dont une partie le sert ; au plan habituel, aux parties qui le
-    servent. La méthodologie, qui touche à tout, n'y prend pas plus qu'une partie ordinaire."""
+    d'un sous-critère vont au chapitre qui lui répond ou qui en porte le nom ; quand plusieurs le portent, à tous ceux qui ne servent que lui (les huit
+    questions d'un cadre environnemental, dont cinq disent « déchets ») ; à défaut à ceux dont une partie le sert ; au plan habituel, aux parties qui le servent. La méthodologie, qui touche à tout, n'y prend pas plus qu'une partie ordinaire."""
     groupes: dict[str, list[dict]] = {}
     for p in plan:
         groupes.setdefault(p["chapitre"]["id"] if p.get("chapitre") else cle_entiere(p), []).append(p)
@@ -104,9 +104,11 @@ def _points(plan: list[dict], d_ordinaire: dict[str, float]) -> dict[str, float]
     points: dict[str, float] = {}
     for identifiant, nom, poids in criteres:
         racines = _racines_precises(nom)
-        siens = ([groupes[identifiant]] if identifiant in groupes else
-                 [g for g in groupes.values() if g[0].get("chapitre") and racines & _racines_precises(g[0]["chapitre"]["titre"])]
-                 or [g for g in groupes.values() if any((c.get("id"), c["nom"]) == (identifiant, nom) for p in g for c in p.get("criteres") or ())])
+        servent = {id(g): [any((c.get("id"), c["nom"]) == (identifiant, nom) for c in p.get("criteres") or ()) for p in g] for g in groupes.values()}
+        du_nom = [g for g in groupes.values() if g[0].get("chapitre") and racines & _racines_precises(g[0]["chapitre"]["titre"])]
+        entiers = [g for g in groupes.values() if all(servent[id(g)])]
+        siens = ([groupes[identifiant]] if identifiant in groupes else entiers if len(du_nom) > 1 and all(g in entiers for g in du_nom) else
+                 du_nom or [g for g in groupes.values() if any(servent[id(g)])])
         poids_des_groupes = [sum(min(d_ordinaire[cle_entiere(p)], _AJOUT) for p in g) for g in siens]
         for groupe, du_groupe in zip(siens, poids_des_groupes):
             de_ses_parties = sum(d_ordinaire[cle_entiere(p)] for p in groupe)
