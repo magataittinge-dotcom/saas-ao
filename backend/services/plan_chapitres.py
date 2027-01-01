@@ -290,6 +290,8 @@ def _sous_rubriques(parties: list[dict]) -> dict[str, list[dict]]:
 
 
 _ENUMERE = re.compile(r"[,;/+]|\bet\b")
+_MATERIAUX = re.compile(r"\b(?:materiaux|produits|fournitures)\b(?:\s(?:proposes|proposees|employes|employees|utilises|utilisees|mis(?:es)?\sen\s(?:oeuvre|œuvre)))?")
+_SOUS_TRAITANCE = re.compile(r"\bsous-?\s?trait")
 
 
 _GERER = _racines("gestion maitrise")        # la « gestion des accès » n'est pas voisine de celle des déchets
@@ -480,6 +482,16 @@ class _Rangement:
         if not chapitre.parties:
             self._ajouter(chapitre, chapitre.titre, chapitre.id)
 
+    def _materiaux(self, nom: str) -> None:
+        """« Qualité des moyens matériels et des matériaux proposés » : la partie « En cas de sous-traitance, préciser les entreprises », seule
+        à tenir le sujet des fournisseurs, n'en présente aucun. Ils ont la leur, avec le matériel."""
+        titres = [fond(p["titre"]) for p in self.plan()]
+        note = _MATERIAUX.search(fond(nom))
+        if note and "partie_a.fournisseurs" not in self.libres and any(map(_SOUS_TRAITANCE.search, titres)) and not any(
+                _MATERIAUX.search(t) or "fournisseur" in t for t in titres):
+            titre = nom[note.start():note.end()]
+            self._ajouter(self._proche(_racines_precises(titre), "partie_c.materiels"), titre[:1].upper() + titre[1:], None)
+
     def _tous_les_sujets(self, criteres: Any) -> None:
         """« Moyens humains et matériels, références équivalentes » : servi par l'équipe, le sous-critère note aussi le reste. « Méthodologie
         pour respecter le planning » : servi par les mots de la méthodologie, son sujet est le délai."""
@@ -488,6 +500,7 @@ class _Rangement:
                        for p in self.plan())
 
         for critere, nom, _poids in unites_precises(criteres):
+            self._materiaux(nom)
             dits = sujets(nom)
             absents = [s for s in dits if not traite(s)]
             if absents and absents == dits and len(self.chapitres) < MAX_CHAPITRES and not any(c.cite(s.principale) for c in self.chapitres for s in dits):

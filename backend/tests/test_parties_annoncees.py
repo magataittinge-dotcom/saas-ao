@@ -849,3 +849,18 @@ def test_le_lieu_de_l_operation_au_dessus_du_titre_n_est_pas_une_rubrique():
     ("Contrôle (3 points d'arrêt) : support", "Contrôle (3 points d'arrêt) : support")])
 def test_le_bareme_n_est_pas_dans_le_titre(brut, titre):
     assert pa.libelle(brut) == titre
+
+
+def test_les_exemples_d_une_rubrique_redits_par_l_analyse_ne_sont_pas_des_rubriques():
+    """Morlaix : « … (prélèvements, mise en œuvre, surplus, réemploi, déchets) », les mots de l'IA sur une rubrique du règlement, ouvraient les
+    parties « Prélèvements » et « Surplus »."""
+    rubrique = "Mesures prises sur le chantier pour la protection de l’environnement"
+    reglement = {"texte": f"Le mémoire technique comprendra :\n- Méthodologie d’exécution ;\n- {rubrique} ;\n- Planning d’intervention.\n",
+                 "source": {"type": "champ", "document": "RC.pdf", "page": None}}
+    relevee = {"texte": "Décrire dans le mémoire les mesures de protection de l'environnement (prélèvements, surplus, réemploi, déchets).",
+               "source": {"type": "exigence", "id": "1", "document": "RC.pdf", "page": 8, "extrait": f"{rubrique} ;"}}
+    assert [len(l["parties"]) for l in pa.listes_du_memoire([reglement, relevee])] == [3]
+    ailleurs = {**relevee, "source": {**relevee["source"], "document": "CCAP.pdf"}}
+    autre_passage = {**relevee, "source": {**relevee["source"], "extrait": "Le mémoire dira les prélèvements, les surplus, le réemploi et les déchets"}}
+    for garde in (ailleurs, autre_passage):
+        assert [len(l["parties"]) for l in pa.listes_du_memoire([reglement, garde])] == [3, 4], "ce que la pièce n'a pas déjà dit reste demandé"
