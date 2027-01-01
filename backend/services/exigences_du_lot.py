@@ -42,10 +42,13 @@ def la_plus_large(valeurs: list[str]) -> str:
 # « Prix (lots 3, 5 et 7) », « Valeur technique – lot 4 » : une grille par groupe de lots, dite après le nom du critère.
 _POUR_CES_LOTS = re.compile(r"\s*(?:\(|\[|[–—-](?=\s)|:)\s*(?P<lots>(?:pour |tous )?(?:les? )?(?:lots?\b|(?:sauf|hors) )[^()\[\]]*)[)\]]?\s*$", re.IGNORECASE)
 
+# « Lot 2 – Qualité esthétique » : la même chose, dite avant.
+_DE_CES_LOTS = re.compile(r"\s*(?P<lots>lots?\b[^:–—]{1,40}?)\s*[–—-]\s+(?P<nom>[^:]*[^\W\d_][^:]*)", re.IGNORECASE)
+
 
 def criteres_du_lot(criteres: Optional[list], lot: Optional[str], lots_detectes: Optional[Iterable]) -> Optional[list]:
     """Les critères de notation sans ceux d'un autre lot : « Lot 1 uniquement : DPGF, 5 % » ne note pas le lot 8, « Prix (lots 3, 5 et 7) » non
-    plus ; pour le lot 5, c'est « Prix »."""
+    plus ; pour le lot 5, c'est « Prix » ; « Lot 2 – Logistique » est au lot 2, où il s'appelle « Logistique »."""
     if not isinstance(criteres, list):
         return criteres
     vaut = du_lot(lot, lots_detectes)
@@ -56,10 +59,13 @@ def criteres_du_lot(criteres: Optional[list], lot: Optional[str], lots_detectes:
             nom = c.get("nom") if isinstance(c, dict) else None
             apres = _POUR_CES_LOTS.search(nom) if lot and lot != "all" and isinstance(nom, str) else None
             visee = apres and nom[:apres.start()].strip() and f"{apres['lots'].strip()} : {nom[:apres.start()]}"
+            avant = _DE_CES_LOTS.fullmatch(nom) if not visee and lot and lot != "all" and isinstance(nom, str) else None
+            if avant:
+                visee = f"{avant['lots']} : {avant['nom']}"
             if isinstance(nom, str) and not vaut(visee or nom):
                 continue
             if visee and en_tete(visee):
-                c = {**c, "nom": nom[:apres.start()].strip()}
+                c = {**c, "nom": (avant["nom"] if avant else nom[:apres.start()]).strip()}
             gardees.append({**c, "sous_criteres": du_sien(c["sous_criteres"])} if isinstance(c, dict) and isinstance(c.get("sous_criteres"), list) else c)
         return gardees
     return du_sien(criteres)

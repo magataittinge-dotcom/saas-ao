@@ -1168,7 +1168,7 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
 def note_du_memoire(project, memoire, org, db, nom: str) -> bytes:
     """Le Word d'une note que le règlement demande à part (`notes_remises`) : ses parties du mémoire et leurs dessins, sans la carte."""
     logo_image = logo_de(org)
-    note = notes_remises.du_memoire(memoire.content_json, nom, project.criteres_jugement)
+    note = notes_remises.du_memoire(memoire.content_json, nom, criteres_du_projet(project))
     return build_memoire_docx(note, **_identite(project, memoire, org, db), garde=False, sommaire=False,
                               visuels=_visuels_du_memoire(project, memoire, db, logo_image), logo_image=logo_image, piece=nom,
                               caracteres=caracteres_du_memoire(db, project, memoire.lot or ""))
@@ -1307,7 +1307,7 @@ def _compteur_de_note(db, project, memoire, org) -> Callable[[str, dict], Pages 
     identite, caracteres = _identite(project, memoire, org, db), caracteres_du_memoire(db, project, memoire.lot or "")
 
     def compter(nom: str, contenu: dict) -> Pages | None:
-        note = notes_remises.du_memoire(contenu, nom, project.criteres_jugement)
+        note = notes_remises.du_memoire(contenu, nom, criteres_du_projet(project))
         return note and pages_du_memoire(note, sommaire=False, bandeau=bandeau(**identite, piece=nom), visuels=visuels, caracteres=caracteres)
     return compter
 
@@ -1319,7 +1319,7 @@ def _avec_ses_notes(db, project, ctx: dict, memoire, plan: list[dict] | None, lo
     compter = _compteur_de_note(db, project, memoire, ctx["organization"])
     notes = []
     for limite in ctx["limites_des_notes"]:
-        reprises = {cle_entiere(p) for p in parties_suivies(notes_remises.du_memoire(esquisse(plan), limite["nom"], project.criteres_jugement)) or ()}
+        reprises = {cle_entiere(p) for p in parties_suivies(notes_remises.du_memoire(esquisse(plan), limite["nom"], criteres_du_projet(project))) or ()}
         notes.append((limite, [p for p in plan if cle_entiere(p) in reprises], lambda contenu, chapitres=None, nom=limite["nom"]: compter(nom, contenu)))
     return avec_les_notes(longueur, plan, notes)
 
