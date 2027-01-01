@@ -98,10 +98,15 @@ def _sans_fin(motif: re.Pattern[str], texte: str) -> str:
 _OUVERTE = re.compile(r"(?<=\w)\s*[(\[][^()\[\]]*$")                # « Moyens (effectifs : 1 page / matériels », sa longueur ôtée
 
 
+def sans_ses_points(titre: str) -> str:
+    """« (5 points) : Sécurité du chantier » : « Sécurité du chantier »."""
+    return _BAREME_EN_TETE.sub("", titre, count=1)
+
+
 def libelle(brut: str) -> str:
     """Le titre d'une partie : sans numéro, sans barème ni longueur (« (10 points) », « (2 pages maximum) »), en minuscules, coupé entre
     deux mots."""
-    t = _BAREME_AU_MILIEU.sub("", _BAREME_EN_TETE.sub("", " ".join(brut[:MAX_TITRE].split()), count=1))
+    t = _BAREME_AU_MILIEU.sub("", sans_ses_points(" ".join(brut[:MAX_TITRE].split())))
     t = _COUPE_DE_PHRASE.split(t, maxsplit=1)[0]               # le dernier s'arrête à la fin de sa phrase
     t = _sans_fin(_VAGUE, _sans_fin(_NOTE, t)).strip(f" {PUCES}{TIRETS};,.:")
     t = _OUVERTE.sub("", _LIEN_DE_LISTE.sub("", _sans_fin(_NOTE, t)))
@@ -462,7 +467,7 @@ def _elements(rubriques: Iterable[Rubrique]) -> list[_Element]:
     dans leurs lignes ; de même ce qui suit un deux-points ou une case du tableau (« Moyens humains : organigramme, CV »)."""
     sortie: list[_Element] = []
     for r in rubriques:
-        brut = _BAREME_EN_TETE.sub("", sans_etiquette(r.titre.strip("\t ")), count=1)
+        brut = sans_ses_points(sans_etiquette(r.titre.strip("\t ")))
         titre, signe, suite = brut.partition("\t" if "\t" in brut else ":")
         if signe == ":" and _EN_SUSPENS.search(fond(titre)):
             nom, _, reste = suite.partition(":")
