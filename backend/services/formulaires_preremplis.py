@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from models.memoire_config import MemoireConfig
 from models.organization import Organization
 from models.project import ProjectDocument, types_portant
-from services import cadre_acheteur, case_avance, formulaire_prerempli as regles
+from services import cadre_acheteur, case_avance, delais_acte, formulaire_prerempli as regles
 from services.cadre_rempli import CadreIllisible
 from services.cahiers_acheteur import vaut_acte
 from services.fiches_donnees import euros, exercices_declares
@@ -80,13 +80,13 @@ def a_preremplir(db: Session, project, piece_id: str) -> Optional[Formulaire]:
 
 
 class Reste(NamedTuple):
-    places: list[str] = []              # « SIRET », « courriel »
+    places: list[str] = []              # « SIRET », « courriel », « délai que vous proposez »
     avance: Optional[str] = None        # `case_avance.sans_choix`
 
 
 def ce_qui_reste(depose: Path, type_: str, vierge: Optional[Path]) -> Reste:
     """Ce que l'entreprise n'a pas encore écrit de son identité dans le formulaire Word qu'elle dépose, face au modèle qu'elle a rempli : celui de
-    l'acheteur, à défaut celui du ministère ; et la case de l'avance. Un fichier qui ne s'ouvre pas ne dit rien : il se dépose quand même."""
+    l'acheteur, à défaut celui du ministère ; les délais qu'elle propose ; et la case de l'avance. Un fichier qui ne s'ouvre pas ne dit rien : il se dépose quand même."""
     vierge = vierge or OFFICIELS.get(type_)
     if type_ not in _FORMULAIRES or depose.suffix.lower() not in _WORD:
         return Reste()
@@ -94,6 +94,8 @@ def ce_qui_reste(depose: Path, type_: str, vierge: Optional[Path]) -> Reste:
         rempli = cadre_acheteur.en_docx(depose)
         modele = cadre_acheteur.en_docx(vierge) if vierge and vierge.suffix.lower() in _WORD else None
         places = regles.encore_vides(rempli, modele, attestation=type_ == TRAMES[VISITE]) if modele else []
+        if modele and (delais := delais_acte.encore_vides(rempli, modele)):
+            places.append("délais que vous proposez" if delais > 1 else "délai que vous proposez")
         return Reste(places, case_avance.sans_choix(rempli, modele))
     except (CadreIllisible, PdfConversionError) as exc:
         logger.warning("Places vides d'un formulaire non relues : %s", motif(exc))

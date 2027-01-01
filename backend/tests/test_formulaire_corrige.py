@@ -326,6 +326,18 @@ def test_un_formulaire_word_dit_ses_cases_encore_vides(client, ao, tmp_path):
     assert (vue["status"], vue["motif"]) == ("present", None)
 
 
+def test_le_delai_propose_laisse_en_pointilles_se_dit(client, ao, tmp_path):
+    _word(tmp_path / "ae.docx", "Nom de la société : ………", "SIRET : ………", "Le délai que propose le candidat est de : ………… jours")
+
+    def motif(*lignes):
+        rempli = _word(tmp_path / "rempli.docx", "Nom de la société : Synorix Test BTP", *lignes)
+        return client.post(f"/api/projects/{AO}/checklist/{_ligne(ao, 'acte_engagement_template').id}/upload-completed",
+                           files={"file": ("AE.docx", rempli.read_bytes(), DOCX)}).json()["motif"]
+    assert motif("SIRET : ………", "Le délai que propose le candidat est de : ………… jours") == (
+        "Encore à écrire dans ce formulaire : SIRET et délai que vous proposez. Complétez-le, puis déposez-le de nouveau.")
+    assert motif("SIRET : 123 456 782 00012", "Le délai que propose le candidat est de : 45 jours") is None
+
+
 def test_la_case_de_l_avance_laissee_vide_se_dit_avant_et_apres_le_depot(client, ao, tmp_path):
     question = ("Le candidat renonce au bénéfice de l'avance :", "☐ NON", "☐ OUI")
     nota = "Si aucune case n'est cochée, le pouvoir adjudicateur considérera que l'entreprise renonce au bénéfice de l'avance."
