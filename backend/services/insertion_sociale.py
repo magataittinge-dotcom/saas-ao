@@ -112,6 +112,10 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
     return vague
 
 
+def en_parle(texte: str) -> bool:
+    return _CITEE.search(fond(texte)) is not None or _ACTION.search(fond(texte)) is not None
+
+
 def du_lot(champ: Optional[dict], lot: Optional[str]) -> Optional[dict]:
     """Les seules heures du lot ouvert ; ``cite`` faux : le dossier les fixe lot par lot, sans nommer celui-ci."""
     valeur = (champ or {}).get("value")

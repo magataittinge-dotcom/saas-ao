@@ -376,6 +376,29 @@ def test_l_acte_d_engagement_d_une_option_imposee_a_ce_lot_est_a_joindre(client,
     assert [l["obligation"] for l in _liste(client) if l["details"] == nom] == [attendu]
 
 
+@pytest.mark.parametrize("heures, attendu", [
+    ({"par_lot": {"lot2": 105, "lot3": 70}}, {"lot1": "si_concerne", "lot2": "obligatoire"}),        # rien pour le lot 1
+    ({"par_lot": {"lot1": 70, "lot2": 105}}, {"lot1": "obligatoire", "lot2": "obligatoire"}),
+    ({"par_lot": {"lot3": 105}}, {"lot1": "si_concerne", "lot2": "si_concerne"}),
+    ({"heures": 280}, {"lot1": "obligatoire", "lot2": "obligatoire"}), ({}, {"lot1": "obligatoire", "lot2": "obligatoire"}),
+    (None, {"lot1": "obligatoire", "lot2": "obligatoire"})])
+def test_l_annexe_d_insertion_n_est_due_qu_aux_lots_qui_ont_des_heures(client, ao, test_org, heures, attendu):
+    nom = "Annexe à l'acte d'engagement relative à l'insertion sociale"
+    for dit in (nom, "Note environnementale"):
+        ao.add(ComplianceItem(project_id=AO, exigence_text=f"Remettre : {dit}", category="offre", priority="obligatoire", status="non_couvert",
+                              lot="_commun", source_excerpt=dit, piece={"type": "autre", "quand": "depot", "si": None, "nom": dit}))
+    ao.query(Project).filter(Project.id == AO).one().critical_fields = {
+        lot: {"insertion": {"value": heures, "source": None}} for lot in ("lot1", "lot2")}
+    ao.commit()
+    _refaire(ao, test_org)
+    lues = {}
+    for lot in attendu:
+        _ouvrir(client, lot)
+        lues[lot] = [l["obligation"] for l in _liste(client) if l["details"] == nom]
+        assert [l["obligation"] for l in _liste(client) if l["details"] == "Note environnementale"] == ["obligatoire"]
+    assert lues == {lot: [dite] for lot, dite in attendu.items()}
+
+
 def test_l_attestation_demandee_n_a_qu_une_ligne_et_suit_le_lot_ouvert(client, ao, test_org):
     _trames(ao, ("Attestation de visite lot 2.doc", "attestation_visite_template", ["2"]))
     _visite(ao, "obligatoire", "lot2")

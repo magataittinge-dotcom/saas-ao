@@ -25,7 +25,7 @@ Rejouable à volonté : POST /checklist/regenerate, fin d'analyse, ou quand le d
 import logging
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Optional
+from typing import Any, Optional
 
 from sqlalchemy import func, or_, text
 from sqlalchemy.orm import Query, Session, defer, joinedload, load_only, make_transient
@@ -44,7 +44,7 @@ from services.ai.checklist_matcher import (
     lire_phase,
     signature_requise,
 )
-from services import annexes_acte, annexes_du_cadre, cadre_tableur, prestations_supplementaires
+from services import annexes_acte, annexes_du_cadre, cadre_tableur, insertion_sociale, prestations_supplementaires
 from services.cahiers_acheteur import CADRE, CAHIER, PREMIER_ARTICLE, TYPES, ccap_vaut_acte_au_reglement, vaut_acte
 from services.checklist_typology import ACTE_DE_LA_VARIANTE, ACTE_DES_PSE, AJOUTEES, PIECES, ChecklistLine, plan_checklist
 from services.critical_fields import champs_ranges
@@ -55,7 +55,7 @@ from services.journaux import motif
 from services.lots_cites import en_tete
 from services.notes_remises import EXTRAIT
 from services.page_annexe import attestation_de_visite
-from services.pieces_demandees import OU_DEVIS
+from services.pieces_demandees import AUTRE_CONDITION, OU_DEVIS
 from services.pieces_par_lot import PROPRE_AU_MARCHE, TRAMES, VISITE, avec_l_attestation_de_visite, avec_les_cadres, decliner
 from services.pieces_recues import pieces_recues
 from services.signature_demandee import peut_se_signer, suite_signee
@@ -441,7 +441,7 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     cadres_lus = pieces_recues(db, project_id, ProjectDocument.file_name, ProjectDocument.related_lots, ProjectDocument.extracted_text).filter(
         ProjectDocument.type == CADRE).order_by(ProjectDocument.id).all()
     a_joindre = annexes_du_cadre.exigences_du_cadre(cadres_lus, lots, perimetre["lots_du_rc"])
-    plan = plan_checklist([*_par_lot_vise(rows, lots, lots_detectes), *a_joindre], declaration_a_remplir=donne_sa_declaration(propres))
+    plan = plan_checklist([*_selon_les_heures(_par_lot_vise(rows, lots, lots_detectes), lots, analyses), *a_joindre], declaration_a_remplir=donne_sa_declaration(propres))
     reglements = [nom for (nom,) in pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc"))).with_entities(ProjectDocument.file_name)]
     lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre, reglements=reglements)
     lignes = _avec_les_annexes_de_l_acte(db, project_id, lignes)
@@ -491,9 +491,29 @@ def _par_lot_vise(exigences: list, lots: set[str], lots_detectes) -> list:
         if not lots or e.lot not in (None, "_commun") or en_tete(e.exigence_text) is None:
             rendues.append(e)
             continue
-        rendues += [SimpleNamespace(id=e.id, lot=lot, exigence_text=e.exigence_text, source_excerpt=e.source_excerpt,
-                                    source_document=e.source_document, source_page=e.source_page, piece=e.piece, priority=e.priority)
-                    for lot, vaut in juges.items() if vaut(e.exigence_text, e.source_excerpt)]
+        rendues += [_pour_le_lot(e, lot, e.piece) for lot, vaut in juges.items() if vaut(e.exigence_text, e.source_excerpt)]
+    return rendues
+
+
+def _pour_le_lot(e: Any, lot: str, piece: Any) -> SimpleNamespace:
+    return SimpleNamespace(id=e.id, lot=lot, exigence_text=e.exigence_text, source_excerpt=e.source_excerpt,
+                           source_document=e.source_document, source_page=e.source_page, piece=piece, priority=e.priority)
+
+
+def _selon_les_heures(exigences: list, lots: set[str], analyses: Optional[dict]) -> list:
+    """L'annexe d'insertion se demande à tous ; quand le dossier fixe les heures lot par lot, elle n'est due qu'aux lots qui en ont, et « si
+    concerné » aux autres."""
+    lues = ((champs_ranges(analyses, lot) or {}).get("insertion") for lot in sorted(lots))
+    par_lot = next((dites["value"]["par_lot"] for dites in lues if dites and (dites.get("value") or {}).get("par_lot")), None)
+    if not par_lot or lots <= par_lot.keys():
+        return exigences
+    rendues = []
+    for e in exigences:
+        piece = e.piece if isinstance(e.piece, dict) else {}
+        if e.lot not in (None, "_commun") or not insertion_sociale.en_parle(piece.get("nom") or ""):
+            rendues.append(e)
+        else:
+            rendues += [_pour_le_lot(e, lot, piece if lot in par_lot else {**piece, "si": piece.get("si") or AUTRE_CONDITION}) for lot in sorted(lots)]
     return rendues
 
 
