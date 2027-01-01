@@ -80,6 +80,37 @@ def test_les_lots_dans_une_colonne_a_gauche_et_les_dates_du_calendrier(lire, rot
     assert (tous["debut"], tous["fin"], tous["du_lot"], tous["phases"]) == ("2027-02-01", "2027-04-09", False, [])
 
 
+def _fusionne(taches, bordures, noms):
+    """Chaque lot dans une cellule fusionnée devant ses lignes, et le nom de chaque tâche à droite de sa barre : `taches` = (nom, première et
+    dernière colonne), `bordures` = les lignes entre deux lots, `noms` = (texte, sa hauteur en lignes)."""
+    textes, cases, traits = tableau([])
+    traits += [(99.5, HAUT, 100.5, HAUT + LIGNE * len(taches))] + [(100, HAUT + k * LIGNE - 0.5, _x(12), HAUT + k * LIGNE + 0.5) for k in bordures]
+    for i, (nom, debut, fin) in enumerate(taches):
+        y = HAUT + i * LIGNE
+        cases.append((_x(debut), y, _x(fin + 1), y + LIGNE, BLEU))
+        textes.append((nom, _x(fin + 1) + 2, y + 11))
+    return textes + [(nom, 105, HAUT + rang * LIGNE + 11) for nom, rang in noms], cases, traits
+
+
+def test_un_lot_devant_plusieurs_lignes_et_les_taches_a_droite_de_leur_barre(lire):
+    """Plougonvelin : « Lot n°06 » centré devant ses trois lignes ne gardait que celle du milieu, « semaine 26, soit 1 semaine »."""
+    grille = lire(*_fusionne(
+        [("Terrassement", 0, 1), ("Dallage", 2, 2), ("Approvisionnement", 1, 1), ("Plinthes et portes", 5, 5), ("", 8, 8), ("Peinture", 9, 9)],
+        bordures=(2, 5, 6), noms=[("Lot 1 Gros", 0), ("œuvre", 1), ("Lot 2 Menuiseries intérieures", 3), ("Lot 3 Peinture", 5)]))
+    lots = ("lot1", "lot2", "lot3")
+    lu, phases = _phases(grille, "lot2", lots)
+    assert (lu["debut"], lu["fin"], lu["du_lot"]) == ("2027-02-08", "2027-04-02", True)
+    assert phases == [("Approvisionnement", 1, 1), ("Plinthes et portes", 5, 1), ("Menuiseries intérieures", 8, 1)]
+    assert _phases(grille, "lot1", lots)[1] == [("Terrassement", 1, 2), ("Dallage", 3, 1)]
+    assert _phases(grille, "lot3", lots)[1] == [("Peinture", 1, 1)]
+
+
+def test_des_lignes_sans_filet_gardent_chacune_leur_nom(lire):
+    """Sans filet entre les lignes, le tableau n'est qu'une cellule : chaque nom reste à sa ligne, même avec une remarque après la barre."""
+    dessin = _fusionne([("2 semaines", 0, 1), ("à confirmer", 2, 2), ("congés compris", 1, 4)], bordures=(3,), noms=[("Lot 1 Gros œuvre", 0), ("Lot 2 Bois", 1), ("Lot 3 Peinture", 2)])
+    assert [t["nom"] for t in lire(*dessin)["taches"]] == ["Lot 1 Gros œuvre", "Lot 2 Bois", "Lot 3 Peinture"]
+
+
 def test_un_lot_par_ligne_sans_l_annee_se_dit_en_semaines(lire):
     grille = lire(*tableau([("Période de préparation", (1, 2, NOIR)), ("Travaux du lot 6", (3, 11, NOIR)), ("Travaux du lot 7", (7, 11, NOIR))],
                            mois=[("FEVRIER", 0), ("MARS", 4)]))
