@@ -105,10 +105,14 @@ export function dateLongue(iso: string): string {
   return premierDuMois(`${JOURS[jour.getDay()]} ${Number(m[3])} ${MOIS[Number(m[2]) - 1]} ${m[1]}`)
 }
 
-/** « le jeudi 11 juillet 2024 à 14 h » ; tous ceux que le règlement propose, l'année une fois ; « du … au … » pour une période ou plus de quatre. */
-export function joursDeVisite({ date, jours = [], periode, heures = {} }: Pick<VisiteLue, 'date' | 'jours' | 'periode' | 'heures'>): string | null {
+/** « le jeudi 11 juillet 2024 à 14 h » ; tous ceux que le règlement propose, l'année une fois ; « du … au … » pour une période ou plus de quatre.
+ *  `aPartirDu` : sans les jours déjà passés, tant qu'il en reste un où aller. */
+export function joursDeVisite({ date, jours: proposes = [], periode, heures = {} }: Pick<VisiteLue, 'date' | 'jours' | 'periode' | 'heures'>, aPartirDu?: Date): string | null {
   const aSonHeure = (iso: string) => (heures[iso] ? ` ${heures[iso]}` : '')
-  if (jours.length < 2) return date ? `le ${dateLongue(date)}${aSonHeure(date)}` : null
+  const restants = aPartirDu && !periode ? proposes.filter((j) => j >= jourIsoParis(aPartirDu)) : []
+  const jours = restants.length > 0 ? restants : proposes
+  const seul = jours.length === 1 ? jours[0] : date
+  if (jours.length < 2) return seul ? `le ${dateLongue(seul)}${aSonHeure(seul)}` : null
   const dernier = jours[jours.length - 1]
   const dits = jours.map((j) => (j === dernier || j.slice(0, 4) !== dernier.slice(0, 4) ? dateLongue(j) : dateLongue(j).slice(0, -5)))
   const commune = jours.every((j) => heures[j] && heures[j] === heures[dernier])
@@ -216,7 +220,7 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
     faits.push({
       id: 'visite', libelle: 'Visite du site',
       valeur: statutVisite(visite),
-      reste: `${joursDeVisite(visite) ?? (obligatoire ? 'date à planifier' : '')}${visitePassee(visite, maintenant) ? ', date passée' : ''}` || undefined,
+      reste: `${joursDeVisite(visite, maintenant) ?? (obligatoire ? 'date à planifier' : '')}${visitePassee(visite, maintenant) ? ', date passée' : ''}` || undefined,
       action: obligatoire && !visite.date,
       source: champs?.visite_site?.source ?? null,
     })

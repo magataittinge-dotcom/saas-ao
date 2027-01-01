@@ -628,6 +628,9 @@ def test_la_visite_que_le_reglement_conseille_se_dit_recommandee_et_un_telephone
     champ = build_critical_fields({"visite_site": {"obligatoire": False, "details": "Visite conseillée, contacter le 06.11.14.18.78."}}, None,
                                   [_piece("RC.pdf", "rc", AU_TELEPHONE)], "lot6")["visite_site"]
     assert champ["value"] == {"statut": "facultative", "date": None, "conseillee": True} and "conseillé de faire une visite" in champ["source"]["excerpt"]
+    for texte in ("Les candidats sont fortement incités à effectuer une visite des lieux.", "Les entreprises sont vivement invitées à faire une visite du site.",
+                  "La visite des lieux est préconisée, sans être obligatoire."):
+        assert build_critical_fields({}, None, [_piece("RC.pdf", "rc", texte)], "lot6")["visite_site"]["value"]["conseillee"], texte
     for texte in ("La visite est facultative.", "La visite du site est obligatoire."):
         assert "conseillee" not in build_critical_fields({}, None, [_piece("RC.pdf", "rc", texte)], "lot6")["visite_site"]["value"]
 

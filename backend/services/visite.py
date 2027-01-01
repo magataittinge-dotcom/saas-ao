@@ -97,7 +97,7 @@ _HEURE_SUIVANTE = re.compile(r"\s*(?:(?P<plage>a\b|jusqu.a\b|[–-])|(?:,|/|\bet
 _APRES_LE_JOUR, _HEURES_MAX = 80, 4
 _INSCRIPTION = re.compile(r"\bs.inscri(?:re|r\w+|v\w+)\b(?![^.]{0,60}\b(?:plateforme|profil|place)\b)|\bsur (?:inscription|rendez.vous)\b|\binscription (?:prealable|obligatoire)"
                           r"|\b(?:prendre|prise de|convenir d.un|solliciter un) rendez.vous\b|\brendez.vous (?:prealable|a prendre)")
-_CONSEILLEE = re.compile(r"\b(?:conseill|recommand|preconis|souhait)", re.I)
+_CONSEILLEE = re.compile(r"\b(?:conseill|recommand|pr[eé]conis|souhait|incit[eé]|encourag|vivement\s+invit|fortement\s+invit)", re.I)
 _PORTEE, _SUITE, _MENTIONS = 260, 500, 300        # en signes : de part et d'autre du mot, du mot à son jour ; mentions lues dans une pièce, au plus
 FERME, _AFFIRME = 5, 2                             # « obligatoire » ; la phrase dit un statut, pas seulement qu'il y a une visite
 
