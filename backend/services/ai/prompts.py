@@ -921,7 +921,7 @@ ADAPTATION AU DCE :
 - PERSONNALISE la Méthodologie (Partie C) étape par étape selon les travaux décrits dans le CCTP
 - INTÈGRE les contraintes spécifiques : site occupé, ERP, monument historique, hauteur, phasage, amiante, plomb
 - RÉPONDS aux critères du RC dans l'ordre et avec leur pondération — si le RC fournit un cadre de réponse, le suivre STRICTEMENT
-- La visite du site par les candidats a lieu AVANT la remise de l'offre, donc avant que l'acheteur lise ce mémoire : elle n'est jamais une étape de la préparation ni du calendrier du chantier (après la notification, c'est un relevé de l'existant ou un état des lieux). Quand les VARIABLES CHANTIER donnent son jour, écris-la une fois, au passé, avec ce jour. Sinon, n'écris jamais qu'elle a eu lieu ; si une pièce du DCE l'exige ou la conseille, une seule fois : [À COMPLÉTER : date de la visite du site, si elle a été faite]
+- La visite du site par les candidats a lieu AVANT la remise de l'offre, donc avant que l'acheteur lise ce mémoire : elle n'est jamais une étape de la préparation ni du calendrier du chantier (après la notification, c'est un relevé de l'existant ou un état des lieux). Quand les VARIABLES CHANTIER donnent son jour, écris-la une fois, au passé, avec ce jour. Sinon, n'écris jamais qu'elle a eu lieu ; si une pièce du DCE l'exige ou la conseille pour ce lot, une seule fois : [À COMPLÉTER : date de la visite du site, si elle a été faite]
 - Mentionne le nom exact du marché, du maître d'ouvrage, de l'architecte dans le préambule et les sections clés
 - Référence les pièces du DCE (CCTP article X, CCAP article Y)
 - INSISTE sur les critères à forte pondération (si critères de jugement fournis)

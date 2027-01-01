@@ -634,6 +634,61 @@ def test_les_points_d_un_sous_critere_ne_passent_pas_a_la_ligne_suivante():
     assert [p["source"]["extrait"] for p in parties] == ["- Références (20 points)", "- Planning"]
 
 
+GRILLE = """Critères Pondération
+1- Valeur technique appréciée au travers d'une note méthodologique 40
+1.1 Méthodologie d'exécution :
+- Méthodologie d'exécution du bâtiment A
+- Méthodologie d'exécution du bâtiment B
+- Contraintes constatées lors de la visite, pour les lots soumis à la
+visite obligatoire (lots 01, 02, 03) : 5 points sur les 20 points
+20
+1.2 Moyens humains et matériels :
+- Personne référente au chantier
+- CV de l'équipe chantier
+- Matériels employés (bureau et chantier)
+10
+1.3 Techniques et fiches produits :
+- Fiches techniques des produits mis en œuvre
+- Projets de références similaires
+10
+2- Respect du planning d'intervention :
+- Transmission du planning d'exécution signé par l'entreprise
+- Détail des temps de tâches et liens entre les différentes tâches
+10
+3- Prix des prestations 40
+"""
+
+
+def test_les_points_que_l_acheteur_note_sous_un_titre_ont_chacun_leur_partie():
+    """Le plan ne montrait ni la personne référente, ni les CV, ni les références similaires, trois des points que l'acheteur note."""
+    textes = [{"texte": GRILLE, "source": {"type": "champ", "document": "RC.pdf", "page": None}}]
+    criteres = _notes("Méthodologie d'exécution (bâtiment A, bâtiment B, contraintes du site)", "Moyens humains et matériels", "Techniques et fiches produits",
+                      "Respect du planning d'intervention")
+    dits = {p["libelle"]: [s["libelle"] for s in p["sous"]] for p in pc.liste_des_notes(criteres, textes, "lot15")["parties"]}
+    assert list(dits.values()) == [
+        ["Méthodologie d'exécution du bâtiment A", "Méthodologie d'exécution du bâtiment B"],                       # rien de ce que seuls d'autres lots doivent
+        ["Personne référente au chantier", "CV de l'équipe chantier", "Matériels employés (bureau et chantier)"],
+        ["Fiches techniques des produits mis en œuvre", "Projets de références similaires"],
+        ["Transmission du planning d'exécution signé par l'entreprise", "Détail des temps de tâches et liens entre les différentes tâches"]]
+    assert len(pc.liste_des_notes(criteres, textes, "lot2")["parties"][0]["sous"]) == 3
+    chapitres = dict(_gardees(pc.proposer(criteres, [pc.liste_des_notes(criteres, textes, "lot15")])))
+    assert [titre for _cle, titre in chapitres["Moyens humains et matériels"]] == ["Personne référente au chantier", "CV de l'équipe chantier", "Matériels employés"]
+    assert [titre for _cle, titre in chapitres["Respect du planning d'intervention"]][0] == "Planning d'exécution"   # ni « transmission », ni « signé »
+    assert pc.liste_des_notes(criteres, textes, "lot15")["parties"][1]["source"]["extrait"] == "1.2 Moyens humains et matériels :"
+
+
+@pytest.mark.parametrize("texte", [
+    "- Moyens humains\n- Qualité\n- Délais\n",                                               # ses voisins
+    "Moyens humains\n- Planning\n- Références\n",                                            # notés comme lui
+    "Moyens humains\n- Planning (10 points)\n- Délais 5 %\n",                                  # ils ont leurs propres points
+    "Moyens humains\n- Sous-critère 2 : les engins\n- Critère prix\n",
+    "Moyens humains\nLes offres sont classées.\n- Encadrement\n- Ouvriers\n",                  # une phrase les sépare
+])
+def test_un_autre_sous_critere_n_est_pas_un_point_de_celui_ci(texte):
+    textes = [{"texte": texte, "source": {"type": "champ", "document": "RC.pdf", "page": None}}]
+    assert pc.liste_des_notes(_notes("Moyens humains", "Planning", "Références"), textes)["parties"][0]["sous"] == []
+
+
 def test_ce_que_demande_une_autre_piece_se_range_sans_doublon():
     cctp = ("Le mémoire technique devra comporter :\n- le planning détaillé ;\n- la gestion des déchets ;\n"
             "- un zorglub quantique ;\n- l'affectation des moyens humains.\nArticle 2")

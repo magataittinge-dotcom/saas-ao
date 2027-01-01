@@ -45,7 +45,7 @@ from services.journaux import motif
 from services.libreoffice_isole import convertir_en_pdf
 from services.lots_suivis import LotAffiche, exiger_lot_ouvert, memoire_du_lot, nom_du_lot
 from services.pdf_export import PdfConversionError, docx_to_pdf, soffice_available
-from services.pieces_demandees import ATTRIBUTION
+from services.pieces_demandees import ATTRIBUTION, est_un_devis
 from services.plan_dossier import en_word
 from services.signature_demandee import sans_dire_signe
 
@@ -722,7 +722,7 @@ def _a_deposer(checklist_items, noms: dict, lot_ouvert: Optional[str]) -> list[s
     for c in lignes:
         if fichier_joint(c):
             continue
-        quoi, geste = _A_DEPOSER[c.document_type_required]
+        quoi, geste = ("Devis", "à déposer") if est_un_devis(c.details) else _A_DEPOSER[c.document_type_required]
         lot = c.lot.replace("lot", "lot ") if c.lot not in (None, "all", lot_ouvert) else None
         tableau = noms.get(c.template_project_doc_id) if nombre[c.document_type_required, c.lot] > 1 else None
         precision = ", ".join(p for p in (lot, tableau) if p)

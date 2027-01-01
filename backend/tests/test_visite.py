@@ -262,6 +262,10 @@ def test_tous_les_jours_proposes(texte, dates, periode):
     ("La visite aura lieu le 12 février 2027 à 9h, 11h et 14h.", {"12/02": "à 9 h, 11 h ou 14 h"}),
     ("La visite aura lieu le 12 février 2027 (14h00 - 16h00).", {"12/02": "de 14 h à 16 h"}),
     ("Les visites auront lieu du lundi 8 février 2027 au vendredi 12 février 2027 de 9h à 17h.", {"12/02": "de 9 h à 17 h"}),
+    ("Les visites auront lieu sur 4 créneaux : / - Mardi 9/02/2027 à 9h30 / - Mardi 9/02/2027 à 11h / - Mardi 9/02/2027 à 14h / - Jeudi 11/02/2027 à 10h",
+     {"09/02": "à 9 h 30, 11 h ou 14 h", "11/02": "à 10 h"}),
+    ("Les visites auront lieu : / - le 9 février 2027 à 14h / - le 11 février 2027 à 10h", {"09/02": "à 14 h", "11/02": "à 10 h"}),
+    ("Les visites auront lieu : / - le 9 février 2027 de 9h à 12h / - le 9 février 2027 à 14h", {}),
     # rien d'écrit, une heure d'autre chose, deux heures pour le même jour, un jour sans visite
     ("La visite aura lieu le 12 février 2027. Rendez-vous devant le lot 3.", {}),
     ("La visite aura lieu le 12 février 2027 pour les lots 3 à 9.", {}),
@@ -642,3 +646,69 @@ def test_une_reponse_ne_leve_pas_ce_qu_une_piece_ecrit_obligatoire():
     for muette in ("Le casque est obligatoire lors de la visite.", "La visite est-elle recommandée ?", "Question 2 : la visite est-elle facultative ?",
                    "Une nouvelle visite pourra être organisée si des candidats le souhaitent.", "La visite est facultative pour le lot 3."):
         assert _visite_dite(muette, "lot6")[0] == "obligatoire", muette
+
+
+POUR_CERTAINS_LOTS = """5.2 Visite des lieux
+
+Il est obligatoire de faire une visite des lieux avant de remettre l'offre, pour les lots :
+LOT 01 : Gros-œuvre
+LOT 02 : Charpente
+
+Commune d'Exemple - Règlement de la consultation
+Page 9 / 20
+
+- LOT 04 : Couverture
+Les visites auront lieu le 12/02/2027 à 10 h.
+
+6. Pièces de la candidature
+L'attestation de visite, obligatoire pour les lots 1, 2 et 4.
+"""
+
+
+@pytest.mark.parametrize("lot,attendu", [("lot1", None), ("lot2", None), ("lot4", None), ("lot4b", None), ("lot3", ["1", "2", "4"]), ("lot15", ["1", "2", "4"]), (None, None)])
+def test_la_visite_exigee_pour_d_autres_lots_ne_l_est_pas_pour_celui_ci(lot, attendu):
+    """Le règlement d'un marché de quinze lots ne l'exigeait que pour neuf : l'écran la disait « Obligatoire » à l'électricien."""
+    dits = visite.pour_d_autres_lots([_piece("RC.pdf", "rc", POUR_CERTAINS_LOTS)], lot)
+    assert (dits and dits.lots) == attendu
+    champ = build_critical_fields({"visite_site": {"obligatoire": True, "details": "Visite obligatoire", "date": "2027-02-12"}}, None,
+                                  [_piece("RC.pdf", "rc", POUR_CERTAINS_LOTS)], lot)["visite_site"]
+    assert champ["value"]["statut"] == ("facultative" if attendu else "obligatoire")
+    assert champ["value"].get("exigee_pour") == ("lots 1, 2 et 4" if attendu else None)
+    assert champ["value"]["date"] == "2027-02-12" and "pour les lots" in champ["source"]["excerpt"] + "pour les lots" * (not attendu)
+
+
+def test_la_liste_coupee_par_un_bas_de_page_se_lit_jusqu_au_bout():
+    rc = [_piece("RC.pdf", "rc", POUR_CERTAINS_LOTS.partition("6. Pièces")[0])]
+    assert visite.pour_d_autres_lots(rc, "lot4") is None and visite.pour_d_autres_lots(rc, "lot3").lots == ["1", "2", "4"]
+
+
+def test_un_additif_qui_l_exige_l_emporte_sur_les_lots_du_reglement():
+    source = {"document": "Additif.pdf", "page": 1, "excerpt": "La visite du site est obligatoire."}
+    infos = {"visite_site": {"obligatoire": True, "date": "2027-02-12"}, "additifs": {"visite_site.obligatoire": {"avant": False, "source": source}}}
+    assert build_critical_fields(infos, None, [_piece("RC.pdf", "rc", POUR_CERTAINS_LOTS)], "lot12")["visite_site"]["value"]["statut"] == "obligatoire"
+
+
+@pytest.mark.parametrize("pieces", [
+    [POUR_CERTAINS_LOTS + "\nLa visite du site est obligatoire.\n"],                                  # une autre phrase l'exige de tous
+    ["Une visite du site est obligatoire pour tous les lots.\n"],
+    ["La visite du site est obligatoire pour les autres lots.\n"],                                     # lesquels ?
+    ["La visite du site est obligatoire pour les lots suivants :\ngros-œuvre, charpente\n"],           # nommés sans numéro
+    ["La visite du site est facultative.\n"],
+    ["Une visite du site est obligatoire pour les lots 1 à 15.\n"],
+])
+def test_dans_le_doute_la_visite_reste_obligatoire(pieces):
+    assert visite.pour_d_autres_lots([_piece(f"RC {i}.pdf", "rc", texte) for i, texte in enumerate(pieces)], "lot12") is None
+
+
+def test_une_autre_piece_qui_l_exige_la_garde_obligatoire():
+    rc, ccap = _piece("RC.pdf", "rc", POUR_CERTAINS_LOTS), _piece("CCAP.pdf", "ccap", "Le candidat devra obligatoirement effectuer une visite du site avant la remise de son offre.\n")
+    assert visite.pour_d_autres_lots([rc], "lot12") and visite.pour_d_autres_lots([rc, ccap], "lot12") is None
+
+
+def test_une_reponse_de_l_acheteur_ou_un_additif_l_emporte_sur_les_lots_du_reglement():
+    rc = _piece("RC.pdf", "rc", POUR_CERTAINS_LOTS)
+    reponse = _piece("Réponse 1.pdf", "additif", "La visite du site est désormais obligatoire pour le lot 12.\n")
+    infos = {"visite_site": {"obligatoire": True, "details": "Visite obligatoire", "date": None}}
+    valeur = build_critical_fields(infos, None, [rc, reponse], "lot12")["visite_site"]["value"]
+    assert valeur["statut"] == "obligatoire" and "exigee_pour" not in valeur
+    assert build_critical_fields(infos, None, [rc, reponse], "lot13")["visite_site"]["value"]["exigee_pour"] == "lots 1, 2 et 4"

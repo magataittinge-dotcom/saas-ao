@@ -40,7 +40,7 @@ from services import mots_cles, notes_remises
 from services import pieces_demandees as demandees
 from services.cahiers_acheteur import CAHIER, a_signer, types_demandes
 from services.notes_remises import EXTRAIT
-from services.signature_demandee import extrait_exige_signature
+from services.signature_demandee import a_rendre_signee, extrait_exige_signature
 from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
@@ -285,11 +285,15 @@ def _periode(*textes: Optional[str]) -> str:
 
 
 # « Attestation d'assurance garantie décennale », sans plus : celle de l'entreprise. Celle « du fabricant » est une autre pièce.
+_RC, _DECENNALE = r"(?:responsabilite civile|rc)(?: (?:professionnelle|pro|exploitation|generale))?", r"(?:(?:garantie|responsabilite|rc) (?:civile )?)?decennale"
 _ASSURANCES_NOMMEES = tuple((code, re.compile(rf"(?:une |l['’])?(?:attestations?|polices?|certificats?)(?: (?:d['’]|de l['’]|de ))?\s?(?:assurances? )?(?:de |en |pour )?(?:la )?{motif}"))
-                            for code, motif in (("rc_civile", r"(?:responsabilite civile|rc)(?: (?:professionnelle|pro|exploitation|generale))?"),
-                                                ("decennale", r"(?:(?:garantie|responsabilite|rc) (?:civile )?)?decennale")))
+                            for code, motif in (("rc_civile", _RC), ("decennale", _DECENNALE)))
 
 _DECOMPOSITION = re.compile(r"(?:la )?decomposition (?:detaillee )?(?:du |des )?prix (?:global(?: et)? )?forfaitaires?(?: \(?d\.?p\.?g\.?f\.?\)?| ou (?:un )?devis(?: detaille)?| par ouvrages?| detaillee)*")
+
+# « Devis détaillé distinguant les deux bâtiments » : le détail de son prix, sous ce nom. Ni le « devis descriptif », qui est un cahier, ni un « devis de maintenance ».
+_DEVIS = re.compile(r"(?:un |le |son |votre )?devis(?! descriptifs?\b(?! (?:et )?(?:quanti|esti)))(?: (?:detaillee?s?|quantitatif|estimatif|descriptif|chiffre|complet|global|forfaitaire|et|de la societe|de l['’]entreprise)|-estimatif)*"
+                    r"(?: ?[(,:].*| (?:distinguant|separ\w+|par|pour les? lots?|du lot|sur le cadre|repondant) ?.*)?")
 
 
 def classer(exigence) -> Classification:
@@ -309,6 +313,8 @@ def classer(exigence) -> Classification:
         type_ = "dpgf"                                  # « La décomposition détaillée du prix global et forfaitaire ou devis »
     if type_ == "autre":
         type_ = next((code for code, motif in _ASSURANCES_NOMMEES if motif.fullmatch(_norm(piece.get("nom")))), type_)
+    if type_ == _MEMOIRE and _NOM_DU_PLANNING.match(_norm(piece.get("nom"))) and a_rendre_signee(_PLANNING, getattr(exigence, "source_excerpt", None)):
+        type_ = _PLANNING                               # « Transmission du planning d'exécution signé » : pour le signer, il lui faut son fichier
     groupe, libelle = PIECES.get(type_, ("fournir", ""))
     if not libelle or type_ == _QUALIFICATION:
         nom = piece.get("nom") or libelle or abreger(texte, demandees.NOM_MAX)
@@ -358,6 +364,7 @@ class ChecklistLine:
     demandee_par: frozenset[str] = frozenset()      # toutes les pièces qui la demandent
     du_sous_traitant: tuple[str, ...] = ()          # ce que le dossier demande de lui, en plus du DC4
     devis_accepte: bool = False                     # « … ou devis » : sans tableau de l'acheteur, l'entreprise remet le sien
+    devis: Optional[str] = None                     # « Devis détaillé par bâtiment » : il n'est demandé que sous ce nom
     comprise: Optional["ChecklistLine"] = None      # la déclaration sur l'honneur que ce formulaire comprend, et que son passage ne cite pas
 
     @property
@@ -454,6 +461,7 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
             source_page=getattr(r, "source_page", None) if excerpt else None,
             demandee_par=frozenset({getattr(r, "source_document", None) or ""}), du_sous_traitant=_du_sous_traitant(r),
             devis_accepte=lue.canonical_type == "dpgf" and demandees.devis_accepte((getattr(r, "piece", None) or {}).get("nom"), excerpt),
+            devis=_nom_du_devis((getattr(r, "piece", None) or {}).get("nom")) if lue.canonical_type == "dpgf" else None,
         )
         cle = _cle(lue)
         # Une pièce par lot identique à une commune est absorbée (pas de doublon).
@@ -475,6 +483,7 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
     _reunir_les_precisions(plan)
     _reunir_les_articles(plan)
     _reunir_les_assurances(plan)
+    _reunir_les_devis(plan)
     _laisser_au_memoire(plan, rows)
     _tenir_compte_des_formulaires(plan, declaration_a_remplir)
     for ligne in plan.lines:
@@ -532,7 +541,9 @@ _TRADUCTION = re.compile(r"traductions? .{0,20}francais\b(?! langue).*")
 # Ceux « du conducteur de travaux » et « du chef de chantier » se nomment à part.
 _CV = re.compile(r"(?:c ?v|curriculums?(?: vitaes?)?)(?: (?:intervenants?|equipes?|personnels?|personnes?|membres?|encadrement|salaries|moyens|humains?"
                  r"|chaque|ensemble|principa(?:l|ux)|affectee?s?|proposee?s?|dediee?s?|prevue?s?|chantier|travaux|marche))*")
-_LES_MEMES = ((_FICHES_TECHNIQUES, "fiches techniques"), (_TRADUCTION, "traduction"), (_CV, "cv"))
+# « … des salariés étrangers » au règlement, « … soumis à autorisation de travail » au CCAP : la liste de l'article D. 8254-2 du code du travail.
+_SALARIES_ETRANGERS = re.compile(r"listes? (?:nominatives? )?(?:salaries|travailleurs|personnels?|employes) etrangers?(?: (?:qu il emploie|employes|soumis|autorisation|a|travail|prevue?s?|article|code|\d+|r))*")
+_LES_MEMES = ((_FICHES_TECHNIQUES, "fiches techniques"), (_TRADUCTION, "traduction"), (_CV, "cv"), (_SALARIES_ETRANGERS, "salaries etrangers"))
 _PETITS_MOTS = re.compile(r"\b(?:l|d|le|la|les|de|du|des|un|une|et|ou|en|au|aux|sur)\b|[^a-z0-9]+")
 
 
@@ -626,16 +637,53 @@ _ASSURANCES = re.compile(r"(?:les |l['’]|une |des )?(?:attestations?|polices?|
                          r"(?: avec (?:la |les )?(?:mentions? (?:de |des |de la )?)?mises? a jour (?:de |des |de leurs )?cotisations?)?")
 
 
+# « Attestations d'assurances (RC et décennale) » : les deux, nommées d'un coup.
+_LES_DEUX_ASSURANCES = re.compile(r"(?P<generale>.*?\bassurances?(?: professionnelles?)?)\W+(?:{0}|{1})\W*".format(
+    *(rf"(?:de |en )?{un}(?:\W+|\W*(?:et|ou)\W+)(?:de |en |d['’]assurance )?{autre}" for un, autre in ((_RC, _DECENNALE), (_DECENNALE, _RC)))))
+
+
 def _reunir_les_assurances(plan: ChecklistPlan) -> None:
     """« Les attestations d'assurance » au règlement, la responsabilité civile et la décennale au CCAP : ce sont elles, et elles gardent la
-    demande la plus forte. Sans les deux, la demande générale garde sa ligne : elle dit plus que celle qui reste."""
-    for generale in [ligne for ligne in plan.lines if ligne.canonical_type == "autre" and ligne.quand and _ASSURANCES.fullmatch(_norm(ligne.label))]:
+    demande la plus forte. Sans les deux, la demande générale garde sa ligne, sauf si elle les nomme : elle en fait deux."""
+    for generale in [ligne for ligne in plan.lines if ligne.canonical_type == "autre" and ligne.quand]:
+        nom = _norm(generale.label)
+        nommees = _LES_DEUX_ASSURANCES.fullmatch(nom)
+        if not _ASSURANCES.fullmatch(nommees["generale"] if nommees else nom):
+            continue
         dites = {ligne.canonical_type: ligne for ligne in plan.lines
                  if ligne.canonical_type in ("rc_civile", "decennale") and ligne.scope in (None, generale.scope)}
+        for code in ("rc_civile", "decennale") if nommees else ():
+            if code not in dites:
+                groupe, libelle = PIECES[code]
+                dites[code] = replace(generale, group=groupe, canonical_type=code, label=libelle, merged_count=0)
+                plan.lines.insert(plan.lines.index(generale), dites[code])
         if len(dites) == 2:
             plan.lines.remove(generale)
             for rang, ligne in enumerate(dites.values()):
                 _absorber(ligne, replace(generale, merged_count=0 if rang else generale.merged_count))
+
+
+def _nom_du_devis(nom: Optional[str]) -> Optional[str]:
+    """« Devis détaillé (lots 14 et 15) » : « Devis détaillé » ; None si ce n'en est pas un."""
+    nom = re.sub(r"\s*\([^()]*\blots?\b[^()]*\)\s*$", "", nom or "")
+    return nom[:1].upper() + nom[1:] if _DEVIS.fullmatch(_norm(nom)) else None
+
+
+def _reunir_les_devis(plan: ChecklistPlan) -> None:
+    """« Pour les lots 14 et 15, aucune DPGF n'est fournie : un devis détaillé, obligatoire » au règlement, « devis détaillé » à l'acte d'engagement
+    et au CCTP : le tableau de prix du lot, une fois. Demandé à côté d'une DPGF ou d'un bordereau, c'est une pièce de plus : il garde sa ligne."""
+    def _tableaux(scope: Optional[str]) -> list[ChecklistLine]:
+        return [l for l in plan.lines if PIECES.get(l.canonical_type, ("",))[0] == "workflow" and (scope is None or l.scope in (None, scope))]
+
+    for ligne in [l for l in plan.lines if l.canonical_type == "autre" and l.quand == demandees.DEPOT and l.si is None and _nom_du_devis(l.label)]:
+        if all(l.devis for l in _tableaux(ligne.scope)):
+            nom, (ligne.group, ligne.label) = _nom_du_devis(ligne.label), PIECES["dpgf"]
+            ligne.canonical_type, ligne.devis = "dpgf", nom
+    for ligne in [l for l in plan.lines if l.devis]:
+        premiere = next(l for l in _tableaux(ligne.scope) if l.devis)
+        if premiere is not ligne and premiere.scope in (None, ligne.scope):
+            _absorber(premiere, ligne)
+            plan.lines.remove(ligne)
 
 
 def _laisser_au_memoire(plan: ChecklistPlan, exigences) -> None:
@@ -656,6 +704,7 @@ def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:
     ligne.merged_count += autre.merged_count
     ligne.demandee_par |= autre.demandee_par
     ligne.devis_accepte |= autre.devis_accepte
+    ligne.devis = max(ligne.devis, autre.devis, key=len) if ligne.devis and autre.devis else None       # demandé aussi comme DPGF : c'en est une
     ligne.du_sous_traitant = tuple(dict.fromkeys(ligne.du_sous_traitant + autre.du_sous_traitant))
     if ligne.canonical_type == _QUALIFICATION:
         ligne.label = _noms_des_certificats(ligne.label, autre.label)
@@ -664,11 +713,16 @@ def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:
     if autre.rang < ligne.rang:
         ligne.quand, ligne.si, ligne.text = autre.quand, autre.si, autre.text
         ligne.label = autre.label if ligne.canonical_type == CAHIER else ligne.label
-    elif ligne.source_excerpt:
+    elif ligne.source_excerpt and (ligne.rang < autre.rang or not _a_signer(autre) or _a_signer(ligne)):
         return
     if autre.source_excerpt:
         ligne.source_excerpt, ligne.source_exigence_id = autre.source_excerpt, autre.source_exigence_id
         ligne.source_document, ligne.source_page = autre.source_document, autre.source_page
+
+
+def _a_signer(ligne: ChecklistLine) -> bool:
+    """« Le planning d'exécution signé par l'entreprise » à une page, « le planning » à une autre : c'est la première qui le dit tout entier."""
+    return any(a_rendre_signee(type_, ligne.source_excerpt) for type_ in (ligne.canonical_type, f"{ligne.canonical_type}_template"))
 
 
 def _noms_des_certificats(deja: str, autre: str) -> str:

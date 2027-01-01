@@ -28,7 +28,7 @@ from typing import List, Optional
 
 from models.project import TEXTE_PROVISOIRE, TYPE_AE, types_portant
 from services import validite_offres
-from services.lots_cites import en_tete, lots_cites
+from services.lots_cites import en_tete, intitule, lots_cites
 from services.options_cochees import retenues
 from services.version_de_piece import recentes_d_abord
 
@@ -294,9 +294,9 @@ def _validite_des_offres(docs: List, jours) -> dict:
 def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[list] = None, lot: Optional[str] = None) -> dict:
     """La visite du site : obligatoire si l'analyse, un additif ou une pièce du dossier le dit ; la manquer fait écarter l'offre. Elle a toujours une
     valeur (« non mentionnée » en est une), et une source quand une pièce en parle. `jours` : le règlement en propose plusieurs ; `sans` : les
-    périodes où il n'en organise aucune ; `heures` : celle de chaque jour, quand le règlement l'écrit ; `limites` : jusqu'à quand elle se demande,
-    s'annonce (sans délai : « sur inscription »), et se fait. `conseillee`, `compte` : ce que l'acheteur en a répondu à un candidat, pour ce lot,
-    quand aucune pièce n'écrit qu'elle est obligatoire."""
+    périodes où il n'en organise aucune ; `exigee_pour` : les seuls lots pour qui il l'exige, quand celui-ci n'en est pas ;
+    `heures` : celle de chaque jour, quand le règlement l'écrit ; `limites` : jusqu'à quand elle se demande, s'annonce (sans délai : « sur
+    inscription »), et se fait. `conseillee`, `compte` : ce que l'acheteur en a répondu à un candidat, pour ce lot, quand aucune pièce n'écrit qu'elle est obligatoire."""
     from services import additifs, date_questions, visite
     dite = infos.get("visite_site") or {}
     details, visite_date = dite.get("details") or "", dite.get("date")
@@ -312,15 +312,18 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
     lue = lue or visite.lire(details)
     jour_dit = jour_lu or jour_dit
     visite_date = jour_dit.isoformat() if jour_dit else None if dits[0] else visite_date
+    confirmee = additifs.source(infos, "visite_site.obligatoire")
+    autres = None if confirmee else visite.pour_d_autres_lots(docs, lot)
     notee = _visite_notee(criteres)
-    if oui or lue and lue.statut == "obligatoire" and (oui is None or lue.net == visite.FERME):
+    if autres:
+        statut = "facultative"
+    elif oui or lue and lue.statut == "obligatoire" and (oui is None or lue.net == visite.FERME):
         statut = "obligatoire"
     elif lue and lue.statut == "aucune" and not visite_date:
         statut = "aucune"
     else:
         statut = "facultative" if lue or details or visite_date or notee else "non_mentionnee"
-    confirmee = additifs.source(infos, "visite_site.obligatoire")
-    reponse = visite.reponse_de_l_acheteur(docs, lot) if not (confirmee or lue and lue.net == visite.FERME) else None
+    reponse = visite.reponse_de_l_acheteur(docs, lot) if not (confirmee or lue and lue.net == visite.FERME and not autres) else None
     if reponse:
         statut = reponse.statut
     valeur = {"statut": statut, "date": visite_date}
@@ -344,7 +347,10 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
         valeur |= {cle: True for cle, dit in (("conseillee", reponse.conseillee), ("compte", reponse.compte)) if dit}
     elif lue and visite.conseillee(lue) and statut == "facultative":
         valeur["conseillee"] = True
-    if au_reglement and not confirmee:                    # le règlement la conseille, une autre pièce l'exige : les deux se disent
+    if autres and statut == "facultative":
+        valeur["exigee_pour"] = intitule(f"Lot {n}" for n in autres.lots).lower()
+        source = reponse and reponse.source or autres.source
+    elif au_reglement and not confirmee:                  # le règlement la conseille, une autre pièce l'exige : les deux se disent
         valeur["reglement"] = au_reglement.dit
     else:
         source = deplacee or confirmee or reponse and reponse.source or source

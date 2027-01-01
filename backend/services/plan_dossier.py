@@ -119,15 +119,15 @@ def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dic
     """(les listes de ce que le mémoire doit contenir et, en dernier, les sous-critères notés ; sa limite de pages), avec leur source."""
     pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
     lues = [*listes_du_memoire(pour_le_plan), *_prestations_supplementaires(project, lot, pour_le_plan)]
-    listes = _avec_les_notes(project, lues, pour_le_plan)
+    listes = _avec_les_notes(project, lues, pour_le_plan, lot)
     if sanction := trame_sanctionnee.phrase(t["texte"] for t in pour_le_plan if t["source"]["type"] == "champ" and t.get("plan", True)):
         listes = [{**liste, "sanction": sanction} for liste in listes]
     return listes, limite_de_pages(pour_la_longueur, lot, _fichiers(lues)) or _limite_des_chapitres(listes)
 
 
-def _avec_les_notes(project, listes: list[dict], textes: list[dict]) -> list[dict]:
+def _avec_les_notes(project, listes: list[dict], textes: list[dict], lot: str) -> list[dict]:
     reglement = (t for t in textes if t["source"]["type"] == "champ" and t.get("plan", True))
-    return [*_cadres_en_un(listes), plan_chapitres.liste_des_notes(criteres_du_projet(project), reglement)]
+    return [*_cadres_en_un(listes), plan_chapitres.liste_des_notes(criteres_du_projet(project), reglement, lot)]
 
 
 def _limite_des_chapitres(listes: list[dict]) -> Optional[dict]:
@@ -170,7 +170,7 @@ def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple
     pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
     cadres = [t for t in pour_la_longueur if t.get("cadre")]
     du_dossier = (limite_de_pages(pour_la_longueur, lot, _fichiers(listes_du_memoire(cadres)) if len(cadres) > 1 else ())
-                  or _limite_des_chapitres(_avec_les_notes(project, listes_du_memoire(pour_le_plan), pour_le_plan)))
+                  or _limite_des_chapitres(_avec_les_notes(project, listes_du_memoire(pour_le_plan), pour_le_plan, lot)))
     return limite_retenue(du_dossier, enregistre.longueur if enregistre else None), du_dossier
 
 

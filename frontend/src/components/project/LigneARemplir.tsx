@@ -59,6 +59,9 @@ export function sansLeNom(precision: string, nom: string): string {
 
 export const estTableauDePrix = (item: Pick<ChecklistItem, 'document_group'>): boolean => item.document_group === 'workflow'
 
+/** « Devis détaillé par bâtiment » : le prix que l'acheteur demande sans donner de tableau à remplir. */
+export const estDevis = (item: Pick<ChecklistItem, 'document_group' | 'details'>): boolean => estTableauDePrix(item) && /^(une? )?devis\b/i.test(item.details ?? '')
+
 /** L'état d'un tableau de prix, dans ses mots : il se remplit ; déposé, sa forme est vérifiée, relue par la personne, ou ni l'un ni l'autre. */
 function etatTableau(item: ChecklistItem, statut: StatutPiece): string {
   if (statut.code === 'a-joindre') return 'À remplir'
@@ -77,6 +80,7 @@ function provenance(item: ChecklistItem, prerempli: boolean, tableauFourni?: str
   if (item.modele_acheteur) return 'Modèle de l’acheteur, à lui demander s’il n’est pas dans le dossier'
   if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return `Modèle officiel (ministère de l’Économie)${prerempli ? ', prérempli par Synorix' : ''}`
   if (item.phase === 'attribution') return 'Document de l’acheteur, remis à l’entreprise retenue'
+  if (estDevis(item)) return 'À établir par vous'
   return estTableauDePrix(item) ? 'Aucune trame repérée dans le dossier\u00a0: demandez-la à l’acheteur, ou déposez votre propre tableau.' : 'À demander au maître d’ouvrage'
 }
 

@@ -105,7 +105,7 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   const [limitee] = pointsAVerifier({ visite_site: { value: { statut: 'facultative', date: null, limites: [
     { quoi: 'demande', delai: '8 jours calendaires', jours: 8 }, { quoi: 'visite', date: '2027-01-15' }] }, source: null } }, {}, [])
   assert.equal(limitee.precision, 'À demander au plus tard 8 jours calendaires avant la remise des offres. À faire au plus tard le vendredi 15 janvier 2027.')
-  const [assurances] = pointsAVerifier(null, { assurances_specifiques: ['Décennale', 'Responsabilité civile, dommages corporels compris'] }, [])
+  const [assurances] = pointsAVerifier(null, { assurances_specifiques: ['Décennale', 'Responsabilité civile, dommages corporels compris', 'Décennale (sous-traitants)'] }, [])
   assert.equal(assurances.valeur, 'Décennale\u00a0; Responsabilité civile, dommages corporels compris', 'une assurance peut porter une virgule')
   const proposee = (v: Record<string, unknown>) => pointsAVerifier({ visite_site: { value: { statut: 'obligatoire', ...v }, source: null } } as never, {}, [], new Date('2024-06-01')).find((p) => p.id === 'visite')?.valeur
   const deux = ['2024-07-11', '2024-07-18']
@@ -322,6 +322,16 @@ test('Ce que l’acheteur a répondu sur la visite se dit : recommandée, ou pri
   assert.equal(dite({ compte: true }), 'Facultative, mais prise en compte dans l’analyse des offres')
   assert.equal(dite({ conseillee: true }), 'Recommandée par l’acheteur')
   assert.equal(dite({ conseillee: true, notee: true }), 'Recommandée, et notée')
+})
+
+test('Une visite exigée pour d’autres lots : facultative pour celui-ci, et le règlement dit pour lesquels', () => {
+  const visite = (v: object) => ({ visite_site: { value: { statut: 'facultative' as const, date: null, exigee_pour: 'lots 1 à 7, 9 et 13', ...v }, source: null } })
+  const point = (v: object) => pointsAVerifier(visite(v), {}, []).find((p) => p.id === 'visite')
+  assert.equal(construireCarteAO({ projet: { name: 'AO inventé' }, champs: visite({}) }).find((f) => f.id === 'visite')?.valeur, 'Facultative pour ce lot')
+  assert.equal(point({})?.valeur, 'Facultative pour ce lot')
+  assert.equal(point({})?.precision, 'Le règlement ne l’exige que pour les lots 1 à 7, 9 et 13.')
+  assert.equal(point({ exigee_pour: 'lot 3' })?.precision, 'Le règlement ne l’exige que pour le lot 3.')
+  assert.equal(point({ notee: true })?.valeur, 'Facultative, mais notée')
 })
 
 test('Les pénalités : relevées, un lien vers leur seul détail ; sans montant relevé, la phrase qui le dit', () => {

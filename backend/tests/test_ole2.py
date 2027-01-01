@@ -218,3 +218,30 @@ def test_personne_d_autre_n_ouvre_un_xls():
     ailleurs = [f"{f.relative_to(BACKEND)}" for dossier in ("services", "routers", "tasks", "scripts") for f in (BACKEND / dossier).rglob("*.py")
                 if re.search(r"xlrd\.open_workbook\(|\bCompDoc\b|xlrd\.compdoc", f.read_text(encoding="utf-8")) and f.name != "lecture_xls.py"]
     assert ailleurs == []
+
+
+@pytest.mark.parametrize("textes", [3, 4_000], ids=["un bloc", "plusieurs blocs"])
+@pytest.mark.parametrize("accent", ["é", "œ"], ids=["un octet", "deux octets"])
+def test_un_classeur_qui_annonce_plus_de_textes_qu_il_n_en_contient_se_lit(textes, accent):
+    """Un logiciel d'économiste y écrit le nombre de cases de texte, répétitions comprises. Excel l'ouvre, et les treize tableaux de prix
+    d'un même dossier étaient dits « abîmés »."""
+    classeur = xlwt.Workbook()
+    feuille = classeur.add_sheet("LOT 01")
+    for i in range(textes):
+        feuille.write(i, 0, f"Ouvrage n{accent} {i}")
+        feuille.write(i, 1, "ens")
+    feuille.write_rich_text(1, 2, [("Fourniture", xlwt.easyfont("bold true")), " et pose"])       # un texte à deux écritures
+    sortie = io.BytesIO()
+    classeur.save(sortie)
+    octets = bytearray(sortie.getvalue())
+    ecrits = (2 * textes + 1).to_bytes(4, "little") + (textes + 2).to_bytes(4, "little")
+    assert octets.count(ecrits) == 1
+    place = octets.index(ecrits) + 4
+    octets[place:place + 4] = (2 * textes + 1).to_bytes(4, "little")
+    with pytest.raises(AssertionError):
+        xlrd.open_workbook(file_contents=bytes(octets), logfile=io.StringIO())
+
+    lues = next(feuilles_xls(ouvrir_xls(bytes(octets))))
+    assert lues.nrows == textes
+    assert [lues.cell_value(i, 0) for i in (0, textes - 1)] == [f"Ouvrage n{accent} 0", f"Ouvrage n{accent} {textes - 1}"]
+    assert (lues.cell_value(textes - 1, 1), lues.cell_value(1, 2)) == ("ens", "Fourniture et pose")

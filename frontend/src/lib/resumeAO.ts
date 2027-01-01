@@ -201,7 +201,7 @@ export function pointsAVerifier(
     points[passee ? 'unshift' : 'push']({
       id: 'visite', libelle: 'Visite du site',
       valeur: [statutVisite(v), joursDeVisite(v, maintenant) ?? (v.statut === 'obligatoire' ? 'date à planifier' : null)].filter(Boolean).join(', '),
-      precision: [passee && VISITE_PASSEE, v.reglement && VISITE_AU_REGLEMENT[v.reglement], limitesDeVisite({ limites: v.limites?.filter((l) => !passee || l.quoi !== 'annonce') }), joursSansVisite(v)].filter(Boolean).join(' ') || undefined,
+      precision: [passee && VISITE_PASSEE, v.reglement && VISITE_AU_REGLEMENT[v.reglement], v.exigee_pour && `Le règlement ne l’exige que pour ${/^lots/.test(v.exigee_pour) ? 'les' : 'le'} ${v.exigee_pour}.`, limitesDeVisite({ limites: v.limites?.filter((l) => !passee || l.quoi !== 'annonce') }), joursSansVisite(v)].filter(Boolean).join(' ') || undefined,
       source: champs?.visite_site?.source ?? null,
     })
   }
@@ -235,7 +235,8 @@ export function pointsAVerifier(
       precision: n.sans_elle ? 'Il peut aussi attribuer le marché sur les offres remises, sans négocier.' : undefined,
     })
   }
-  if (i.assurances_specifiques?.length) points.push({ id: 'assurances', libelle: 'Assurances demandées', valeur: i.assurances_specifiques.join('\u00a0; '), source: sourceParMots(exigences, /assurance/i) })
+  const assurances = (i.assurances_specifiques ?? []).filter((a) => !/sous-?\s?traitant/i.test(a)) // celles d'un sous-traitant n'engagent pas l'entreprise
+  if (assurances.length) points.push({ id: 'assurances', libelle: 'Assurances demandées', valeur: assurances.join('\u00a0; '), source: sourceParMots(exigences, /assurance/i) })
   return points
 }
 

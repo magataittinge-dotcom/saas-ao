@@ -29,6 +29,7 @@ def attacher(pieces: Iterable, lots: Optional[list]) -> dict:
     dits = {p.id: lots_de_la_piece(p) for p in pieces}
     dits.update({p.id: sans_intervalle(p, pieces, dits[p.id]) for p in pieces})
     dits.update(_numerotees(pieces, dits, lots or []))
+    dits.update(_intitulees(pieces, dits, lots or []))
     dits.update(_du_lot_zero(pieces, dits, lots or []))
     dits.update(_tous_sauf(pieces, lots or []))
     dits.update(_ccap_par_lot([p for p in toutes if p.type == "ccap"], lots or []))
@@ -43,7 +44,7 @@ def dans_sa_serie(piece, voisines: Iterable, lots: Optional[list]) -> list[str]:
     if not est_commune(piece.related_lots):
         return sans_intervalle(piece, pieces, piece.related_lots)
     dits = {p.id: p.related_lots for p in pieces}
-    return {**_numerotees(pieces, dits, lots or []), **_du_lot_zero([piece], dits, lots or []), **_tous_sauf([piece], lots or [])}.get(
+    return {**_intitulees(pieces, dits, lots or []), **_numerotees(pieces, dits, lots or []), **_du_lot_zero([piece], dits, lots or []), **_tous_sauf([piece], lots or [])}.get(
         piece.id, piece.related_lots)
 
 
@@ -88,10 +89,46 @@ def sans_intervalle(piece, voisines: Iterable, lots: list[str]) -> list[str]:
     return ecrits if entre <= {lot for v in voisines if v.id != piece.id and v.type == piece.type for lot in lots_ecrits(v.file_name or "")} else lots
 
 
+def _intitules(lots: list) -> dict[str, set[str]]:
+    """Par numéro de lot, les mots de son intitulé."""
+    return {numero: _mots(re.sub(r"(?i)^\s*lots?\s*\S+\s*[—–:-]", "", lot.get("nom") or ""))
+            for lot in lots if (numero := re.sub(r"^lot0*", "", str(lot.get("id") or "")))}
+
+
+def _intitulees(pieces: list, dits: dict, lots: list) -> dict:
+    """{id: [lot]} des pièces que leur nom dit par l'intitulé du lot, sans son numéro : « 25022_CCTP_DescriptifLotElectricite.pdf ». Tous les
+    mots écrits après « lot » sont ceux d'un seul lot, qui n'a pas déjà sa pièce. Sans le mot « lot » (« CCTP Électricité.pdf »), il faut en
+    plus qu'un autre lot se reconnaisse de même."""
+    intitules = _intitules(lots)
+    if len(intitules) < 2:
+        return {}
+    pris = {(p.type, lot) for p in pieces if not est_commune(dits[p.id]) for lot in dits[p.id]}
+    trouves, sans_le_mot = {}, defaultdict(dict)
+    for piece in pieces:
+        nom = re.sub(r"\.\w{2,4}$", "", piece.file_name or "")[:_NOM_MAX]
+        if not est_commune(dits[piece.id]) or lots_cites(nom) or dit_tous_les_lots(nom):
+            continue
+        jetons = _jetons(nom)
+        rang = max((i for i, jeton in enumerate(jetons) if jeton == "lot" or jeton in _MOTS_DE_PIECE), default=None)
+        if rang is None:
+            continue
+        mots = {jeton for jeton in jetons[rang + 1:] if len(jeton) > 2 and not jeton.isdigit() and jeton not in _MOTS_VIDES}
+        siens = [numero for numero, intitule in intitules.items() if mots and _communs(mots, intitule) == mots]
+        if len(siens) != 1 or (piece.type, siens[0]) in pris:
+            continue
+        if jetons[rang] == "lot":
+            trouves[piece.id] = siens
+        elif _numero(jetons) is None:       # « 01_CCTP_Peinture » : son numéro la range, ou en fait douter
+            sans_le_mot[piece.type][piece.id] = siens
+    for famille in sans_le_mot.values():
+        if len({numero for [numero] in famille.values()}) > 1:
+            trouves.update(famille)
+    return trouves
+
+
 def _numerotees(pieces: list, dits: dict, lots: list) -> dict:
     """{id: [lot]} des pièces communes, d'après leur série."""
-    intitules = {numero: _mots(re.sub(r"(?i)^\s*lots?\s*\S+\s*[—–:-]", "", lot.get("nom") or ""))
-                 for lot in lots if (numero := re.sub(r"^lot0*", "", str(lot.get("id") or "")))}
+    intitules = _intitules(lots)
     if len(intitules) < 2:
         return {}
     familles: dict = defaultdict(list)

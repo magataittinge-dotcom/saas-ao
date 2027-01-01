@@ -46,6 +46,23 @@ def test_le_nom_de_l_operation_devant_le_numero_ne_le_cache_pas():
     assert _attaches([*noms, "Cadre du BEFFROI.xlsx"]) == {} == _attaches(noms[:2])           # un nom d'une autre forme, ou deux noms : rien ne le dit
 
 
+@pytest.mark.parametrize("noms, attendus", [
+    (["CCTP - Lot n°01 VRD.pdf", "25022_PRO_ELE_CCTP_DescriptifLotFluides.pdf"], {1: ["6"]}),
+    (["CCTP Lot Charpente.pdf"], {0: ["4"]}),
+    (["CCTP Peinture.pdf", "CCTP Paysage.pdf", "CCTP commun.pdf"], {0: ["7"], 1: ["2"]}),
+    (["CCTP Peinture.pdf"], {}),                                                 # sans le mot « lot », un seul ne suffit pas
+    (["CCTP Lot Peinture - Paysage.pdf"], {}),                                   # deux lots
+    (["CCTP Lot Menuiseries intérieures.pdf"], {}),                              # un mot que l'intitulé n'a pas
+    (["CCTP - Lot n°06 Fluides.pdf", "CCTP Lot Fluides.pdf"], {}),               # il a déjà le sien
+    (["Plan lot Peinture.pdf"], {})])
+def test_l_intitule_du_lot_sans_son_numero(noms, attendus):
+    """Les cahiers de l'électricité et du chauffage, seuls sans numéro, étaient lus pour les treize autres lots."""
+    pieces = [_p(nom, "plan" if nom.startswith("Plan") else None, lots=lots_de_la_piece(_p(nom))) for nom in noms]
+    assert attacher(pieces, LOTS) == {noms[i]: lots for i, lots in attendus.items()}
+    for i, lots in attendus.items():
+        assert dans_sa_serie(pieces[i], [p for p in pieces if p is not pieces[i]], LOTS) == lots
+
+
 @pytest.mark.parametrize("noms", [
     ["1_RC.pdf", "3_CCTP.pdf", "4_DPGF.xlsx"],                                                  # la troisième pièce, pas le lot 3
     ["02_CCTP_Rénovation peinture.pdf"],                                                        # seule de sa série : rien à recouper

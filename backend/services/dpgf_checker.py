@@ -9,7 +9,7 @@ import math
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from itertools import combinations, islice, zip_longest
+from itertools import combinations, islice, takewhile, zip_longest
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
@@ -64,7 +64,8 @@ _PARTIE_EN_OPTION = re.compile(rf"^(?:tranches? optionnelles?|options?|variantes
 _SOUS_TOTAL_DE = re.compile(r"^(?:sous |s )?tota(?:l|ux)\b(?: (?:h ?t|hors taxes?|partiel|general|de|du|des|d|chapitre|poste|\d+)\b)*| (?:h ?t|hors taxes?)$")
 
 # Ce qu'une cellule dit sans nombre.
-_SANS_OBJET = re.compile(r"^(?:p ?m|pour memoire|memoire|sans objet|s ?o|neant|inclus\w*|compris\w*|offert\w*|gratuit\w*|voir|cf|hors lot|non concerne\w*)\b")
+_SANS_OBJET = re.compile(r"^(?:p ?m|pour memoire|memoire|sans objet|s ?o|neant|inclus\w*|compris\w*|offert\w*|gratuit\w*|voir|cf|hors lot|non concerne\w*"
+                         r"|i ?p ?u|y ?c(?: compris)?|y compris)\b")          # « IPU » : inclus dans les prix unitaires ; « yc » : y compris
 _NOTE = re.compile(r"^(?:localisations?|nota|n ?b|y compris)\b")     # sous un intitulé, avant sa ligne de quantité : ne la nomme pas
 _NE_PAS_CHIFFRER = re.compile(r"^ne pas (?:chiffrer|remplir|renseigner|completer)\b")
 _A_REMPLIR = re.compile(r"^(?:a (?:completer|remplir|renseigner|chiffrer|preciser|definir)|non chiffre\w*|n ?c)\b")
@@ -79,6 +80,8 @@ _A_L_ENTREPRISE = re.compile(r"\ba (?:completer|remplir|renseigner|preciser|indi
 _ERREUR = re.compile(r"#\S.*|Err\s?:\s?\d+")
 _SOMME_ECRITE = re.compile(r"\d\s*(?:€|eur)", re.IGNORECASE)                  # « [Non totalisé] 270.60 € »
 _PAS_UNE_UNITE = re.compile(r"\b(?:signature|cachet|signe|bon pour|[lv]u et (?:approuve|accepte|verifie)|fait a|recapitulati\w*|a reporter|report)\b|^(?:le|date|fait|nom)\b[\s.:_…]*$")
+_UN_ENSEMBLE = re.compile(r"^(?:ens\w*|e|f ?f?t?|fo?rf\w*|glob\w*|gl|lot)\b")          # l'unité d'un chapitre entier ; un mètre carré n'en est pas une
+_UNE_PIECE = re.compile(r"^(?:u|ut|un\w*|pi?e?ces?)\b")
 _NOMBRE_ECRIT = re.compile(r"[-+]?\d[\d\s.,]*(?=\s*(?:€|eur|h\.?\s?t\b|/|$))", re.IGNORECASE)
 
 
@@ -393,6 +396,16 @@ def _montant_deplace(ligne: list, colonnes: _Colonnes, genre: Optional[str], du_
     return j if j in colonnes.unites or j == du_recapitulatif or genre in ("total ht", "tva", "ttc") else None
 
 
+def _vider_les_quantites_a_etablir(lignes: List[list], colonnes: _Colonnes) -> None:
+    """Une colonne de quantités où l'acheteur n'a mis que des zéros est à remplir par l'entreprise : elle se lit comme vide. Un zéro parmi des
+    quantités dit, lui, qu'il n'y a rien à chiffrer."""
+    for j in set(colonnes.mesures) - set(colonnes.unites):
+        ecrites = [(ligne, n) for ligne in lignes if j < len(ligne) and (n := _nombre(ligne[j])) is not None]
+        if len(ecrites) >= 2 and not any(n for _, n in ecrites):
+            for ligne, _ in ecrites:
+                ligne[j] = None
+
+
 # ─── Un onglet ────────────────────────────────────────────────────────────────────
 
 def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Optional[_Onglet]:
@@ -416,6 +429,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     i += colonnes.hauteur
     if i < len(lignes) and _numerote_les_colonnes(lignes[i]):
         i += 1
+    _vider_les_quantites_a_etablir(lignes[i:], colonnes)
     while i < len(lignes):
         ligne, numero = lignes[i], i + 1
         i += 1
@@ -427,6 +441,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
             if (autre := _colonnes(lignes, i - 1, stricte=True)) is not None:
                 colonnes = autre
                 i += autre.hauteur - 1
+                _vider_les_quantites_a_etablir(lignes[i:], colonnes)
                 continue
 
         ligne += [None] * (max(colonnes.mesures + colonnes.unitaires + colonnes.montants) + 1 - len(ligne))
@@ -475,7 +490,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
             a_chiffrer = False
         elif hors_prix and rangee.numero_de_prix.startswith(f"{hors_prix}.") and not any(chiffres + nombres):
             a_chiffrer = False
-        if a_chiffrer and not any(chiffres + nombres) and (_titre_du_suivant(ligne, lignes[i:i + 1], colonnes) or _est_une_consigne(ligne, colonnes)):
+        if a_chiffrer and not any(chiffres + nombres) and (_titre_des_suivantes(ligne, lignes[i:], colonnes) or _est_une_consigne(ligne, colonnes)):
             a_chiffrer = False                                  # « 1.2.1 Sécurité | ens | 1 », puis « 1.2.1.1 » : ses lignes portent les prix
         if not a_chiffrer:                                      # un titre, une note, un forfait sans unité
             for j, montant in additionnes.items():
@@ -591,15 +606,26 @@ def _numero(ligne: list, colonnes: _Colonnes) -> str:
     return ""
 
 
-def _titre_du_suivant(ligne: list, suivante: List[list], colonnes: _Colonnes) -> bool:
-    """La ligne suivante porte-t-elle un numéro de la même famille (« 1.2.1 », puis « 1.2.1.1 » ; « AR-3 », puis « AR-3a ») ?"""
-    if not suivante:
+def _titre_des_suivantes(ligne: list, suivantes: List[list], colonnes: _Colonnes) -> bool:
+    """Les lignes suivantes portent-elles un numéro de la même famille (« 1.2.1 », puis « 1.2.1.1 » ; « AR-3 », puis « AR-3a ») ?
+
+    « Cloison, m² », puis « Plus-value pour plaques hydrofuges, m² » ; « Ascenseur, u », dont la suite décrit la cabine : ceux-là se chiffrent."""
+    if not suivantes:
         return False
-    ici, repere, apres = _numero(ligne, colonnes), _repere(ligne, colonnes), suivante[0]
+    ici, repere, apres = _numero(ligne, colonnes), _repere(ligne, colonnes), suivantes[0]
     if ici and _numero(apres, colonnes).startswith(f"{ici}."):
-        return True
+        unites = [norm(t) for t in _mots([v for j, v in enumerate(ligne) if j in colonnes.mesures])]
+        chiffrees = [l for l in takewhile(lambda l: _numero(l, colonnes).startswith(f"{ici}."), suivantes)
+                     if _a_une_mesure([v for j, v in enumerate(l) if j in colonnes.mesures])]
+        if chiffrees and not _a_un_montant(ligne, colonnes) and all(_a_un_montant(l, colonnes) for l in chiffrees):
+            return True             # leurs cases de montant calculent, la sienne est vide
+        return bool(chiffrees) and all(_UN_ENSEMBLE.match(u) or (_UNE_PIECE.match(u) and len(chiffrees) > 1) for u in unites)
     return (repere[-1:].isdigit() and re.fullmatch(rf"{re.escape(repere)}[-. ]?[a-z]", _repere(apres, colonnes)) is not None
             and _a_une_mesure([v for j, v in enumerate(apres) if j in colonnes.mesures]))       # « 9 », puis « 9.L | Localisation : … » : une note
+
+
+def _a_un_montant(ligne: list, colonnes: _Colonnes) -> bool:
+    return any(j < len(ligne) and ligne[j] not in (None, "") for j in colonnes.montants)
 
 
 def _repere(ligne: list, colonnes: _Colonnes) -> str:
