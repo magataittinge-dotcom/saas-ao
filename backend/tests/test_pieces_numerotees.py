@@ -2,6 +2,7 @@
 
 Tribunal, dentisterie, musée : dix cahiers des charges lus pour un lot, neuf tableaux de prix demandés à l'entreprise. Noms inventés, de même
 forme."""
+import re
 from types import SimpleNamespace as N
 
 import pytest
@@ -261,3 +262,41 @@ def test_un_cahier_qui_titre_plusieurs_lots_reste_a_tous():
 def test_une_piece_titree_arrivee_apres_rejoint_son_lot():
     piece = _p("CCTP_03_Salle.pdf", texte="CCTP – Lot : Ventilation\nGénéralités")
     assert dans_sa_serie(piece, [], _SALLE) == ["6"]
+
+
+# ── L'acheteur a décalé ses numéros ──
+
+LOGEMENTS = [{"id": f"lot{i}", "nom": f"Lot {i:02d} — {nom}"} for i, nom in enumerate(
+    ["Ravalement - ITE", "Étanchéité", "Cloisons sèches - isolation", "Peinture", "Électricité", "Plomberie – chauffage"], start=1)]
+JUSTES = ("LOT 05_CCTP ELEC_ind2.pdf", "LOT 06_CCTP PLOMBERIE-VENTILATION_ind2.pdf")
+DECALES = ("LOT04_DPGF ELEC.xlsx", "LOT05_DPGF CHAUFFAGE-VENTILATION-PLOMBERIE.xlsx")
+
+
+def _numerotes(*noms, lots=LOGEMENTS):
+    """Des pièces déjà rangées sous le numéro que porte leur nom."""
+    return attacher([_p(nom, lots=[str(int(re.search(r"\d+", nom)[0]))]) for nom in noms], lots)
+
+
+def test_un_tableau_de_prix_numerote_de_travers_va_au_lot_de_son_intitule():
+    """Le chauffage arrivait chez l'électricien, et le peintre recevait l'électricité."""
+    assert _numerotes(*JUSTES, *DECALES) == {DECALES[0]: ["5"], DECALES[1]: ["6"]}
+    assert _numerotes(JUSTES[0], DECALES[0]) == {DECALES[0]: ["5"]}         # le cahier bien numéroté le confirme
+    assert _numerotes(*DECALES) == {DECALES[0]: ["5"], DECALES[1]: ["6"]}   # deux tableaux, le même décalage
+
+
+@pytest.mark.parametrize("noms", [
+    DECALES[:1],                                                                            # seul : rien ne dit qui a raison
+    ("LOT 03_CCTP Cloisons isolation.pdf", "LOT01_DPGF Isolation façade.xlsx"),             # le métier du lot 1, sous d'autres mots
+    ("LOT 03_CCTP Cloisons isolation.pdf", "LOT04_DPGF Isolation peinture.xlsx"),           # un mot de son propre lot
+    (*JUSTES, "LOT02_DPGF Électricité plomberie.xlsx"),                                     # deux autres lots s'y reconnaissent
+    ("LOT 05_CCTP ELEC.pdf", "LOT04_DPGF ind2.xlsx"),                                       # aucun mot
+    ("LOT04_DPGF ELEC.xlsx", "LOT02_DPGF Chauffage.xlsx"),                                  # deux écarts différents
+])
+def test_dans_le_doute_le_numero_reste_celui_du_nom(noms):
+    assert _numerotes(*noms) == {}
+
+
+def test_un_tableau_arrive_apres_la_recherche_des_lots_rejoint_aussi_le_sien():
+    voisines = [_p(JUSTES[0], lots=["5"]), _p(JUSTES[1], lots=["6"])]
+    assert dans_sa_serie(_p(DECALES[0], lots=["4"]), voisines, LOGEMENTS) == ["5"]
+    assert dans_sa_serie(_p("LOT04_DPGF Peinture.xlsx", lots=["4"]), voisines, LOGEMENTS) == ["4"]

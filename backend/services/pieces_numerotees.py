@@ -12,6 +12,7 @@ from models.project import types_portant
 from services.document_tagger import LOT_ZERO, PIECES_D_UN_LOT, est_commune, lots_de_la_piece, rattache_au_lot
 from services.lots_cites import dit_tous_les_lots, lots_cites, lots_ecrits, lots_exclus
 from services.sans_accents import sans_accents
+from services.veille.metiers import deduire_metiers
 
 _MOTS_DE_PIECE = frozenset("cctp ccp cctc dpgf cdpgf bpu dqe bordereau devis".split())
 _MOTS_VIDES = _MOTS_DE_PIECE | frozenset("lot lots dce pro exe act apd ind des les aux pour sur avec travaux marche piece pieces cadre".split())
@@ -38,6 +39,7 @@ def attacher(pieces: Iterable, lots: Optional[list]) -> dict:
     dits.update(_titrees(pieces, dits, lots or []))
     dits.update(_du_lot_zero(pieces, dits, lots or []))
     dits.update(_tous_sauf(pieces, lots or []))
+    dits.update(_mal_numerotees(pieces, dits, lots or []))
     dits.update(_ccap_par_lot([p for p in toutes if p.type == "ccap"], lots or []))
     return {p.id: dits[p.id] for p in toutes if p.id in dits and list(p.related_lots or []) != dits[p.id]}
 
@@ -47,9 +49,9 @@ def dans_sa_serie(piece, voisines: Iterable, lots: Optional[list]) -> list[str]:
     if piece.type not in PIECES_D_UN_LOT:
         return piece.related_lots
     pieces = [piece, *(v for v in voisines if v.id != piece.id and v.type in PIECES_D_UN_LOT)]
-    if not est_commune(piece.related_lots):
-        return sans_intervalle(piece, pieces, piece.related_lots)
     dits = {p.id: p.related_lots for p in pieces}
+    if not est_commune(piece.related_lots):
+        return _mal_numerotees(pieces, dits, lots or []).get(piece.id) or sans_intervalle(piece, pieces, piece.related_lots)
     return {**_titrees([piece], dits, lots or []), **_intitulees(pieces, dits, lots or []), **_numerotees(pieces, dits, lots or []), **_du_lot_zero([piece], dits, lots or []), **_tous_sauf([piece], lots or [])}.get(
         piece.id, piece.related_lots)
 
@@ -130,6 +132,35 @@ def _intitulees(pieces: list, dits: dict, lots: list) -> dict:
         if len({numero for [numero] in famille.values()}) > 1:
             trouves.update(famille)
     return trouves
+
+
+def _mal_numerotees(pieces: list, dits: dict, lots: list) -> dict:
+    """{id: [lot]} des pièces qui portent le numéro d'un lot et l'intitulé d'un autre : « LOT07_DPGF ELEC.xlsx » quand l'électricité est
+    le lot 8, parce qu'un lot ajouté après coup a décalé les numéros. L'entreprise du lot 8 recevait le tableau de prix du chauffage.
+
+    L'intitulé l'emporte si rien ne relie le nom au lot de son numéro, qu'un seul autre lot s'y reconnaît, et qu'une autre pièce le
+    confirme : bien numérotée, elle porte les mêmes mots (« LOT 08_CCTP ELEC »), ou décalée d'autant."""
+    intitules = _intitules(lots)
+    metiers = {numero: _metiers(" ".join(mots)) for numero, mots in intitules.items()}
+    justes, decalees = defaultdict(set), {}
+    for piece in pieces:
+        nom = re.sub(r"\.\w{2,4}$", "", piece.file_name or "")[:_NOM_MAX]
+        numero, mots = dits[piece.id][0] if len(dits[piece.id]) == 1 else None, _mots(nom)
+        if numero not in intitules or [str(lot) for lot in lots_cites(nom)] != [numero]:
+            continue
+        communs = {autre: mots_communs for autre, intitule in intitules.items() if (mots_communs := _communs(mots, intitule))}
+        if numero in communs:
+            justes[numero] |= communs[numero]
+        elif len(communs) == 1 and not _metiers(" ".join(mots)) & metiers[numero]:
+            [(sien, siens)] = communs.items()
+            decalees[piece.id] = numero, sien, siens
+    ecarts = Counter(int(sien) - int(numero) for numero, sien, _ in decalees.values() if (numero + sien).isdigit())
+    return {id_: [sien] for id_, (numero, sien, siens) in decalees.items()
+            if _communs(siens, justes[sien]) or (numero + sien).isdigit() and ecarts[int(sien) - int(numero)] > 1}
+
+
+def _metiers(texte: str) -> set[str]:
+    return set(deduire_metiers(None, None, texte)) - {"autre"}
 
 
 def _titrees(pieces: list, dits: dict, lots: list) -> dict:
