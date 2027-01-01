@@ -22,13 +22,15 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
-from services.listes_texte import fond, sans_etiquette
+from services.listes_texte import CLASSE_PUCES, fond, sans_etiquette
+from services.lots_cites import lots_cites
 from services.memoire_criteres import _THEMES, _racines, _racines_precises, detailles, id_du_critere, unites_precises
-from services.parties_annoncees import MAX_EXTRAIT, VERBE_DE_TETE, libelle
+from services.parties_annoncees import MAX_DETAILS, MAX_EXTRAIT, VERBE_DE_TETE, libelle
 from services.plan_memoire import (
     MAX_CHAPITRES, MAX_TITRE, NOTE, _partie, _partie_d_une_attendue, parties_de_base, rattacher_criteres, redit_un_chapitre, titres_demandes,
     valider,
 )
+from services.signature_demandee import sans_dire_signe
 from services.sujets_memoire import Sujet, dans_le_temps, sujets
 
 _MIN_RUBRIQUES = 3                          # une liste plus courte ne fait pas un plan ; deux suffisent à un cadre joint
@@ -46,7 +48,7 @@ _CANDIDAT = re.compile(
 _ENTREE = re.compile(
     r"(?:(?:une?|des|les|la)\s)?(?:notes?|indications?|precisions?|informations?|renseignements?|explications?|elements?)\s"
     r"(?:\w+\s){0,2}?(?:concernant|indiquant|precisant|decrivant|presentant|detaillant|expliquant|relati(?:f|ve)s?\s(?:a|aux?)|sur|"
-    r"suite\s(?:a|aux?)|quant\s(?:a|aux?))\s|la\spresentation\sd'une\s(?=liste\s)|(?:la\s)?completude\s(?:du\s|des\s|de\s(?:la\s|l')|d')")
+    r"suite\s(?:a|aux?)|quant\s(?:a|aux?))\s|la\spresentation\sd'une\s(?=liste\s)|(?:la\s)?(?:completude|transmission|fourniture|remise)\s(?:du\s|des\s|de\s(?:la\s|l')|d')")
 _PRECISE = r"\s(?:indiquant|precisant|explicitant|decrivant|detaillant|avec|notamment|y\scompris)\s"
 _DETAIL = re.compile(rf",{_PRECISE}")
 _COUPE = re.compile(rf"\s*[,(;]|{_PRECISE}|\sainsi\sque\s"
@@ -87,6 +89,7 @@ def titre_court(libelle: str, exact: bool = False) -> str:
             titre = titre[:m.start()] + titre[m.end():]
         titre = _PRECISION.sub("", _ENUMERATION.sub("", titre))
         titre = re.sub(r"\b(?:à|de) ses (?=\w)", lambda dit: _POSSESSIF[dit.group(0)], titre)
+        titre = sans_dire_signe(titre)          # « Transmission du planning d'exécution signé par l'entreprise » : « Planning d'exécution »
     if titre.endswith("…") or len(titre) > (_EXACT_LONG if exact else _TITRE_LONG):
         plie = fond(titre)
         incise = _INCISE.search(plie, 25)
@@ -110,15 +113,40 @@ def titre_court(libelle: str, exact: bool = False) -> str:
 # ── La liste qui donne les chapitres ──────────────────────────────────────────
 
 _POINTS = re.compile(r"\d\s*(?:%|/|pts?\b|points?\b)|\bsur\s+\d|(?<![.…\s])\s+\d{1,3}$", re.I | re.M)      # pas « Délai ........ 6 » d'un sommaire
+_LIGNES_DESSOUS = 24                        # douze points, sur deux lignes chacun
 _LIGNES_D_UN_NOM = 3                        # un sous-critère s'écrit sur trois lignes au plus
 _MOTS_RETROUVES = 0.75                      # l'analyse abrège parfois son nom : les trois quarts de ses mots le retrouvent
 
 
-def _sources_des_notes(noms: list[str], textes: Iterable[dict]) -> list[dict]:
+_PUCE = re.compile(rf"(?:[{CLASSE_PUCES}]|o(?=\s))\s*(?=\w)")
+_UN_LOT, _UN_CRITERE = re.compile(r"\blots?\b", re.I), re.compile(r"(?:le |sous[- ]?)?crit[eè]re\b", re.I)
+_SON_TITRE = re.compile(r"\W*(?:(?:sous[- ]?)?crit[eè]re\b|\d)", re.I)            # « 1.3 Techniques et fiches produits », et non « - Fiches techniques des produits »
+
+
+def _dit_dessous(note: str, lignes: list[str], noms: list[frozenset[str]], lot: str | None) -> list[str]:
+    """« 1.2 Moyens humains : » puis « - Personne référente au chantier », « - CV de l'équipe chantier » : ce que l'acheteur note sous ce titre,
+    sans ce qu'il ne note que pour d'autres lots. Une puce qui a ses propres points, ou la même que celle du titre, est un autre sous-critère."""
+    dits: list[str] = []
+    for ligne in lignes:
+        if puce := _PUCE.match(ligne):
+            dit = ligne[puce.end():]
+            racines = _racines(dit)
+            if puce[0][0] == note[:1] or _POINTS.search(dit) or _UN_CRITERE.match(dit) or any(len(r & racines) >= _MOTS_RETROUVES * len(r) for r in noms):
+                break
+            dits.append(dit)
+        elif dits and re.match(r"[a-zà-öø-ÿ(]", ligne):              # la suite de la puce
+            dits[-1] += " " + ligne
+        else:
+            break
+    numero = next(iter(lots_cites(lot or "")), None)
+    return [dit for dit in dits if not (numero and _UN_LOT.search(dit) and (cites := lots_cites(dit)) and numero not in cites)]
+
+
+def _sources_des_notes(noms: list[str], textes: Iterable[dict], lot: str | None = None) -> list[tuple[dict, list[str]]]:
     """Pour chaque sous-critère, le passage où l'acheteur le note : les lignes qui en portent le plus de mots, avec leurs points de
-    préférence. Sans pièce si aucune ne les porte."""
-    trouves: list[tuple[tuple, dict]] = [((_MOTS_RETROUVES,), {"document": None, "page": None, "extrait": ""})] * len(noms)
-    cherchees = [_racines(nom) for nom in noms]
+    préférence. Sans pièce si aucune ne les porte. Puis les points qu'il énumère dessous."""
+    trouves: list[tuple[tuple, dict, list[str]]] = [((_MOTS_RETROUVES,), {"document": None, "page": None, "extrait": ""}, [])] * len(noms)
+    cherchees = [courtes if len(courtes := _racines(nom.partition("(")[0])) > 1 else _racines(nom) for nom in noms]
     utiles = frozenset().union(*cherchees)
     for x in textes:
         lignes = [(ligne.strip(), _racines(ligne) & utiles) for ligne in x["texte"].split("\n") if ligne.strip()]
@@ -128,10 +156,11 @@ def _sources_des_notes(noms: list[str], textes: Iterable[dict]) -> list[dict]:
                 passage = "\n".join(ligne for ligne, _racines_ in lignes[i:i + n])[:MAX_EXTRAIT]
                 points = bool(_POINTS.search(passage))
                 for k, racines in enumerate(cherchees):
-                    rang = (len(racines & portees) / len(racines), points, -n)
+                    rang = (len(racines & portees) / len(racines), bool(_SON_TITRE.match(passage)), len(racines & lignes[i][1]), points, -n)
                     if rang > trouves[k][0] and racines & lignes[i][1]:
-                        trouves[k] = (rang, {**x["source"], "extrait": passage})
-    return [{**source, "type": NOTE} for _rang, source in trouves]
+                        trouves[k] = (rang, {**x["source"], "extrait": passage}, [ligne for ligne, _racines_ in lignes[i + n:i + n + _LIGNES_DESSOUS]])
+    return [({**source, "type": NOTE}, _dit_dessous(source["extrait"], suite, [r for r in cherchees if r != siennes], lot))
+            for (_rang, source, suite), siennes in zip(trouves, cherchees)]
 
 
 _ENTRE_PARENTHESES = re.compile(r"\(([^()]{20,})\)?\s*$")
@@ -148,13 +177,18 @@ def points_enumeres(nom: str) -> list[str]:
     return dits
 
 
-def liste_des_notes(criteres: Any, textes: Iterable[dict] = ()) -> dict:
+def liste_des_notes(criteres: Any, textes: Iterable[dict] = (), lot: str | None = None) -> dict:
     """Les sous-critères que le règlement note, hors prix, à la forme d'une liste de ``parties_annoncees.listes_du_memoire`` : ils font le
-    plan quand ils détaillent l'essentiel de la note (``plan``). ``textes`` : ceux du règlement et de ses additifs, où l'acheteur les écrit."""
+    plan quand ils détaillent l'essentiel de la note (``plan``). ``textes`` : ceux du règlement et de ses additifs, où l'acheteur les écrit,
+    avec les points qu'il énumère dessous, sauf ceux des autres lots que ``lot``."""
     unites = unites_precises(criteres)[:MAX_CHAPITRES]
-    parties = {(i := id_du_critere(critere, nom)): {
-        "id": i, "libelle": libelle(sans_etiquette(nom)) or nom[:MAX_TITRE], "numero": "", "details": "", "poids": poids, "source": source,
-        "sous": [{"id": f"{i}_{rang}", "libelle": dit, "numero": "", "details": "", "case": False, "source": source} for rang, dit in enumerate(points_enumeres(nom), 1)]} for (critere, nom, poids), source in zip(unites, _sources_des_notes([nom for _c, nom, _p in unites], textes))}
+    parties = {}
+    for (critere, nom, poids), (source, dessous) in zip(unites, _sources_des_notes([nom for _c, nom, _p in unites], textes, lot)):
+        i = id_du_critere(critere, nom)
+        points = [dit for brut in dessous if (dit := libelle(brut))] or points_enumeres(nom)
+        parties[i] = {"id": i, "libelle": libelle(sans_etiquette(nom)) or nom[:MAX_TITRE], "numero": "", "details": "\n".join(f"- {dit}" for dit in dessous)[:MAX_DETAILS],
+                      "poids": poids, "source": source,
+                      "sous": [{"id": f"{i}_{rang}", "libelle": dit, "numero": "", "details": "", "case": False, "source": source} for rang, dit in enumerate(points, 1)]}
     en_sous_criteres = any(n >= 2 for n in Counter(critere for critere, nom, _poids in unites if nom != critere).values())
     return {"cadre": False, "plan": en_sous_criteres and len(parties) >= _MIN_RUBRIQUES and detailles(criteres), "memoire": True, "jointes": False, "notes": True,
             "parties": list(parties.values())}
