@@ -50,6 +50,7 @@ def test_le_calendrier_se_lit_la_ou_le_memoire_parle_du_delai():
     ("Phase (semaines)", [("Préparation (S1 à S4, mars 2027)", "Constat d'huissier"), ("Tronçon 1 – S5 à S6", "Dépose, pose"), ("S7 à S8 : tronçon 2", "Mêmes opérations")],
      ["Préparation", "Tronçon 1", "tronçon 2"]),
     ("Étapes et semaines", [("S1 à S4", "Préparation"), ("S5 (mars)", "Dépose"), ("Repose, semaines 6 à 8", "Pose")], ["Préparation", "Dépose", "Repose"]),
+    ("Semaines de travaux", [("de S1 à S4", "Préparation"), ("le S5", "Dépose"), ("S6 à S8", "Repose")], ["Préparation", "Dépose", "Repose"]),
     ("Semaines", [("S1 à S4 (hors congés)", "Préparation"), ("S5, intempéries comprises", "Dépose"), ("S6", "Repose")], ["Préparation", "Dépose", "Repose"]),
 ])
 def test_une_phase_ecrite_avec_ses_semaines_garde_son_nom(colonne, rangees, noms):

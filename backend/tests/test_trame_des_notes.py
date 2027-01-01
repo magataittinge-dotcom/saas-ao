@@ -132,6 +132,15 @@ def test_ce_que_borne_la_ligne(avant, apres, nom, rangs):
     assert (dite["nom"], [dite["id"], *dite["avec"]]) == (nom, [liste["parties"][k]["id"] for k in rangs])
 
 
+def test_un_chapitre_deja_limite_garde_sa_limite():
+    """« Préservation du milieu », « 1 page maximum » dessous, puis « Partie limitée à 2 pages » sous tout le critère : une seule des deux s'applique."""
+    liste = _liste(TRAME)
+    borne = {**liste["parties"][4], "details": "1 page maximum"}
+    parties = [*liste["parties"][:4], borne, *liste["parties"][5:]]
+    chapitres = limite_par_chapitre(parties, pc.titre_court, liste["ensembles"])["chapitres"]
+    assert [(c["id"], c["pages"], c["avec"]) for c in chapitres] == [(borne["id"], 1, [])]
+
+
 @pytest.mark.parametrize("ligne", ["Le CV du conducteur tient en 1 page maximum", "Le mémoire est limité à 30 pages", "Partie limitée à quelques lignes"])
 def test_une_autre_longueur_ne_borne_pas_la_partie(ligne):
     liste = _liste(TRAME.replace("Partie limitée à 2 pages dans le mémoire (maximum annexes comprises).", f"{ligne}."))

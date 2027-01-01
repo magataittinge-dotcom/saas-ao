@@ -143,6 +143,8 @@ def test_le_total_ecrit_seulement_au_recapitulatif_se_relit_aussi(lire):
         "Le total de la ligne 4 de l'onglet « Récap DQE » compte au moins 2 fois chacune des 3 lignes qu'il additionne"]
     assert lire(*EN_CHAPITRES, Récap_DQE=_recap("=DPGF!F9", "=DPGF!F10", total="=F2+F3+F3")) == [
         "Le total de la ligne 4 de l'onglet « Récap DQE » compte plusieurs fois les lignes 6 à 8"]
+    assert lire(*EN_CHAPITRES, Récap_DQE=_recap("=DPGF!F9", "=DPGF!F10", total="=F2+F2+F3+F3+F3")) == [
+        "Le total de la ligne 4 de l'onglet « Récap DQE » compte au moins 2 fois chacune des 5 lignes qu'il additionne"]
 
 
 def test_au_recapitulatif_un_autre_total_reprend_ce_que_le_premier_laisse(lire):
@@ -150,6 +152,8 @@ def test_au_recapitulatif_un_autre_total_reprend_ce_que_le_premier_laisse(lire):
     tranches = [*_recap("=DPGF!F10", total="=F2"), ["2", "Chapitre 2", None, None, None, "=DPGF!F9"], _total("=F4", "Montant total HT tranche 2")]
     assert lire(*EN_CHAPITRES, Récap=tranches) == []
     assert lire(*FACADE, _total("=SUM(F3:F8)"), Récap=_recap("=DPGF!F3", "=DPGF!F4")) == []
+    a_ses_prix = [*FACADE, _total("=SUM(F3:F8)+DPGF!F9+DPGF!F6+DPGF!F7")]
+    assert lire(*EN_CHAPITRES, Lot_2=a_ses_prix) == []                                            # il chiffre autre chose : pas un récapitulatif
     assert lire(*EN_CHAPITRES, Récap=_recap("=DPGF!F3", "=DPGF!F4")) == []                       # deux lignes sur cinq : ce n'est pas son total
     assert lire(*EN_CHAPITRES, Options=_recap("=DPGF!F10", "=DPGF!F10", total="=F2")[:-1] + [_total("=F2", "Total HT des options")]) == []
 
