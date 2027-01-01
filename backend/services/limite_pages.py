@@ -233,6 +233,7 @@ _SANS_SUJET = re.compile(                                                       
 # « Ce plan d'actions environnementales (2 pages maximum) », dans le cadre qui s'intitule ainsi
 _CE_NOM = re.compile(rf"\W*{_ENTREE}(?:cet?|cette|l[ea] presente?) (?=(?P<nom>[a-z][^.;:(]*))")
 _LETTRES_SEULES = re.compile(r"[a-z]+")
+_TITRE_DE_CE_MEMOIRE = r"^[^\w\n]{{0,9}}(?:(?:trame|modele|cadre)s? (?:d[eu] )?){{0,2}}{}[^\w\n]*$"
 _TITRE = 1_500               # où se lit le titre d'un cadre, depuis son début
 _MOTS_DU_TITRE = 3
 
@@ -275,7 +276,10 @@ def _sujet(devant: str, apres: str, second: bool, cadre: bool = False) -> _Sujet
 
 
 def _se_nomme(t: Texte, devant: str) -> bool:
-    """La phrase d'un cadre parle de lui par son titre."""
+    """La phrase d'un cadre parle de lui par son titre ; « Le mémoire environnemental ne devra pas dépasser 3 pages », sous « CADRE DE MÉMOIRE
+    ENVIRONNEMENTAL »."""
+    if autre := next((n["autre_memoire"] for n in _NOM.finditer(devant) if n["autre_memoire"]), None):
+        return re.search(_TITRE_DE_CE_MEMOIRE.format(re.escape(autre)), t.plie[:_TITRE], re.M) is not None
     m = _CE_NOM.match(devant)
     mots = _LETTRES_SEULES.findall(m["nom"])[:_MOTS_DU_TITRE] if m else []
     return len(mots) == _MOTS_DU_TITRE and any(_LETTRES_SEULES.findall(ligne[:120])[:_MOTS_DU_TITRE] == mots for ligne in t.plie[:_TITRE].split("\n"))
@@ -407,12 +411,12 @@ def _lues(t: Texte, second: bool, cadre: bool) -> list[_Lue]:
 
 
 def _retenue(t: Texte, lues: list[_Lue], lot: frozenset[str]) -> _Lue | None:
-    """Celle du lot, à défaut celle de tous ; la plus sûre ; entre deux valeurs, la plus petite."""
+    """Celle du lot, à défaut celle de tous ; la plus sûre ; entre deux valeurs, la plus petite ; dite deux fois, la plus précise (« hors annexes »)."""
     if len({lue.pages for lue in lues}) > 1:
         lues = [lue if lue.lots else lue._replace(lots=_lots_au_dessus(t, lue.debut)) for lue in lues]
     a_tous = [lue for lue in lues if not lue.lots]
     gardees = [lue for lue in lues if lue.lots & lot] or a_tous if lot else a_tous or lues
-    return min(gardees, key=lambda lue: (lue.conseil, not lue.nomme, lue.pages), default=None)
+    return min(gardees, key=lambda lue: (lue.conseil, not lue.nomme, lue.pages, not (lue.sans or lue.avec)), default=None)
 
 
 def _precision(sans: Collection[str], avec: Collection[str]) -> str:

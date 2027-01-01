@@ -786,12 +786,13 @@ def test_un_cadre_range_par_sous_criteres_notes_suit_les_sous_criteres():
     """Brest : « Sous- critère n° 1 (5 points) : … », le barème devant le titre ; le plan suivait les puces écrites dessous, et le lieu de
     l'opération, sous un tiret en tête, en était la première rubrique."""
     [lue] = _listes(_TETE_DE_CADRE.format("TECHNIQUE") +
-                    "Sous- critère n° 1 (5 points) : Qualité de la présentation de l’offre\n- Le présent cadre sera remis renseigné\n"
+                    "Sous- critère n° 1 (5 points) : Qualité de la présentation de l’offre\n- Le cadre de DPGF sera remis rempli ;\n- Le présent cadre de mémoire sera remis renseigné\n"
                     "Sous-critère n° 2 (15 points) : Les moyens humains et matériels\n- Organigramme du chantier\n- Engins et échafaudages\n"
                     "Sous-critère n° 3 (25 points)\xa0: Méthodologie\n- Modes opératoires\n- Phasage en site occupé\n", cadre=True)
     assert [(p["numero"], p["libelle"]) for p in lue["parties"]] == [
         ("1", "Qualité de la présentation de l’offre"), ("2", "Les moyens humains et matériels"), ("3", "Méthodologie")]
     assert lue["parties"][1]["details"] == "- Organigramme du chantier\n- Engins et échafaudages"
+    assert [[s["libelle"] for s in p["sous"]] for p in lue["parties"]][:2] == [[], ["Organigramme du chantier", "Engins et échafaudages"]]     # « sera remis renseigné » : rien à y écrire
 
 
 def test_le_lieu_de_l_operation_au_dessus_du_titre_n_est_pas_une_rubrique():

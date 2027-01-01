@@ -128,7 +128,7 @@ _HORS_MEMOIRE = re.compile(
     r"acte d'engagement|a\.? ?e\.?$|c?\.?d\.?p\.?g\.?f\b|b\.?p\.?u\b|d\.?q\.?e\b|bordereaux? (?:des? )?prix|detail (?:quantitatif|estimatif)|"
     r"devis|c\.?c\.?[atp]\.?p?\b|c\.?c\.?a\.?g\b|cahier des? clauses|reglement d|r\.?i\.?b\b|releve d'identite|k ?bis|dc ?\d\b|"
     r"d\.?u\.?m\.?e\b|(?:attestation|certificat|declaration)s? (?:d'assurance|fiscale|sociale|sur l'honneur|de vigilance)|"
-    r"memoire (?:technique|justificatif)|cadre de (?:memoire|reponse)|offre (?:de prix|financiere)|lettre de candidature|"
+    r"memoire (?:technique|justificatif)|(?:presente? )?(?:cadre|trame) d[eu] (?:memoire|reponse|c?dpgf|bordereau|bpu|dqe)|offre (?:de prix|financiere)|lettre de candidature|"
     # un prix : le mémoire n'en parle pas
     r"prix\b|cout\b|montant\b|tarif|decomposition (?:du|des) prix|sous[- ]detail|(?:analyse de l')?incidence financiere|"
     # la mise en page, la remise
