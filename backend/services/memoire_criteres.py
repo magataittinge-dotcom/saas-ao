@@ -337,7 +337,7 @@ def qui_servent(gardees: list[dict], attendues: Iterable[dict] = ()) -> Callable
         libelles |= {s["id"]: s["libelle"] for s in a.get("sous", ())}
         if a["source"].get("type") == "cadre" and a["id"] in chapitres:
             cadres.setdefault(a["source"]["document"], []).extend(chapitres[a["id"]])
-    rubriques = {p["cle"]: _racines_precises(libelles[p["attendue"]]) for p in gardees if p.get("attendue") in libelles}
+    rubriques = {p["cle"]: _racines_precises(libelles.get(p["attendue"], p["titre"])) for p in gardees if p.get("attendue")}
 
     def servent(critere: str, nom: str, racines: frozenset[str]) -> list[str]:
         if siennes := chapitres.get(id_du_critere(critere, nom)):

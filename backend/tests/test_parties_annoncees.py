@@ -691,3 +691,24 @@ _AGREMENT = (":\n- des bordures et pavés, un mois avant leur pose ;\n- des grav
 def test_le_memoire_d_un_produit_a_agreer_n_est_pas_celui_de_l_offre(annonce, lue):
     """Pays d'Iroise : le dossier d'agrément d'un enrobé, demandé au chantier, ajoutait « Liant » et « Classe de centrale » au plan du mémoire."""
     assert bool(_lus(f"5.3. Agrément des produits\n{annonce}{_AGREMENT}")) is lue
+
+
+_GRILLE = "Critères\tPondération\n1-Prix\t50 pts\n2-Valeur technique\t40 pts\n2.1- Moyens humains affectés\t30 pts\n2.2- Méthodologie des travaux\t9 pts\n" \
+          "2.3- Respect du nombre de pages\t1 pt\n3-Valeur environnementale\t10 pts\n3.1- Gestion des déchets\t10 pts\n"
+
+
+def test_les_cases_du_cadre_plutot_que_la_grille_qui_les_annonce():
+    """Les chapitres de la grille, les rubriques telles que l'acheteur les fait remplir : avec leurs consignes, sans le critère de forme."""
+    [lue] = _listes(_GRILLE + "2.1 - Indiquer les moyens humains\nPrécisez les habilitations.\n2.2 - Préciser la méthodologie\n3.1 - Gestion des déchets\nMesures du SOSED ?\n", cadre=True)
+    assert [(p["numero"], p["libelle"], [(s["numero"], s["libelle"]) for s in p["sous"]]) for p in lue["parties"]] == [
+        ("2", "Valeur technique", [("2.1", "Indiquer les moyens humains"), ("2.2", "Préciser la méthodologie")]),
+        ("3", "Valeur environnementale", [("3.1", "Gestion des déchets")])]
+    assert [s["details"].split("\n")[-1] for p in lue["parties"] for s in p["sous"]] == ["Précisez les habilitations.", "", "Mesures du SOSED ?"]
+
+
+@pytest.mark.parametrize("plus_bas", ["", "2.1 - Adresse du siège\n2.2 - Date et signature\n", "2.1 - Indiquer les moyens humains\n"])
+def test_une_grille_que_rien_ne_reprend_reste_le_plan(plus_bas):
+    """Rien dessous, d'autres sujets sous les mêmes numéros, ou un seul sur trois."""
+    [lue] = _listes(_GRILLE + plus_bas, cadre=True)
+    assert [s["numero"] for p in lue["parties"] for s in p["sous"]][:3] == ["2.1", "2.2", "3.1"]
+    assert lue["parties"][0]["sous"][0]["libelle"] == "Moyens humains affectés"

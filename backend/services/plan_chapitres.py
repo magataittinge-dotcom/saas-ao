@@ -96,6 +96,8 @@ def titre_court(libelle: str, exact: bool = False) -> str:
             fins = [f for f in fins if f <= detail.start()] or fins
         if fins:
             titre = titre[:max((f for f in fins if f <= _TITRE_LONG), default=fins[0])]
+        elif titre.endswith("…") and (fin := plie.rfind(" et ", 25)) > 0:          # « … correspondant aux produits et prestations… »
+            titre = titre[:fin]
         if titre.count("(") > titre.count(")"):
             titre = titre[:titre.rfind("(")]
     titre = titre.strip(" ,;:.")

@@ -8,7 +8,7 @@ from docx.enum.table import WD_ROW_HEIGHT_RULE
 from docx.enum.text import WD_BREAK
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Pt
+from docx.shared import Cm, Pt
 from pypdfium2 import PdfDocument
 
 from services import cadre_rempli as cr
@@ -98,6 +98,26 @@ def test_la_page_de_garde_de_l_acheteur_est_a_part():
 def test_un_saut_entre_deux_rubriques_ouvre_une_page(tourne, pages):
     octets = cadre(*TITRES, preparer=lambda doc: setattr(doc.paragraphs[1].paragraph_format, "page_break_before", tourne))
     assert _compter(octets, _long(30))[:2] == (0, pages)
+
+
+def test_un_saut_ecrit_dans_une_case_ne_tourne_pas_la_page():
+    def saut(doc):
+        for tableau in doc.tables:
+            tableau.cell(0, 0).paragraphs[0].add_run().add_break(WD_BREAK.PAGE)
+    compte, sans = (_compter(cadre([(TITRES[0],)], "", [(TITRES[1],)], "", preparer=p), _long(30)) for p in (saut, None))
+    assert compte == sans and compte[:2] == (0, 1)
+
+
+def test_un_pied_en_tableau_prend_la_hauteur_de_sa_rangee():
+    """« Cadre | page | 2 | / | 6 » : cinq cases sur une ligne, et non cinq lignes."""
+    def pied(cases):
+        def preparer(doc):
+            rangee = doc.sections[0].footer.add_table(1, cases, Cm(16)).rows[0]
+            for case in rangee.cells:
+                case.text = "page"
+        return preparer
+    un, huit = (_compter(cadre(*TITRES, preparer=pied(n)), _long(3000)).occupees for n in (1, 8))
+    assert un == huit
 
 
 def test_un_chapitre_dont_l_acheteur_compte_les_pages_ouvre_la_sienne():

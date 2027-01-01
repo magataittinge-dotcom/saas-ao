@@ -110,7 +110,8 @@ class _MiseEnPage:
         # un en-tête plus haut que la marge pousse le texte ; un pied de page, de même
         for genre, cote, ecart in (("header", "w:top", "w:header"), ("footer", "w:bottom", "w:footer")):
             zone = getattr(cible.sections[-1], genre)._element
-            haut = cr._entier(marges, ecart) / _VINGTIEMES + sum(_empiler(self._mesurer(p, self.largeur) for p in zone.iter(qn("w:p"))))
+            haut = cr._entier(marges, ecart) / _VINGTIEMES + sum(_empiler(
+                self._mesurer(l.el, self.largeur) if l.tableau is None else self._rangee(l, {}, set(), False) for l in cr._lignes(zone)))
             self.hauteur -= max(0.0, haut - cr._entier(marges, cote) / _VINGTIEMES)
         self.hauteur *= _SURETE
 

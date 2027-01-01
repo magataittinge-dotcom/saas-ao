@@ -789,6 +789,12 @@ def test_chaque_rubrique_d_un_cadre_decoupe_comme_la_grille_ne_sert_que_son_sous
     assert (r["total"], r["servis"]) == (7, 7)
 
 
+def test_un_titre_du_cadre_ne_finit_pas_sur_des_points_de_suspension():
+    dit = "Indiquer la provenance des fournitures les références des fournisseurs correspondants et les fiches techniques correspondant aux produits et prestations…"
+    assert pc.titre_court(dit, exact=True) == dit.removesuffix(" et prestations…")
+    assert pc.titre_court("Indiquer la provenance des fournitures et leurs fournisseurs", exact=True) == "Indiquer la provenance des fournitures et leurs fournisseurs"
+
+
 def test_le_respect_du_nombre_de_pages_n_est_pas_une_partie_a_ecrire():
     [suivie] = _listes(_CADRE_COMME_LA_GRILLE, cadre=True)
     assert [len(p["sous"]) for p in suivie["parties"]] == [5, 2]
