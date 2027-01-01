@@ -95,6 +95,15 @@ def test_une_option_hors_du_total_n_est_pas_un_oubli(lire, titre):
     assert lire(*FACADE, _total("=SUM(F3:F8)"), ["3", "TRAVAUX COMMUNS"], _ligne("Nettoyage de fin de chantier")) != []
 
 
+@pytest.mark.parametrize("titre", ["=B9", '=CONCATENATE("Sous total : ",$B$9)', '="Option n° 1 : "&B12', "=B12"])
+def test_le_titre_d_une_option_recopie_par_une_formule(lire, titre):
+    """« PSE n°1 », puis « Télévision », puis « Fibre » : deux titres plus bas, seul le récapitulatif, par une formule, dit encore l'option."""
+    suite = [["3", "PSE n° 1 : gaines"], ["3.1", "Télévision"], _ligne("Distribution"), ["3.2", "Fibre"], ["", "Y compris pose"], _ligne("Raccordement")]
+    sien = ["", titre, None, None, None, "=SUM(F10:F14)"]
+    dites = lire(*FACADE, *suite, _total("=SUM(F3:F8)"), sien)
+    assert dites == ([] if titre != "=B12" else ["Le total de la ligne 15 n'additionne pas « Raccordement » (ligne 14)"])
+
+
 def test_deux_batiments_ont_chacun_leur_total(lire):
     second = [["3", "BÂTIMENT B"], _ligne("Enduit"), _ligne("Peinture"), _ligne("Bandeaux"), _total("=SUM(F11:F13)", "TOTAL BÂTIMENT B HT")]
     assert lire(*FACADE, _total("=SUM(F3:F8)", "TOTAL BÂTIMENT A HT"), *second) == []

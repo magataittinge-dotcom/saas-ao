@@ -37,6 +37,9 @@ _CASE = r"[A-Z]{1,3}\d{1,7}"
 _PRODUIT = re.compile(rf"(?:IF\({_CASE}=\"\",(?:\"\"|0),)?(?:ROUND\()?({_CASE}(?:\*{_CASE})+)(?:,\d\))?\)?")        # « =D9*E9 », « =IF(E9="","",D9*E9) »
 _NOMBRE = re.compile(r"[-+]?[\d\s.,]+%?")                                     # un nombre saisi en texte se multiplie quand même
 _LIEN = re.compile(r"\s*(?:SUM\s*\(|SUBTOTAL\s*\(\s*(?:10)?9\s*,|[+,()\s])")
+# « =C175 », « =CONCATENATE("Sous total : ",B16) » : le titre d'un chapitre, recopié devant son total ou au récapitulatif
+_MORCEAU = re.compile(r'"([^"]*)"|\$?([A-Z]{1,3})\$?(\d{1,7})(?![\w(:])')
+_TITRE_RECOPIE = re.compile(rf"(?:CONCAT(?:ENATE)?\()?(?:{_MORCEAU.pattern})(?:\s*[&,]\s*(?:{_MORCEAU.pattern}))*\)?")
 _ARRONDI = re.compile(r"^\s*ROUND\s*\((.*),\s*\d\s*\)\s*$", re.S)
 _TOTAL = re.compile(r"\btota(?:l|ux)\b|^montant (?:h ?t|hors taxes?|global|du lot|des travaux)\b")
 _SOUS_TOTAL = re.compile(r"\b(?:sous|s) tota(?:l|ux)\b|\btotal (?:h ?t )?\d+(?: \d+)*$")            # « TOTAL 2.4 » : celui du chapitre 2.4
@@ -170,6 +173,12 @@ class _Classeur:
                         self.formules[titre, k, n] = valeur[1:]
                         if len(self.formules) > _FORMULES:
                             raise _Trop
+        for (titre, k, n), formule in self.formules.items():
+            if _TITRE_RECOPIE.fullmatch(formule):
+                dits = [cite or self.textes.get((titre, int(ligne or 0)), {}).get(column_index_from_string(colonne or "A"), "")
+                        for cite, colonne, ligne in _MORCEAU.findall(formule)]
+                if dit := " ".join("".join(dits).split()):
+                    self.textes[titre, n][k] = dit
 
     def _les_prix(self) -> set[Case]:
         """« =F9*D9 » : la quantité par le prix unitaire, sur la même ligne. Une surface calculée (« =L×l ») sert à une autre case : pas elle."""
