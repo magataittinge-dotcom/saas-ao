@@ -34,7 +34,8 @@ const FAITS: Record<string, [libelle: string, dire: (valeur: unknown) => string 
   'conditions_paiement.avance_pct': ['Avance', compte('%')],
 }
 
-export interface PointChange { fait: string; libelle: string; valeur: string; avant: string | null; source: SourceFait }
+/** `quoi` : ce qui présente `avant` quand la valeur s'y ajoute sans la remplacer (une date de visite de plus) ; sinon « Avant ». */
+export interface PointChange { fait: string; libelle: string; valeur: string; avant: string | null; quoi?: string; source: SourceFait }
 
 /** L'heure à écrire avec le jour de la remise, celui du moment et celui d'avant : la même si elle n'a pas changé ; aucune quand un autre
  *  additif l'a changée, car elle a alors sa ligne et sa source. */
@@ -54,6 +55,12 @@ export function pointsChanges(projet: Pick<Project, 'infos_marche' | 'criteres_j
     const [cle, partie] = fait.split('.')
     const valeur = dire(partie ? (valeurs[cle] as Record<string, unknown> | null | undefined)?.[partie] : valeurs[cle])
     if (!trace || !valeur || (fait === 'heure_limite_reponse' && heures[0])) return []
+    const visite = fait === 'visite_site.date' ? champs?.visite_site?.value : null
+    if (visite?.ajoute) {
+      const autres = (visite.jours ?? []).filter((j) => j !== visite.ajoute).map(dateLongue)
+      return [{ fait, libelle: 'Date de visite ajoutée', valeur: dateLongue(visite.ajoute), avant: autres.join(', ') || null,
+        quoi: autres.length > 1 ? 'Déjà proposés' : 'Déjà proposé', source: trace.source }]
+    }
     const [duMoment, dAvant] = fait === 'date_limite_reponse' ? heures : [null, null]
     const avant = dire(trace.avant)
     const avec = (jour: string, heure: string | null) => (heure ? `${jour} · ${heure}` : jour)

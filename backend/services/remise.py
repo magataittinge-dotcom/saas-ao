@@ -27,7 +27,9 @@ _PLIS = r"(?:plis?|offres?|candidatures?|enveloppes?|propositions?)"
 # « 06.11.14.18.78 » est un numéro de téléphone, pas le 6 novembre 2014.
 _JOUR = re.compile(
     r"(?<![\dh])(?:(\d{4})-(\d\d)-(\d\d)|(?<!\b\d\d[.\-]\d\d[.\-])(\d\d?)\s?[/.\-]\s?(\d\d?)\s?[/.\-]\s?(\d{4}|\d\d(?![.\-]\d\d\b))"
-    rf"|(\d\d?)(?:\s?er)?\s+({'|'.join(_MONTHS_FR)})\b(?:\s+(\d{{4}}))?)(?!\d)")
+    rf"|(\d\d?)(?:\s?er)?\s+({'|'.join(_MONTHS_FR)})\b(?:\s+(\d{{4}}))?"
+    # « le jeudi 03/12 » : sans son année, deux nombres ne font un jour qu'après celui de la semaine
+    r"|(?:(?<=di )|(?<=di\n)|(?<=di le )|(?<=dimanche ))(\d\d?)/(0?[1-9]|1[0-2])(?!\s?[/.\-]?\d))(?!\d)")
 SEMAINE = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 _JOUR_DIT = re.compile(rf"\b({'|'.join(SEMAINE)})\s*,?\s*(?:le\s+)?$")
 # Ce que nomme le texte devant une heure ou un jour : un rendez-vous qui peut tomber le jour de la remise, un autre sujet, la remise, ou un mot
@@ -86,7 +88,7 @@ def _limite(m: re.Match) -> Optional[str]:
 
 
 def _jour(m: re.Match) -> tuple[Optional[int], int, int]:
-    a, mois, j = (m[1], m[2], m[3]) if m[1] else (m[6], m[5], m[4]) if m[4] else (m[9], _MONTHS_FR[m[8]], m[7])
+    a, mois, j = (m[1], m[2], m[3]) if m[1] else (m[6], m[5], m[4]) if m[4] else (m[9], _MONTHS_FR[m[8]], m[7]) if m[7] else (None, m[11], m[10])
     return (int(a) + (2000 if len(a) == 2 else 0) if a else None), int(mois), int(j)
 
 
