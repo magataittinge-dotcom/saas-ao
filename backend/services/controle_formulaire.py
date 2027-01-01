@@ -13,6 +13,7 @@ import re
 from typing import Optional
 
 from services.accords import enumerer
+from services.case_avance import AUCUNE, TOUTES
 from services.sans_accents import sans_accents
 
 # Moins de caractères utiles que ça : rien à lire (scan, image, page blanche).
@@ -34,9 +35,15 @@ MOTIF_AUTRE_NOM = ("Synorix n’a trouvé ni votre raison sociale ni votre SIRET
                    "relisez-le avant le dépôt.")
 
 
-def motif_encore_vides(places: list[str]) -> Optional[str]:
-    """« SIRET, courriel » : les cases d'identité du formulaire où rien n'est écrit (`formulaires_preremplis.encore_vides`)."""
-    return f"Encore à écrire dans ce formulaire : {enumerer(places)}. Complétez-le, puis déposez-le de nouveau." if places else None
+_AVANCE = {AUCUNE: "Aucune case n’est cochée pour l’avance", TOUTES: "Toutes les cases sont cochées pour l’avance"}
+
+
+def motif_encore_a_remplir(places: list[str], avance: Optional[str] = None) -> Optional[str]:
+    """« SIRET, courriel » : les cases d'identité du formulaire où rien n'est écrit ; et celle de l'avance, que l'acheteur lit comme une
+    renonciation (`formulaires_preremplis.ce_qui_reste`)."""
+    dites = [f"Encore à écrire dans ce formulaire : {enumerer(places)}."] if places else []
+    dites += [f"{_AVANCE[avance]}, la somme versée au démarrage : l’acheteur écrit qu’il y verra une renonciation."] if avance else []
+    return " ".join([*dites, "Complétez-le, puis déposez-le de nouveau." if places else "Corrigez-le, puis déposez-le de nouveau."]) if dites else None
 
 
 def _forme(texte: str) -> str:

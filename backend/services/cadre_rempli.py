@@ -53,6 +53,7 @@ _MONTRE = tuple(qn(f"w:{nom}") for nom in ("drawing", "pict", "object", "sdt", "
 _MARQUES = frozenset(qn(f"w:{nom}") for nom in ("rStyle", "i", "iCs", "color", "highlight", "shd"))
 _LARGE = 0.35               # part de la largeur du tableau à partir de laquelle une cellule vide attend un texte, pas un numéro
 _AUTOUR = 45                # lettres de plus, au plus, sur la ligne d'un titre : son numéro, ses points
+_COUPE = 50                 # lettres d'un titre que le mémoire a raccourci : le cadre peut le continuer aussi loin qu'il veut
 _AVANT = 20                 # dont celles qui le précèdent
 _VIDES_POUR_ECRIRE = 2      # lignes vides de suite qui font une place
 _POINTILLES = 300           # points de suite, deux lignes environ : une place pour écrire, pas un champ
@@ -65,6 +66,7 @@ AIR = 12                   # points entre une réponse et le titre suivant, quan
 CI_DESSOUS = "Voir ci-dessous"      # dans la case trop étroite pour la réponse
 CI_DESSUS = "Voir ci-dessus"        # dans le second encadré d'un même titre, quand rien de la réponse ne lui revient en propre
 SOUS_LA_CASE = 6            # points entre cette case et elle
+_RENVOI = 1400              # vingtièmes de point : « Voir ci-dessous » sur une ligne, marges comprises
 _MARGES_CELLULE = 216       # vingtièmes de point, des deux côtés d'une cellule quand le tableau n'en dit rien
 # Une ligne faite de ces mots seulement se signe : « Date et signature du candidat », « Cachet de l'entreprise »
 _SIGNER = frozenset("date signature cachet tampon approuve signataire".split())
@@ -217,8 +219,9 @@ def _corps(conteneur) -> Iterator:
 
 
 def _en_lignes(p) -> str:
-    """Le texte d'un paragraphe, à la ligne où il y va."""
-    return "".join("\n" if el.tag != _T else el.text or "" for el in p.iter(_T, qn("w:br"), qn("w:cr")))
+    """Le texte d'un paragraphe, à la ligne où il y va. Un saut de page écrit dans une case n'y compte pas."""
+    en_case = p.getparent() is not None and p.getparent().tag == _TC
+    return "".join(el.text or "" if el.tag == _T else "" if en_case and el.get(qn("w:type")) == "page" else "\n" for el in p.iter(_T, qn("w:br"), qn("w:cr")))
 
 
 def _cles(p) -> list[str]:
@@ -256,13 +259,18 @@ def _reperer(lignes: list[_Ligne], contenu, libelles: dict[str, str], visuels: S
     for chapitre in chapitres_du_memoire(contenu):
         ecrites = [s for s in chapitre.sections if exporteur.a_un_contenu(contenu, s, visuels)]
         if ecrites:
-            voulus.append((chapitre, None, cle_de(titres.get(chapitre.id, ""))))
-            voulus += [(chapitre, s, cle_de(re.sub(r"^\S+ ", "", s.intitule))) for s in ecrites if s.intitule]
+            voulus.append((chapitre, None, cle_de(titres.get(chapitre.id, "")), ""))
+            voulus += [(chapitre, s, cle_de(re.sub(r"^\S+ ", "", s.intitule)), cle_de(s.intitule)) for s in ecrites if s.intitule]
     trouves: list[Repere] = []
-    fin = len(lignes)
-    for chapitre, section, cle in reversed(voulus):
-        i = next((i for cles in (attrgetter("cles"), attrgetter("debuts")) for i in range(fin - 1, -1, -1)
-                  if any(_est_le_titre(cle, texte) for texte in cles(lignes[i]))), None)
+    fin, rappel = len(lignes), _rappel_des_criteres(lignes, voulus)
+    for chapitre, section, cle, numerote in reversed(voulus):
+        ici = [i for i in range(fin - 1, -1, -1) if i not in rappel]
+        i = next((i for cles in (attrgetter("cles"), attrgetter("debuts")) for i in ici if any(_est_le_titre(cle, texte) for texte in cles(lignes[i]))), None)
+        if i is None:
+            i = next((i for i in ici if _le_porte(lignes[i], cle, numerote)), None)
+        if i is None and section is None and rappel:        # son titre n'est écrit que dans le rappel : il commence à sa première rubrique
+            premiere = f"{cle_de(_numero(chapitre))} 1 "
+            i = fin if trouves and trouves[-1][1] is chapitre else next((i for i in reversed(ici) if any(c.startswith(premiere) for c in lignes[i].cles)), None)
         if i is None and section is None:
             raise CadreInadapte(chapitre.titre)
         if i is not None:
@@ -273,6 +281,31 @@ def _reperer(lignes: list[_Ligne], contenu, libelles: dict[str, str], visuels: S
         raise CadreInadapte("aucun chapitre")
     _ecarter(lignes, {chapitre.id: i for i, chapitre, section in trouves if section is None}, libelles)
     return trouves[::-1]
+
+
+def _rappel_des_criteres(lignes: list[_Ligne], voulus: list[tuple]) -> frozenset[int]:
+    """Les rangées d'un tableau qui annonce les rubriques (« Rappel des critères : 2 Valeur technique | 40 pts, 2.1 Moyens humains | 10 pts »)
+    quand elles reviennent plus bas, chacune avec sa case : rien ne s'écrit là. Vide quand ce tableau est le cadre lui-même."""
+    sections = {cle: numerote for _, section, cle, numerote in voulus if section}
+    titres = {cle: numerote for _, _, cle, numerote in voulus}
+
+    def portes(cherches: dict[str, str], rangs: Iterable[int]) -> set[str]:
+        return {cle for cle, numerote in cherches.items() if any(_le_porte(lignes[i], cle, numerote) for i in rangs)}
+
+    for tableau in dict.fromkeys(ligne.tableau for ligne in lignes if ligne.tableau is not None):
+        rangs = [i for i, ligne in enumerate(lignes) if ligne.tableau is tableau]
+        annonces = portes(titres, rangs)
+        if len(annonces) < 2:
+            continue
+        dessous = portes(sections, range(rangs[-1] + 1, len(lignes)))
+        if dessous and dessous >= annonces & sections.keys() and 3 * len(dessous) >= 2 * len(sections):
+            return frozenset(range(rangs[-1] + 1))
+    return frozenset()
+
+
+def _le_porte(ligne: _Ligne, cle: str, numerote: str) -> bool:
+    """« 2.3 Indication des délais plafonds (cumulés en semaine) entre la demande… » porte aussi ce titre raccourci, derrière son numéro."""
+    return any(_est_le_titre(cle, texte) or numerote and f"{texte} ".startswith(f"{numerote} ") for texte in ligne.cles)
 
 
 def _ecarter(lignes: list[_Ligne], places: Mapping[str, int], libelles: Mapping[str, str]) -> None:
@@ -357,7 +390,9 @@ def _en_haut(lignes: list[_Ligne], rang: int) -> bool:
 
 
 def saut_de_page(el) -> str:
-    """La page tourne « avant » cette ligne, « apres » elle, ou pas (vide)."""
+    """La page tourne « avant » cette ligne, « apres » elle, ou pas (vide) : dans une case, un saut de page ne tourne rien."""
+    if el.tag == _TR:
+        return ""
     texte = ""
     for x in el.iter(qn("w:t"), qn("w:br")):
         if x.get(qn("w:type")) == "page":
@@ -376,7 +411,7 @@ def saut_de_page(el) -> str:
 
 def _est_le_titre(cle: str, texte: str) -> bool:
     place = f" {texte} ".find(f" {cle} ") if cle else -1
-    return 0 <= place <= _AVANT and len(texte) - len(cle) <= _AUTOUR
+    return 0 <= place <= _AVANT and (len(texte) - len(cle) <= _AUTOUR or len(cle) >= _COUPE)
 
 
 def _titre_seul(cle: str, ligne: _Ligne) -> bool:
@@ -526,9 +561,10 @@ def _encadre(rangees: list[_Ligne]) -> _Ligne | None:
 
 
 def _petite_case(ligne: _Ligne) -> Any:
-    """« Nombre de personnes prévues sur le chantier | (vide) », seule rangée de son tableau."""
-    cellules = _cellules(ligne.el)
-    seule = len(ligne.tableau.findall(_TR)) == 1 and len(cellules) == 2
+    """« Nombre de personnes prévues sur le chantier | (vide) », seule rangée de son tableau. Trop étroite pour le renvoi, elle n'est que le
+    bord d'un bandeau."""
+    cellules, colonnes = _cellules(ligne.el), _colonnes(ligne.tableau)
+    seule = len(ligne.tableau.findall(_TR)) == 1 and len(cellules) == 2 and not (len(colonnes) == 2 and 0 < colonnes[1] < _RENVOI)
     return cellules[1] if seule and not _vierge(cellules[0]) and _vierge(cellules[1]) and not _porte(cellules[1]) else None
 
 
@@ -617,6 +653,10 @@ CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?
            ("numero", re.compile(r"(?:n |no |numero )(?:de |du )?lot$|(?:offre )?(?:pour )?(?:le )?lot (?:n|no|numero)$")),
            ("intitule", re.compile(r"(?:intitule|designation|nom|libelle|objet) du lot$")))
 
+# « Identification du candidat », puis « Nom : » : celui de l'entreprise, et non d'une personne
+_IDENTITE = re.compile(r"(?:\w+ )?(?:identification|identite|coordonnees|presentation) (?:du |de l |de la )?(?:candidat|entreprise|societe|soumissionnaire)$")
+_NOM_SEUL = ("nom", re.compile(r"nom$"))
+
 
 def champs_du_lot(lot: str | None) -> dict[str, str]:
     """« Lot 2 — Maçonnerie », tel que l'attendent « Lot : », « Lot n° » et « Intitulé du lot »."""
@@ -634,13 +674,14 @@ def _se_nommer(lignes: list[_Ligne], debut: int, candidat: Sequence[tuple[str, s
     """Remplit « Nom du candidat », « Lot n° »… en tête du cadre (avant la ligne `debut`), et chaque fois que cet en-tête revient, d'une page
     à l'autre ; faux si l'entreprise n'y est nommée nulle part."""
     valeurs = {**dict(candidat), **champs_du_lot(lot)}
-    nomme, en_tete = False, set()
+    nomme, en_tete, dessus = False, set(), ""
     for i, ligne in enumerate(lignes):
-        ecrit = _texte(ligne.el)
+        ecrit, au_dessus = _texte(ligne.el), dessus
+        dessus = " ".join(filter(None, ligne.cles)) or dessus
         if i >= debut and ecrit not in en_tete:
             continue
         cles = (*ligne.cles, *(ligne.debuts if places_a_remplir(ecrit) else ()))        # « Entreprise : [À compléter] (en capitales) »
-        for champ, motif in CHAMPS:
+        for champ, motif in (_NOM_SEUL, *CHAMPS) if _IDENTITE.match(au_dessus) else CHAMPS:
             valeur = valeurs.get(champ)
             if not valeur or not any(motif.match(cle) for cle in cles):
                 continue

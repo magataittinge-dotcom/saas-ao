@@ -54,6 +54,7 @@ class Prerempli(NamedTuple):
     remplis: list[str]              # ce que Synorix a écrit, dans l'ordre de `LIBELLES`
     a_renseigner: list[str]         # les champs de « Mon entreprise » à remplir pour en écrire davantage
     lot_a_ecrire: Optional[str] = None      # « Lot 03 – Peinture », quand un acte d'engagement n'a aucune place pour le dire
+    avance_a_cocher: bool = False           # sans case cochée, l'acheteur écrit qu'il y lira une renonciation (`case_avance`)
 
 
 def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool = False, marche: Mapping[str, str] = MappingProxyType({}),

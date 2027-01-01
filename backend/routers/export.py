@@ -35,7 +35,8 @@ from services.checklist_typology import AJOUTEES
 from services.checklist_builder import dire_l_annexe, garder_le_recalage, lignes_du_dossier, lire_les_lignes
 from services.docx_sommaire import pages_des_parties
 from services.export_naming import (
-    ARCHIVE_MAX, Nommage, apply_convention, avec_le_lot, nom_bref, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre, nommage_du_reglement, sans_numero,
+    ARCHIVE_MAX, Nommage, apply_convention, avec_le_lot, nom_bref, nom_court, nom_de_la_piece, nom_de_la_reponse, nom_propre, nommage_du_reglement,
+    par_son_sigle, sans_numero,
 )
 from services.formats_du_pli import se_convertit
 from services.heure_paris import maintenant
@@ -646,7 +647,7 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
                and notes_remises.remplace(c.details, ligne.details) for c in checklist_items):
             return
         if notes_remises.du_memoire(memoire.content_json, ligne.details, project.criteres_jugement):
-            nom = _nommer("02_Offre", sans_dire_signe(ligne.details), ".pdf" if soffice_available() else ".docx")
+            nom = _nommer("02_Offre", par_son_sigle(sans_dire_signe(ligne.details)), ".pdf" if soffice_available() else ".docx")
             plan.entrees.append(EntreeZip("02_Offre", nom, "note", piece=ligne))
         elif not ligne.condition:
             plan.notes_attendues.append(ligne)

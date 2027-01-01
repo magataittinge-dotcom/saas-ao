@@ -267,6 +267,9 @@ _POUR_UN_TIERS = {
     demandees.CAPACITES_TIERS: Classification("fournir", "autre", "Engagement et pièces de l’entreprise dont vous utilisez les moyens"),
 }
 _RAISON_CONSIGNE = "Consigne ou engagement (pas une pièce à remettre)"
+# Un règlement peut ne nommer une pièce que par son sigle : la ligne dit aussi ce qu'il abrège.
+_EN_TOUTES_LETTRES = {"SOSED": "Schéma d’organisation et de suivi de l’élimination des déchets (SOSED)",
+                      "SOGED": "Schéma d’organisation et de gestion des déchets (SOGED)"}
 
 _NOMBRES = {"deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "dix": 10}
 _PERIODE = re.compile(rf"\b(\d{{1,2}}|{'|'.join(_NOMBRES)}) ?(?:\( ?\d{{1,2}} ?\) )?derni\w+ (?:annees|ans|exercices)\b"
@@ -307,6 +310,7 @@ def classer(exigence) -> Classification:
         nom = piece.get("nom") or libelle or abreger(texte, demandees.NOM_MAX)
         if type_ == _QUALIFICATION:
             nom = _COPIE.sub("", nom) or nom            # « Copie de la carte professionnelle », et « Carte professionnelle » ailleurs
+        nom = _EN_TOUTES_LETTRES.get(re.sub(r"^(?i:le|un) |\.", "", nom), nom)
         libelle = nom[:1].upper() + nom[1:]
         if type_ == _QUALIFICATION and moment["si"] == demandees.AU_CHOIX and getattr(exigence, "priority", None) == "obligatoire":
             moment["si"] = None                         # « Qualibat 2181 ou équivalent, par tout moyen » : le certificat est au choix, pas la preuve

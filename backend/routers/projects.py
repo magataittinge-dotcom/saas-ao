@@ -34,7 +34,7 @@ from services.pieces_lues import depuis_l_analyse
 from services.plan_dossier import plan_enregistre
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots, est_commune, lots_de_la_piece
-from services import activite_ao, allotissement, ancres_projet, extraction_processus, lecture_pieces, pieces_numerisees, pieces_numerotees, pipeline_tracker, points_eclaircir, titre_de_piece, type_de_piece
+from services import activite_ao, allotissement, ancres_projet, extraction_processus, lecture_pieces, piece_ecourtee, pieces_numerisees, pieces_numerotees, pipeline_tracker, points_eclaircir, titre_de_piece, type_de_piece
 from services.ai import appels
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
@@ -1116,6 +1116,7 @@ def _extraire_phase_2(project_id: str, phase2_docs: list) -> None:
                     doc.extraction_warning = result_warning
                     if result_pages is not None:
                         doc.page_count = result_pages
+                    piece_ecourtee.noter(doc)
                     _ranger_sous(db_inner, doc, type_lu if doc.type == type_ else doc.type)
             finally:
                 db_inner.close()
@@ -1327,6 +1328,7 @@ def _ecrire_la_lecture(doc_id: str, avant, lue: pieces_numerisees.Lue) -> None:
                 doc.extraction_warning = lue.avertissement
                 if lue.pages is not None:
                     doc.page_count = lue.pages
+                piece_ecourtee.noter(doc)
                 if lue.copie is not None:
                     doc.pdf_preview_url = f"/uploads/{lue.copie.relative_to(UPLOADS_ROOT)}"
                 elif doc.file_name.lower().endswith(".pdf"):
@@ -1754,6 +1756,13 @@ def get_extraction_status(
         "numerisees": [
             {"file_name": d.file_name, "detail": pieces_numerisees.detail(d.extraction_warning)}
             for d in warned if numerisee(d.extraction_warning)
+        ],
+        "ecourtees": [
+            {"file_name": nom, "detail": dit}
+            for nom, type_, pages, controle in pieces_recues(
+                db, project_id, ProjectDocument.file_name, ProjectDocument.type, ProjectDocument.page_count, ProjectDocument.controle,
+            ).filter(ProjectDocument.controle.isnot(None)).order_by(ProjectDocument.file_name)
+            if (dit := piece_ecourtee.detail(type_, pages, controle))
         ],
     }
 

@@ -96,6 +96,8 @@ def titre_court(libelle: str, exact: bool = False) -> str:
             fins = [f for f in fins if f <= detail.start()] or fins
         if fins:
             titre = titre[:max((f for f in fins if f <= _TITRE_LONG), default=fins[0])]
+        elif titre.endswith("…") and (fin := plie.rfind(" et ", 25)) > 0:          # « … correspondant aux produits et prestations… »
+            titre = titre[:fin]
         if titre.count("(") > titre.count(")"):
             titre = titre[:titre.rfind("(")]
     titre = titre.strip(" ,;:.")
@@ -273,6 +275,8 @@ class _Rangement:
             premiers = {dits[0].principale for r in c.sous if (dits := sujets(r["libelle"]))}
             for r in c.sous:
                 titre, dits = titre_court(r["libelle"], self.exact), sujets(r["libelle"])
+                # « Provenance des matériaux recyclés », les fournisseurs déjà dits ailleurs : pas les déchets, par où commence la rubrique d'après
+                dits = [s for s in dits if s is dits[0] or s.principale not in premiers]
                 # « Méthodologie » / « L'organisation et la méthodologie pour réaliser les prestations » : la méthodologie, sauf si une autre la traite
                 dits.sort(key=lambda s: s.principale in premiers or s.principale != c.sujets[0].principale if c.sujets else False)
                 if not any(self._prendre(c, (s.principale, *s.jumelles), titre, r["id"]) for s in dits):

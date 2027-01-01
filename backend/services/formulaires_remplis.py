@@ -16,7 +16,7 @@ from services import dpgf_checker, extraction_processus, formulaires_preremplis,
 from services.cahiers_acheteur import CAHIER
 from services.checklist_builder import ligne_pour_un_tableau, statut_du_depot, une_seule_generation
 from services.checklist_typology import AJOUTEES
-from services.controle_formulaire import controle_formulaire_rempli, motif_encore_vides
+from services.controle_formulaire import controle_formulaire_rempli, motif_encore_a_remplir
 from services.document_processor import EXTENSIONS_TEXTE
 from services.file_storage import FileStorage
 from services.journaux import motif as cause
@@ -47,7 +47,7 @@ def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[
             logger.warning("Lecture d'un formulaire rempli impossible : %s", cause(exc))
             texte = None
         releve["motif"] = (controle_formulaire_rempli(texte, raison_sociale=raison_sociale, siret=siret)
-                           or motif_encore_vides(formulaires_preremplis.encore_vides(chemin, type_, modele)))
+                           or motif_encore_a_remplir(*formulaires_preremplis.ce_qui_reste(chemin, type_, modele)))
         if type_ == montant_offre.ACTE:
             releve["montants"] = montant_offre.lire(texte, trame)
     if type_ in TYPES_GRILLES_DE_PRIX and chemin.suffix.lower() in _TABLEAUX:

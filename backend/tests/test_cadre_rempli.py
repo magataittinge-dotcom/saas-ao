@@ -294,6 +294,14 @@ def test_l_entreprise_se_nomme_la_ou_le_cadre_le_demande():
 TITRES = ("Moyens humains et matériels", [("",)], "Méthodologie d'exécution", [("",)])
 
 
+@pytest.mark.parametrize("dessus, dit", [([("Identification du candidat", "")], f"Nom : {NOM}"), ("Identification de l'entreprise", f"Nom : {NOM}"),
+                                         ("Signataire de l'offre", "Nom :")])
+def test_le_nom_demande_sous_l_identification_du_candidat_est_celui_de_l_entreprise(dessus, dit):
+    lignes = lu(remplir(cadre(dessus, "", "Nom :", *TITRES)))
+    assert [l for l in lignes if l[:3] == "Nom"] == [dit]
+    assert any(l == CARTE for l in lignes) is (dit == "Nom :")
+
+
 def test_l_adresse_suit_le_nom_sur_les_lignes_de_points():
     lignes = lu(remplir(cadre("Entreprise :\t……", "\t……", "\t……", "\t……", *TITRES)))
     assert lignes[:4] == [f"Entreprise :\t{NOM}", "\t1 rue de l'Essai", "\t44000 Ville", f"\tSIRET {SIRET}"]          # une tabulation, pas d'espace en plus
@@ -379,6 +387,79 @@ def test_l_en_tete_se_remplit_a_chaque_page_et_le_preambule_ouvre_le_premier_cha
     assert [l.rpartition(" : ")[2] for l in lignes if "Annexes associées" in l] == ["Planning.pdf, Certificats.pdf"] * 2
     assert "Annexes associées à ce sous-critère — nom du fichier et pages : Sans objet" in _rempli(cadre_par_critere(*TECHNIQUE))
     assert not any("À compléter" in "".join(l) for l in lignes)
+
+
+# ── La grille des critères rappelée en tête, les mêmes numéros plus bas ─────────────
+
+GRILLE = [("Critères", "Pondération"), ("1-Prix des prestations", "50 pts"), ("2-Valeur technique", "40 pts"),
+          ("2.1- Moyens humains et qualification du personnel affecté au chantier", "15 pts"),
+          ("2.2- Indication des délais plafonds (cumulés en semaines) entre la demande du maître d'ouvrage et l'envoi du devis, puis le début des travaux", "15 pts"),
+          ("2.3- Méthodologie du repérage des réseaux", "9 pts"), ("2.4- Respect nombre de page du cadre", "1 pt"),
+          ("3-Valeur environnementale", "10 pts"), ("3.1- Gestion des déchets du chantier et réduction des émissions de gaz à effet de serre", "10 pts")]
+
+
+def _rappelee(bord: str | None = None, **plus) -> bytes:
+    def bandeau(titre):
+        return [(titre, "")] if bord else [(titre,)]
+
+    def etroit(doc):
+        for tableau in doc.tables[1:]:
+            colonnes = tableau._tbl.tblGrid.findall(qn("w:gridCol"))
+            for colonne, largeur in zip(colonnes, ("9000", bord or "0")) if len(colonnes) == 2 else ():
+                colonne.set(qn("w:w"), largeur)
+            tableau.cell(0, 0).paragraphs[0].add_run().add_break(WD_BREAK.PAGE)          # Word ne tourne pas la page dans une case
+
+    return cadre("CADRE DE MÉMOIRE TECHNIQUE", "Rappel des critères de jugement des offres :", GRILLE,
+                 bandeau("2.1 - Indiquer les moyens humains et la qualification du personnel envisagé pour les différents chantiers"), "", "", "",
+                 bandeau(GRILLE[4][0].replace("2.2-", "2.2 -")), "Délai plafond entre la demande et le devis", "", "",
+                 bandeau("2.3 - Préciser la méthodologie du repérage des réseaux"), "", "", "",
+                 bandeau(GRILLE[8][0].replace("3.1-", "3.1 -")), "Mesures prévues dans le SOSED ?", "", "", "", preparer=etroit, **plus)
+
+
+@pytest.mark.parametrize("bord", [None, "285"], ids=["un bandeau", "un bandeau à deux cases"])
+def test_les_reponses_vont_dans_les_cases_et_non_dans_le_rappel_des_criteres(bord):
+    """Fougères : chaque réponse s'écrivait sous la grille, et les cases que l'acheteur lit restaient vides."""
+    lignes = _rempli(_rappelee(bord))
+    grille = lignes.index(["Critères", "Pondération"])
+    assert [list(r) for r in GRILLE] == lignes[grille:grille + len(GRILLE)]
+    apres = [l if isinstance(l, str) else l[0].strip() for l in lignes[grille + len(GRILLE):] if "".join(l).strip()]
+    assert apres == [CARTE, "Notre engagement.",
+                     "2.1 - Indiquer les moyens humains et la qualification du personnel envisagé pour les différents chantiers",
+                     "Réponse à Indiquer les moyens humains et la qualification du personnel envisagé pour les différents chantiers.",
+                     GRILLE[4][0].replace("2.2-", "2.2 -"), "Délai plafond entre la demande et le devis", "Réponse à Indication des délais plafonds.",
+                     "2.3 - Préciser la méthodologie du repérage des réseaux", "Réponse à Préciser la méthodologie du repérage des réseaux.",
+                     GRILLE[8][0].replace("3.1-", "3.1 -"), "Mesures prévues dans le SOSED ?",
+                     "Réponse à Valeur environnementale."]
+    assert not any("Voir ci-dessous" in "".join(l) for l in lignes)
+
+
+def test_la_case_du_premier_chapitre_n_est_pas_un_rappel_de_ceux_d_apres():
+    lignes = _rempli(cadre("1. Planning prévisionnel", [("",)], "2. Méthodologie d'exécution", "2.1 Phasage des travaux", [("",)],
+                           "2.2 Repérage des réseaux", [("",)]))
+    assert ["Réponse à" in l[0] for l in lignes if isinstance(l, list)] == [True] * 3
+
+
+def test_un_titre_raccourci_se_retrouve_dans_celui_du_cadre_sans_son_numero():
+    court = "Dispositions prises pour assurer la continuité des circulations"
+    long = f"{court} piétonnes, cyclables et automobiles pendant toute la durée des travaux, de jour comme de nuit, y compris le week-end"
+    lignes = lu(remplir(cadre("1. Moyens humains et matériels", [("",)], long, [("",)]), libelles={**LIBELLES, METHODE: court}))
+    assert "Nous suivons trois phases." in [l for l in lignes if isinstance(l, list)][1][0]
+    with pytest.raises(cr.CadreInadapte):
+        remplir(cadre("1. Moyens humains et matériels", [("",)], f"Méthodologie d'exécution et {long}", [("",)]))
+
+
+def test_un_saut_de_page_dans_une_case_n_est_pas_une_ligne():
+    doc = Document(io.BytesIO(cadre("Dehors", [("Dedans",)])))
+    for p in (doc.paragraphs[0], doc.tables[0].cell(0, 0).paragraphs[0]):
+        p.add_run().add_break(WD_BREAK.PAGE)
+    assert [cr._en_lignes(p._p) for p in (doc.paragraphs[0], doc.tables[0].cell(0, 0).paragraphs[0])] == ["Dehors\n", "Dedans"]
+
+
+def test_une_grille_qui_est_le_cadre_lui_meme_recoit_les_reponses():
+    """Les mêmes titres, sans rien plus bas : le tableau est bien celui à remplir."""
+    lignes = _rempli(cadre([("2-Valeur technique", "40 pts"), ("2.1- Moyens humains du chantier", "20 pts"), ("", ""),
+                            ("2.2- Méthodologie des travaux", "20 pts"), ("", "")]))
+    assert rang(lignes, "2.1- Moyens") < rang(lignes, "Réponse à Effectifs dédiés au chantier.") < rang(lignes, "2.2- Méthodologie") < rang(lignes, "Réponse à Méthodologie des travaux.")
 
 
 def test_la_place_ecrite_en_plusieurs_morceaux_cede_la_sienne_sans_son_gris_ni_son_italique():

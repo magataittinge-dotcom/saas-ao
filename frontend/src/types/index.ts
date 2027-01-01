@@ -396,6 +396,8 @@ export interface FormulairePrerempli {
   a_renseigner: string[]
   /** « Lot 03 – Peinture », quand l’acte d’engagement de l’acheteur n’a aucune place pour le dire. */
   lot_a_ecrire?: string
+  /** La case de l’avance est à cocher par l’entreprise : vide, l’acheteur écrit qu’il y lira une renonciation (services/case_avance.py). */
+  avance_a_cocher?: boolean
 }
 
 /** Le total des tableaux de prix déposés : écrit, ou non, dans l'acte d'engagement déposé (GET /checklist, GET /export/detail). */

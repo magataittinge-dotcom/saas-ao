@@ -26,7 +26,7 @@ from services.listes_texte import (
     a_remplir, abrege, debut_de_phrase, en_capitales, est_une_consigne, fond, intitule_de_groupe, ligne_de_sommaire, lire_liste, pied_de_page,
     places_a_remplir, reperes, sans_etiquette, suit, titre_d_article, titre_et_consigne,
 )
-from services.memoire_criteres import _THEMES, _racines, _racines_precises
+from services.memoire_criteres import DES_PAGES, _THEMES, _racines, _racines_precises
 from services.pieces_demandees import dessin
 
 MAX_LIBELLE = 160                # « Enjeux spécifiques au chantier identifiés et mesures prévues pour … » : les mots de l'acheteur entiers
@@ -110,7 +110,7 @@ _HORS_MEMOIRE = re.compile(
     # un prix : le mémoire n'en parle pas
     r"prix\b|cout\b|montant\b|tarif|decomposition (?:du|des) prix|sous[- ]detail|(?:analyse de l')?incidence financiere|"
     # la mise en page, la remise
-    r"\d+ pages?\b|police\b|arial\b|times\b|format\b|interligne|pdf\b|word\b|excel\b|recto|"
+    rf"\d+ pages?\b|{DES_PAGES}|police\b|arial\b|times\b|format\b|interligne|pdf\b|word\b|excel\b|recto|"
     # la suite du règlement
     r"jugement|negociation|voies (?:et delais )?de recours|conditions? (?:d'envoi|de remise|de participation)|"
     r"renseignements complementaires|delai de validite|"
@@ -725,6 +725,39 @@ def _avec_leurs_rangees(t: Texte, rubriques: list[Rubrique], rangees: list[Rubri
     return sortie
 
 
+def _cases_sous_la_grille(t: Texte, lignes: list[Ligne], lues: list[Rubrique]) -> list[Rubrique] | None:
+    """« Rappel des critères : 2 Valeur technique, 2.1 Moyens humains… », puis plus bas « 2.1 - Indiquer les moyens humains… » et sa case :
+    les chapitres de la grille, avec les rubriques telles que l'acheteur les fait remplir, leurs consignes comprises. Un sous-critère sans
+    case (« Respect du nombre de pages ») n'en est pas une. None quand les numéros ne reviennent pas."""
+    chapitres = {r.numero: r for r in lues if r.niveau == 0 and r.numero.isdigit()}
+    grille: dict[str, Rubrique] = {}
+    for r in lues:
+        if r.niveau == 1 and r.numero.rpartition(".")[0] in chapitres:
+            if r.numero in grille:
+                break
+            grille[r.numero] = r
+    if len(grille) < 2:
+        return None
+    premier, dernier = next(iter(grille)), max(r.debut for r in grille.values())
+    debut = next((i for i, x in enumerate(lignes) if x.debut > dernier and x.reperes and x.reperes[0].ecrit == premier), None)
+    if debut is None:
+        return None
+    cases = lire_liste(t, lignes[debut:], cadre=True)
+    redites = [r for r in cases if r.niveau == 0 and r.numero in grille and _racines_precises(r.titre) & _racines_precises(grille[r.numero].titre)]
+    if 3 * len(redites) < 2 * len(grille):
+        return None
+    sortie: list[Rubrique] = []
+    chapitre = ""
+    for r in cases:
+        sien = r.numero.rpartition(".")[0] if r.niveau == 0 else chapitre
+        if sien in chapitres and sien != chapitre:
+            sortie.append(replace(chapitres[sien], texte=[]))
+        chapitre = sien
+        if chapitre in chapitres:
+            sortie.append(replace(r, niveau=r.niveau + 1))
+    return sortie
+
+
 def rubriques_du_cadre(t: Texte) -> list[Rubrique]:
     """Les rubriques du cadre de mémoire, sous-rubriques comprises, dans l'ordre de l'acheteur. Une adresse ou une note numérotée
     en tête du document n'est pas le cadre : parmi les listes possibles, celle qui a le plus de rubriques du métier."""
@@ -756,6 +789,7 @@ def rubriques_du_cadre(t: Texte) -> list[Rubrique]:
         recommencees = _listes_qui_recommencent(t, lignes)
         if _parties_de(recommencees) > note[1]:
             meilleure = recommencees
+    meilleure = _cases_sous_la_grille(t, lignes, meilleure) or meilleure
     rangees = _rangees_a_remplir(t, lignes)
     return _avec_leurs_rangees(t, meilleure, rangees) if meilleure else rangees
 

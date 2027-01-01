@@ -70,7 +70,8 @@ def _ranges(contenu, nom, criteres=None):
 
 @pytest.mark.parametrize("nom", ["Note environnementale", "Mémoire environnemental", "Notice hygiène et sécurité", "Une note sur la gestion des déchets", "Démarche qualité",
                                  "Moyens humains et matériels affectés au chantier", "Les moyens matériels", "Organigramme du chantier",
-                                 "Note d’organisation du chantier", "Organisation du chantier", "Méthodologie d’exécution"])
+                                 "Note d’organisation du chantier", "Organisation du chantier", "Méthodologie d’exécution",
+                                 "SOSED", "Le SOGED", "Schéma d’organisation et de gestion des déchets"])
 def test_ce_que_le_memoire_contient(nom):
     assert cles_de(nom)
 
@@ -79,7 +80,7 @@ def test_ce_que_le_memoire_contient(nom):
     None, "", "Mémoire technique", "Mémoire justificatif", "Note de calcul", "Notices techniques et notes de calcul spécifiques aux matériels équivalents proposés", "Note technique sur les matériels",
     "Notice d’entretien", "Notice de sécurité incendie", "Notice sur les matériaux biosourcés", "Note sur le délai", "Note de sujétions chiffrées",
     "Fiches techniques des matériaux", "Références de travaux", "Plan de prévention et de sécurité", "Extrait Kbis", "Certificat environnemental",
-    "Attestation sur les moyens humains", "Liste du matériel"])
+    "Attestation sur les moyens humains", "Liste du matériel", "Schéma d’organisation de la qualité", "Schéma électrique"])
 def test_ce_qui_reste_a_joindre(nom):
     assert not cles_de(nom)
 
@@ -100,6 +101,15 @@ def test_la_liste_la_range_avec_ce_que_synorix_ecrit():
     assert [ligne.label for ligne in plan.lines] == ["Note environnementale", "Moyens humains"]
 
 
+@pytest.mark.parametrize("nom, dit", [("SOSED", "Schéma d’organisation et de suivi de l’élimination des déchets (SOSED)"), ("le SOSED", "Schéma d’organisation et de suivi de l’élimination des déchets (SOSED)"),
+                                      ("S.O.G.E.D.", "Schéma d’organisation et de gestion des déchets (SOGED)"), ("SOGED du lot 2", "SOGED du lot 2")])
+def test_un_sigle_seul_dit_ce_qu_il_abrege(nom, dit):
+    """Un vrai règlement (janvier 2027) ne demandait que « SOSED », entre le mémoire et les fiches techniques."""
+    lue = classer(_exigence(nom))
+    assert (lue.canonical_type, lue.label) == ("extrait_memoire", dit)
+    assert cles_de(lue.label) == {"partie_b.dechets"}
+
+
 def test_la_piece_ajoutee_qui_la_remplace():
     assert remplace("Note_environnement_2027", "Note environnementale") and remplace("Moyens humains", "Moyens humains et matériels")
     assert not remplace("Note de calcul", "Note environnementale") and not remplace(None, "Note environnementale")
@@ -114,6 +124,21 @@ def test_les_chapitres_qui_en_parlent_renumerotes():
         ("4", "Organisation d'un chantier propre et limitation des transports", [])]
     assert du_memoire(MUSEE, "Note environnementale")["partie_b"] == {"dechets": "Texte de dechets.", "environnement": "Texte de environnement."}
     assert _ranges(MUSEE, "Note sur la gestion des déchets") == [("1", "Gestion, tri et valorisation des déchets", [])]
+
+
+def test_le_plan_des_dechets_ne_reprend_que_ce_qui_en_parle():
+    """« Organisation » n'y est pas celle du chantier. Quand l'acheteur réunit les déchets et le reste de l'environnement dans un seul
+    chapitre de son cadre, c'est ce chapitre qui les dit."""
+    schema = "Schéma d’organisation et de suivi de l’élimination des déchets (SOSED)"
+    assert _ranges(MUSEE, schema) == [("1", "Gestion, tri et valorisation des déchets", [])]
+    reunis = _plan(("Démarrage du chantier", [("partie_b.demarrage", None)]),
+                   ("Gestion des déchets, réduction des gaz à effet de serre et des pollutions", [("partie_c.ajout_1", None)]))
+    assert _ranges(reunis, schema) == [("1", "Gestion des déchets, réduction des gaz à effet de serre et des pollutions", [])]
+    # dans un cadre découpé comme la grille, sa rubrique à elle, et non « Provenance des matériaux recyclables » du même chapitre
+    cadre = _plan(("Valeur environnementale", [("partie_c.ajout_1", "Provenance des matériaux recyclables"),
+                                               ("partie_c.mesures_environnementales", "Note sur la gestion des déchets et la réduction des émissions")]))
+    assert _ranges(cadre, schema) == [("1", "Note sur la gestion des déchets et la réduction des émissions", [])]
+    assert du_memoire(_plan(("Démarrage du chantier", [("partie_b.demarrage", None)])), schema) is None
 
 
 def _notes_par(critere, *sous):

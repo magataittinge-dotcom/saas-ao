@@ -320,6 +320,15 @@ def test_un_titre_qui_porte_une_unite_n_est_pas_a_chiffrer(controle):
     assert (rapport["warnings"], _comptes(rapport)) == (["1 ligne sans prix : ligne 4 (Bungalow)"], (3, 2, 1))
 
 
+@pytest.mark.parametrize("suite, sans_prix", [(["AR-3a", "- Épaisseur 12 cm", "m²", 42.5], 0), (["AR-3 b", "- Épaisseur 15 cm", "m²", 42.5], 0),
+                                              (["AR-4", "Béton désactivé", "m²", 42.5], 1), (["AR-31", "Béton balayé", "m²", 42.5], 1), (["AR-3.L", "Localisation : parvis", None, None], 1)])
+def test_une_ligne_detaillee_par_ses_lettres_est_leur_titre(controle, suite, sans_prix):
+    """Un vrai bordereau (janvier 2027) : « AR-3 | Béton taloché | m² », puis « AR-3a » à « AR-3d », chacune à son prix."""
+    rapport = controle([["N°", "Désignation", "Unité", "Prix unitaire en € HT"], ["AR-1", "Béton balayé", "m²", 38.0],
+                        ["AR-3", "Béton taloché, teinté dans la masse", "m²", None], suite])
+    assert rapport["nb_lignes_vides"] == sans_prix
+
+
 @pytest.mark.parametrize("prix, montant", [
     ("inclus", None), (None, "Compris dans 1.1"), ("PM", None), ("sans objet", None), ("Offert", 0),
     ("12,50 €", 12.5), ("1 250,00 € HT", 1250), ("12,50 €/ml", 12.5), (None, 1500), (0, 1500), (-300, -300), ("  38.5 ", None),

@@ -204,9 +204,9 @@ def _sans_coupes(passage: str) -> str:
 
 def phrase_entiere(texte: Texte, debut: int, fin: int) -> tuple[str, int]:
     """(la phrase qui porte ce passage, sans l'intitulé d'article écrit au-dessus d'elle, où elle finit)."""
-    fin = fin_de_phrase(texte, fin)
-    lignes = texte.brut[debut_de_phrase(texte, debut, FIN_FORTE):fin].split("\n")
-    dernier_titre = max((i for i, ligne in enumerate(lignes[:-1]) if _intitule(ligne)), default=-1)
+    fin, depart = fin_de_phrase(texte, fin), debut_de_phrase(texte, debut, FIN_FORTE)
+    lignes, la_sienne = texte.brut[depart:fin].split("\n"), texte.brut.count("\n", depart, debut)      # un titre écrit plus bas n'est pas le sien
+    dernier_titre = max((i for i, ligne in enumerate(lignes[:-1]) if i <= la_sienne and _intitule(ligne)), default=-1)
     return _sans_coupes("\n".join(lignes[dernier_titre + 1:])), fin
 
 

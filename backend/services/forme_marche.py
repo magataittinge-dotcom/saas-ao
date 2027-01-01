@@ -46,7 +46,9 @@ _FOIS = tuple(re.compile(motif) for motif in (
     rf"\b{_nombre('n')}\s+fois\b", rf"\breconductions?\s*:\s*{_nombre('n')}\b",
     rf"\b{_nombre('n')}\s+(?:reconductions?|renouvellements?|periodes?\s+(?:de\s+reconduction|supplementaires?|successives?))\b"))
 # « Durée maximale de l'accord-cadre : quatre ans, reconductions comprises » n'est pas la période ferme.
-_INITIALE = re.compile(rf"\b(?:periode|duree)\b(?!\s+(?:maxim|total|global))[^.;,(]{{0,60}}?(?:\bde|\ba|\bd'|:)\s*{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b")
+_INITIALE = re.compile(rf"\b(?:periode|duree)\b(?:(?!\b(?:maxim|total|global))[^.;,(]){{0,60}}?(?:\bde|\ba|\bd'|:)\s*{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b")
+# « 3 ans renouvelable 1 fois pour 1 an pour une durée totale de 4 ans », dans la case « Durée » d'un tableau
+_PUIS_RECONDUIT = re.compile(rf"\b{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b[\s,]*(?:(?:fermes?|est|puis)\s+){{0,2}}(?:tacitement\s+)?(?:reconductible|renouvelable)s?\b")
 _EN_TOUT = re.compile(rf"\bduree\s+(?:maxim|total|global)\w*\b[^.;,(]{{0,60}}?(?:\bde|\ba|:)\s*{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b[^.;]{{0,40}}?\breconductions?\b")
 # « Quelle que soit la date de commencement, il se terminera le 31 décembre 2027. Il est reconductible trois fois. »
 _JUSQU_AU = re.compile(r"\b(?:se\s+termin\w+|prend\w*\s+fin|s.acheve\w*|expire\w*|arrive\w*\s+a\s+echeance|jusqu.au)\s+(?:le\s+|au\s+)?"
@@ -56,14 +58,21 @@ _CONCLU = re.compile(r"\b(?:conclus?e?s?|passee?s?|etablie?s?)\b[^.;]{0,60}?\b(?
 _TOTALE = re.compile(rf"\b(?:total\w*|maxim\w+|globale|exced\w+|depass\w+|comprises?|soit)\b(?:(?!\breconduct)[^.;]){{0,60}}?\b{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b")
 _LIGNE_MAX = 300
 _PASSAGES = 40                                # un règlement parle une dizaine de fois de sa durée
+_PASSAGE_MAX = 400                            # au-delà, une citation ne se retrouve plus d'un coup d'œil
 _AUTOUR = 320                                 # la durée et ses reconductions tiennent en deux phrases
 
-_MONTANT = r"(?P<montant>\d{1,3}(?:[ .\u00a0\u202f]\d{3})+(?:,\d{2})?|\d{4,9}(?:,\d{2})?)\s*(?:€|euros?)(?:\s*(?P<taxe>h\.?t|ttc|t\.t\.c))?"
+_CHIFFRES = r"(?:\d{1,3}(?:[ .\u00a0\u202f]\d{3})+|\d{4,9})(?:[,.]\d{2})?"
+_MONTANT = rf"(?P<montant>{_CHIFFRES})\s*(?:€|euros?)(?:\s*(?P<taxe>h\.?t|ttc|t\.t\.c))?"
 _UN_MONTANT = re.compile(_MONTANT)
 _SANS_MINIMUM = re.compile(r"\b(?:sans|aucun|pas\s+de)\s+(?:montant\s+)?(?:minimum|mini)\b")
 # « Les montants minimum et maximum sont les suivants : ⏎ - Montant minimum annuel : 250 000 € » : chaque montant est à son propre mot
-_MINIMUM = re.compile(rf"\b(?:montant\s+minim\w+|minimum)\b(?:(?!\bmaxim)[^.;€]){{0,80}}?{_MONTANT}")
-_MAXIMUM = re.compile(rf"\b(?:montants?\s+maxim\w+|maximum)\b(?:(?!\bminim)[^.;€]){{0,120}}?{_MONTANT}")
+# « une avance est due quand le montant minimum est supérieur à 50 000 € » ne le chiffre pas.
+_MINIMUM = re.compile(rf"\b(?:montant\s+minim\w+|minimum)\b(?:(?!\bmaxim|\b(?:superieur|inferieur))[^.;€]){{0,80}}?{_MONTANT}")
+_MAXIMUM = re.compile(rf"\b(?:montants?\s+maxim\w+|maximum)\b(?:(?!\bminim|\b(?:superieur|inferieur))[^.;€]){{0,120}}?{_MONTANT}")
+# « Montant minimum HT sur 3 ans | Montant maximum HT sur 3 ans ⏎ 50 000.00 € | 500 000,00 € » : deux en-têtes, puis leurs deux cases
+_EN_TABLEAU = re.compile(rf"\bmontants?\s+minim\w+\b(?P<sur_mini>[^.;:€]{{0,50}}?)\bmontants?\s+maxim\w+\b(?P<sur_maxi>[^.;:€]{{0,50}}?)\s"
+                         rf"(?P<mini>{_CHIFFRES})\s*€[^\S\n]*(?:h\.?t\.?)?[\s|]*(?P<maxi>{_CHIFFRES})\s*€")
+_PERIODE = re.compile(r"\bsur\s+(?P<n>\d{1,2})\s+(?P<unite>ans?|mois)\b")
 _PAR_AN = re.compile(r"\b(?:annuels?|par\s+an|par\s+periode)\b")
 _MAXIMUM_PAR_LOT = re.compile(r"\bmaxim\w+\b[^.;€]{0,80}?\blots?\b")
 # « attribué à trois opérateurs économiques au maximum », « nombre maximal de titulaires : 3 », « un maximum de 4 titulaires »
@@ -105,9 +114,21 @@ def _duree(m: Optional[re.Match]) -> Optional[str]:
 
 
 def _montant(m: re.Match) -> str:
-    chiffres, _, centimes = re.sub(r"[ .\u00a0\u202f]", "", m["montant"]).partition(",")
-    taxe = {"h": " HT", "t": " TTC"}.get((m["taxe"] or " ")[0], "")
-    return f"{int(chiffres):,}".replace(",", " ") + (f",{centimes}" if centimes.strip("0") else "") + f" €{taxe}"
+    return _en_euros(m["montant"]) + {"h": " HT", "t": " TTC"}.get((m["taxe"] or " ")[0], "")
+
+
+def _en_euros(ecrit: str) -> str:
+    """« 50 000.00 », « 50.000,00 » : 50 000 €."""
+    entiers, centimes = re.fullmatch(r"(.*?)(?:[,.](\d{2}))?", ecrit).groups()
+    return f"{int(re.sub(r'[^0-9]', '', entiers)):,}".replace(",", " ") + (f",{centimes}" if centimes and centimes != "00" else "") + " €"
+
+
+def _du_tableau(m: re.Match, cle: str) -> str:
+    """Le montant de sa case, et ce que son en-tête en dit : « HT sur 3 ans »."""
+    entete = m[f"sur_{cle}"]
+    periode = _PERIODE.search(entete)
+    sur = "" if not periode else f" sur {periode['n']} {periode['unite']}" if (periode["n"], periode["unite"][:2]) != ("1", "an") else " par an"
+    return _en_euros(m[cle]) + (" HT" if re.search(r"\bh\.?\s?t\b", entete) else "") + (sur or " par an" * bool(_PAR_AN.search(entete)))
 
 
 def _titre(t: Texte, position: int) -> bool:
@@ -133,7 +154,7 @@ def _duree_et_reconductions(t: Texte) -> tuple[dict, Optional[re.Match]]:
     for m in islice(_dites(t, _RECONDUIRE), _PASSAGES):
         debut = max(0, m.start() - _AUTOUR)
         zone = t.plie[debut:m.end() + _AUTOUR]
-        initiale = _INITIALE.search(zone)
+        initiale = _PUIS_RECONDUIT.search(zone) or _INITIALE.search(zone)
         if terme := initiale or _JUSQU_AU.search(zone):
             fois = next((f for motif in _FOIS if (f := motif.search(zone))), None)
             duree = _duree(initiale) if initiale else f"jusqu’au {t.brut[debut + terme.start('jour'):debut + terme.end('jour')]}"
@@ -152,6 +173,8 @@ def _maximums(t: Texte) -> dict:
         if lignes:                                    # deux montants sur la ligne d'un lot : un minimum, un maximum, dans un ordre qu'on ignore
             seul = not any(_UN_MONTANT.search(t.plie, x.end(), max(x.end(), t.plie.find("\n", x.end()))) for x in lignes)
             return {"maximums": {f"lot{int(x['lot'])}": _montant(x) for x in lignes}} if seul else {}
+    if m := _EN_TABLEAU.search(t.plie):
+        return {"maximum": _du_tableau(m, "maxi")}
     if m := _MAXIMUM.search(t.plie):
         return {"maximum": _par_an(t, m)}
     return {}
@@ -171,9 +194,15 @@ def _accord_cadre(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
     for forme, motif in _FORMES:
         if m := next(_dites(t, motif), None):
             duree, ou = _duree_et_reconductions(t)
-            sans, minimum = _SANS_MINIMUM.search(t.plie), _MINIMUM.search(t.plie)
-            return {"forme": forme, **duree, **_maximums(t), **_titulaires(t), "sans_minimum": bool(sans), "minimum": _par_an(t, minimum) if minimum and not sans else None}, ou or m
+            return {"forme": forme, **duree, **_maximums(t), **_titulaires(t), **_minimum(t)}, ou or m
     return None, None
+
+
+def _minimum(t: Texte) -> dict:
+    if _SANS_MINIMUM.search(t.plie):
+        return {"sans_minimum": True, "minimum": None}
+    tableau, phrase = _EN_TABLEAU.search(t.plie), _MINIMUM.search(t.plie)
+    return {"sans_minimum": False, "minimum": _du_tableau(tableau, "mini") if tableau else _par_an(t, phrase) if phrase else None}
 
 
 def _par_lot(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
@@ -223,7 +252,10 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
 
 
 def _source(piece, t: Texte, ou: re.Match) -> dict:
-    return {"document": piece.file_name, "page": None, "excerpt": phrase_entiere(t, ou.start(), ou.end())[0]}
+    passage = phrase_entiere(t, ou.start(), ou.end())[0]
+    if len(passage) > _PASSAGE_MAX:                   # la case d'un tableau : aucun point ne la sépare des suivantes
+        passage = " ".join(t.brut[t.brut.rfind("\n", 0, ou.start()) + 1:t.brut.find("\n", ou.end()) % (len(t.brut) + 1)].split())
+    return {"document": piece.file_name, "page": None, "excerpt": passage}
 
 
 def _completer(accord_cadre: dict, autre: dict) -> bool:

@@ -203,7 +203,8 @@ def apercu_du_formulaire(request: Request, project_id: str, doc_id: str, user: U
     """Ce que Synorix écrit d'avance dans un formulaire Word de l'acheteur, et ce que « Mon entreprise » ne dit pas encore."""
     if not (lu := _prerempli(db, user, project_id, doc_id)):
         return FormulairePrerempli()
-    return FormulairePrerempli(remplis=lu[1].remplis, a_renseigner=lu[1].a_renseigner, lot_a_ecrire=lu[1].lot_a_ecrire)
+    return FormulairePrerempli(remplis=lu[1].remplis, a_renseigner=lu[1].a_renseigner, lot_a_ecrire=lu[1].lot_a_ecrire,
+                                avance_a_cocher=lu[1].avance_a_cocher or None)
 
 
 @router.get("/{project_id}/tableaux-de-prix/{doc_id}/totaux", response_model=TotauxAVerifier)
