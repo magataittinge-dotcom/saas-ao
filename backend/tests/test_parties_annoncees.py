@@ -864,3 +864,20 @@ def test_les_exemples_d_une_rubrique_redits_par_l_analyse_ne_sont_pas_des_rubriq
     autre_passage = {**relevee, "source": {**relevee["source"], "extrait": "Le mémoire dira les prélèvements, les surplus, le réemploi et les déchets"}}
     for garde in (ailleurs, autre_passage):
         assert [len(l["parties"]) for l in pa.listes_du_memoire([reglement, garde])] == [3, 4], "ce que la pièce n'a pas déjà dit reste demandé"
+
+
+_SIX_POINTS = "Le mémoire technique comprendra :\n1. Méthodologie d'exécution ;\n2. Matériel proposé ;\n3. Planning d'intervention.\n"
+
+
+def test_l_article_suivant_n_est_pas_sous_le_dernier_point():
+    """Morlaix : après le point « 6. » de l'article 6.1, l'article « 6.2 - Visites sur site » (et le téléphone à appeler) passait pour sa sous-rubrique."""
+    [lue] = _listes(_SIX_POINTS + "Les fiches techniques des produits proposés par le candidat Non\n\n\nLe candidat déclare ses sous-traitants dans son offre.\n\n"
+                    "3.2 - Visites sur site\nLa visite est recommandée.\nContact :\nUne personne, 02 00 00 00 00\n")
+    assert [(p["libelle"], p["details"], p["sous"]) for p in lue["parties"]][-1] == ("Planning d'intervention", "", [])
+
+
+def test_des_sous_numeros_dans_l_ordre_restent_sous_leur_point():
+    [lue] = _listes(_SIX_POINTS + "3.1 Planning des approvisionnements\n3.2 Planning des travaux\n")
+    assert [s["libelle"] for s in lue["parties"][-1]["sous"]] == ["Planning des approvisionnements", "Planning des travaux"]
+    [lue] = _listes(_SIX_POINTS + "Il dira aussi :\n- les délais de commande, oui ou non tenus\n")
+    assert "délais de commande" in str(lue["parties"][-1]), "une phrase qui dit « oui ou non » n'est pas une rangée du tableau des pièces"
