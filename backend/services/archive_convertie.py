@@ -13,7 +13,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -31,6 +30,7 @@ __all__ = ["ArchiveNonOuverte", "EXTENSIONS", "disponible", "en_zip"]
 
 EXTENSIONS = frozenset({".7z", ".rar"})
 _ATTENTE_S, _DELAI_S = 200, 300     # la réponse au navigateur tombe à dix minutes (deploy/nginx/synorix-proxy.conf)
+_BLOC = 1024 * 1024
 _MEMOIRE_MO = 512                   # le plus gros dictionnaire de 7-Zip, réglage « ultra » : 256 Mo
 
 _SERVICES = Path(__file__).resolve().parent
@@ -70,7 +70,7 @@ def en_zip(source: IO[bytes], octets_max: int, *, pendant: Optional[Callable[[in
         base = racine / f"archive-{uuid.uuid4().hex}"
         try:
             base.mkdir(parents=True)
-            with _sur_disque(source) as entree:
+            with _nommee(source, base / "recue") as entree:
                 _convertir(base, entree, octets_max, pendant)
             fd = isolement.ouvrir_regulier(base / "sortie.zip")
             if fd is None:
@@ -81,22 +81,13 @@ def en_zip(source: IO[bytes], octets_max: int, *, pendant: Optional[Callable[[in
         yield zip_
 
 
-@contextmanager
-def _sur_disque(source: IO[bytes]) -> Iterator[IO[bytes]]:
-    """Le fichier que le programme lit par son entrée standard. Déjà sur le disque, il est rouvert à part (même un fichier temporaire
-    sans nom), sans copie ; sinon, il y est copié."""
-    if isinstance(source, tempfile.SpooledTemporaryFile):
-        source.rollover()
-    source.flush()
-    try:
-        entree = open(f"/proc/self/fd/{source.fileno()}", "rb", buffering=0)
-    except (AttributeError, OSError):
-        entree = tempfile.TemporaryFile(buffering=0)
-        source.seek(0)
-        shutil.copyfileobj(source, entree)
-        entree.seek(0)
-    with entree:
-        yield entree
+def _nommee(source: IO[bytes], chemin: Path) -> IO[bytes]:
+    """L'archive reçue, sous un nom, pour l'entrée standard du programme. Un envoi est un fichier temporaire sans nom : sur Ubuntu, AppArmor
+    en refuse la lecture à un programme isolé du réseau par un compte ordinaire (celui de l'API), même quand il l'a reçu ouvert."""
+    source.seek(0)
+    with open(chemin, "wb") as copie:
+        shutil.copyfileobj(source, copie, _BLOC)
+    return open(chemin, "rb", buffering=0)
 
 
 def _convertir(base: Path, entree: IO[bytes], octets_max: int, pendant: Optional[Callable[[int], None]]) -> None:
