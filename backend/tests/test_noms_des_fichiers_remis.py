@@ -250,6 +250,13 @@ def test_l_archive_nommee_au_siren(texte, siret, attendu):
     assert nom_de_l_archive(texte, siret) == attendu
 
 
+def test_l_entreprise_porte_le_meme_nom_sur_toutes_ses_pieces(remettre, test_org):
+    test_org.name = "Voirie Exemple, entreprise familiale"
+    _nom, archive = remettre(rc=EN_LISTE, pieces=[("kbis", "Kbis.pdf"), "Attestation de vigilance URSSAF du premier semestre.pdf"])
+    noms = [c.split("/")[-1] for c in archive.namelist()]
+    assert len(noms) == 3 and all(nom.rsplit(".", 1)[0].endswith("_Voirie_Exemple_entreprise") for nom in noms), noms
+
+
 COURTS = ("3- Libellé et taille des fichiers\nLes libellés de fichier doivent être courts (moins de 30 caractères), ne pas contenir de caractères spéciaux,\n"
           "symboles, accents, apostrophes et être en rapport avec le contenu dudit fichier.\nChaque fichier doit être inférieur à 1 Go.")
 

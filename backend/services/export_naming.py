@@ -281,8 +281,9 @@ def apply_convention(template: str, *, lot: str, entreprise: str, piece: str, ma
     def nom() -> str:
         return template.replace("{lot}", lot).replace("{entreprise}", entreprise).replace("{piece}", piece)
 
-    lot, entreprise, piece = _sanitize_segment(lot), _sanitize_segment(entreprise), _sanitize_segment(piece)
+    # le nom de l'entreprise est le même sur toutes ses pièces : il ne se coupe pas selon la longueur de chacune
+    lot, entreprise, piece = _sanitize_segment(lot), nom_propre(_sanitize_segment(entreprise), min(25, maximum // 2)), _sanitize_segment(piece)
     if len(nom()) > maximum:
-        entier, lot, entreprise, piece = piece, nom_propre(lot, min(12, maximum // 4)), nom_propre(entreprise, min(25, maximum // 2)), ""
+        entier, lot, piece = piece, nom_propre(lot, min(12, maximum // 4)), ""
         piece = nom_propre(entier, max(maximum - len(nom()), 3))
     return nom()
