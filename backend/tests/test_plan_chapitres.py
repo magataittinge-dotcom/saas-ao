@@ -942,6 +942,15 @@ def test_changer_de_plan_garde_les_fiches_et_les_parties_de_l_entreprise():
     assert all("chapitre" not in p for p in retour)
 
 
+@pytest.mark.parametrize("titre, sujet", [
+    ("Fourniture de l’organigramme général de la société", "partie_a.organigramme"), ("Fourniture d'un planning détaillé", "partie_c.delai"),
+    ("Production d'un plan d'installation de chantier", "partie_b.demarrage"),
+    ("Fourniture des matériaux", "partie_a.fournisseurs"), ("Fourniture de béton", "partie_a.fournisseurs")])
+def test_fourniture_d_un_document_ne_parle_pas_des_fournisseurs(titre, sujet):
+    """Brest : l'organigramme que le cadre demande recevait les fiches des fournisseurs."""
+    assert sujets(titre)[0].principale == sujet
+
+
 # ── Un cadre par critère ──────────────────────────────────────────────────────────
 
 def _cadre_lu(octets: bytes, nom: str, groupe=(True, False)) -> dict:
