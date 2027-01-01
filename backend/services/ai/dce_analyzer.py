@@ -318,6 +318,9 @@ def fusionner_infos_marche(infos_par_tranche: list, du_ccap: Collection[int] = (
 
     infos = {fait: valeurs[0] for fait, valeurs in dits.items()}
     infos |= {fait: next(filter(chiffre, dits[fait]), infos[fait]) for fait in _CHIFFRES & dits.keys()}
+    if delais := list(filter(chiffre, dits.get("duree_marche", []))):
+        from services.exigences_du_lot import la_plus_large
+        infos["duree_marche"] = la_plus_large(delais)
     if "visite_site" in dits:
         infos["visite_site"] = _visite(dits["visite_site"])
     if "conditions_paiement" in dits:

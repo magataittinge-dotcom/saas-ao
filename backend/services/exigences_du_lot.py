@@ -29,6 +29,16 @@ def part_du_lot(valeur: str, lot: Optional[str], lots_detectes: Optional[Iterabl
     return siennes[0].split(":", 1)[1].strip() if len(siennes) == 1 and en_tete(siennes[0]) and ":" in siennes[0] else " ; ".join(siennes)
 
 
+def la_plus_large(valeurs: list[str]) -> str:
+    """La première, sauf quand elle ne dit un fait que pour certains lots (« lot 2 : livraison le 21 mai ; lot 3 : le 4 juin ») et qu'une autre
+    le dit pour ceux-là et d'autres encore : un règlement ne redonne parfois que le délai des lots de fourniture, le CCAP les donne tous."""
+    def lots(valeur: str) -> tuple[bool, set[str]]:
+        tetes = [en_tete(p) for p in _ENTRE_LOTS.split(valeur) if p.strip(" .")]
+        return all(tetes), {lot for tete in tetes if tete and not tete.sauf for lot in tete.lots}
+    partagee, siens = lots(valeurs[0])
+    return next((v for v in valeurs[1:] if partagee and siens and lots(v)[1] > siens), valeurs[0])
+
+
 # « Prix (lots 3, 5 et 7) », « Valeur technique – lot 4 » : une grille par groupe de lots, dite après le nom du critère.
 _POUR_CES_LOTS = re.compile(r"\s*(?:\(|\[|[–—-](?=\s)|:)\s*(?P<lots>(?:pour |tous )?(?:les? )?(?:lots?\b|(?:sauf|hors) )[^()\[\]]*)[)\]]?\s*$", re.IGNORECASE)
 
