@@ -619,7 +619,7 @@ def test_la_reponse_de_l_acheteur_dit_ce_que_vaut_la_visite_pour_chaque_lot():
 
 
 AU_TELEPHONE = ("1.7 Visite du site\nIl est conseillé de faire une visite des lieux. Pour cela, prendre contact avec les services techniques "
-              "(06.11.14.18.78 ou 06-11-14-18-79).\n1.8 Questions")
+              "(06.11.14.18.78, 06-11-14-18-79 ou 02.98.14.02.27).\n1.8 Questions")
 
 
 def test_la_visite_que_le_reglement_conseille_se_dit_recommandee_et_un_telephone_n_est_pas_un_jour():

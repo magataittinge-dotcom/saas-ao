@@ -133,6 +133,14 @@ def test_une_case_trop_etroite_renvoie_a_la_reponse_juste_dessous():
     assert lignes.count("Matériel du chantier") == 0
 
 
+def test_plusieurs_petites_cases_dans_un_tableau_restent_a_remplir():
+    """« Effectif », « Encadrement »… : chacune attend son nombre, aucune n'est la question entière."""
+    _, etroite = _etroite("")
+    tableau = [("Effectif", ""), ("Encadrement", "")]
+    lignes = lu(remplir(cadre("1. Moyens humains et matériels", tableau, "2. Méthodologie d'exécution", [("",)], preparer=etroite)))
+    assert [list(r) for r in tableau] == lignes[lignes.index(["Effectif", ""]):][:2]
+
+
 def test_la_case_du_titre_lui_meme_renvoie_aussi_dessous():
     tableau, etroite = _etroite("Équipe dédiée")
     lignes = lu(remplir(cadre("1. Moyens humains et matériels", tableau, "1.2 Matériel du chantier", [("",)], "2. Méthodologie d'exécution", [("",)],

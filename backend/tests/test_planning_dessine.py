@@ -105,6 +105,12 @@ def test_un_lot_devant_plusieurs_lignes_et_les_taches_a_droite_de_leur_barre(lir
     assert _phases(grille, "lot3", lots)[1] == [("Peinture", 1, 1)]
 
 
+def test_une_remarque_loin_de_la_barre_n_est_pas_son_nom(lire):
+    textes, cases, traits = _fusionne([("Terrassement", 0, 1), ("Dallage", 2, 2), ("Peinture", 9, 9)], bordures=(2,), noms=[("Lot 1 Gros œuvre", 0.5), ("Lot 3 Peinture", 2)])
+    grille = lire([*textes, ("livraison le mardi", _x(11), HAUT + 11)], cases, traits)
+    assert [t["nom"] for t in grille["taches"]][:2] == ["Terrassement", "Dallage"]
+
+
 def test_des_lignes_sans_filet_gardent_chacune_leur_nom(lire):
     """Sans filet entre les lignes, le tableau n'est qu'une cellule : chaque nom reste à sa ligne, même avec une remarque après la barre."""
     dessin = _fusionne([("2 semaines", 0, 1), ("à confirmer", 2, 2), ("congés compris", 1, 4)], bordures=(3,), noms=[("Lot 1 Gros œuvre", 0), ("Lot 2 Bois", 1), ("Lot 3 Peinture", 2)])

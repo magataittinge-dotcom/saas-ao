@@ -349,8 +349,8 @@ NOTEE = [{"nom": "Prix", "poids": 45}, {"nom": "Valeur technique", "poids": 45, 
 
 
 @pytest.mark.parametrize("texte,criteres,attendue", [
-    ("La visite du site est conseillée.", NOTEE, {"statut": "facultative", "date": None, "notee": True}),
-    ("La visite du site est conseillée.", [{"nom": "Prix", "poids": 100}], {"statut": "facultative", "date": None}),
+    ("La visite du site est conseillée.", NOTEE, {"statut": "facultative", "date": None, "conseillee": True, "notee": True}),
+    ("La visite du site est conseillée.", [{"nom": "Prix", "poids": 100}], {"statut": "facultative", "date": None, "conseillee": True}),
     ("Remise des offres par voie électronique.", NOTEE, {"statut": "facultative", "date": None, "notee": True}),
     ("La visite du site est obligatoire.", NOTEE, {"statut": "obligatoire", "date": None}),
 ])

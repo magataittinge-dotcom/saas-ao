@@ -74,8 +74,7 @@ def lire(dessin: Dessin) -> Optional[dict]:
     portees = _par_ligne(barres, lignes, fonds)
     verticaux = [t for t in dessin.traits if t.droite - t.gauche < _TRAIT and t.droite < frise.bords[0] - 3]
     tenues = [(mot, _case(mot, dessin.traits)) for mot in a_gauche] if verticaux else []
-    deux_colonnes = any(m.droite <= t.droite for t in verticaux for m in a_gauche)
-    fusionnees = {} if deux_colonnes else _noms_a_droite(dessin, a_gauche, lignes, portees, frise)
+    fusionnees = _noms_a_droite(dessin, a_gauche, lignes, portees, frise)
     taches, nommees, titre = [], 0, ""
     for (haut, bas), siennes in zip(lignes, portees):
         milieu = (haut + bas) / 2

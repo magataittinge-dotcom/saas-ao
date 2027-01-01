@@ -52,6 +52,7 @@ test('un planning dessiné dans un tableur, sans l’année, se dit en semaines,
   const phases = [[1, 1], [7, 1], [11, 1]].map(([debut_semaine, duree_semaines], k) => ({ nom: `Phase ${k}`, debut_semaine, duree_semaines }))
   assert.match(rediger({ ...dessine, numeros: [20, 30], semaines: 11, phases }), /occupent les semaines 20 à 30, soit 11 semaines, dont 3 de travaux\./)
   assert.match(rediger({ ...dessine, numeros: [20, 30], semaines: 11, du_lot: false, phases }), /soit 11 semaines\./)
+  assert.match(rediger({ ...dessine, numeros: [20, 22], semaines: 3, phases: [{ nom: 'Pose', debut_semaine: 1, duree_semaines: 3 }] }), /soit 3 semaines\./)
   assert.match(rediger({ ...dessine, numeros: [9, 9], semaines: 1 }), /occupent la semaine 9, soit 1 semaine\./)
   const ensemble = rediger({ ...dessine, du_lot: false })
   assert.match(ensemble, /l’ensemble des travaux occupe les semaines 9 à 26/)
