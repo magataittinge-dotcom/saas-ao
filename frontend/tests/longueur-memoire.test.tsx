@@ -191,6 +191,8 @@ test('Export : un mémoire trop long n’est pas « Prêt », et sa section dit 
   assert.match(exporter({}), /Mémoire technique Prêt 18 pages .* 18 pages, 20 sections · rédigé le 20 déc\. Prêt Mémoire en Word .* Dossier prêt pour le dépôt/)
   assert.match(exporter(TROP), /Mémoire technique À vérifier 26 pages .* rédigé le 20 déc\. 25 pages pour 20 au plus, hors page de garde Mémoire en Word .* Avant le dépôt : mémoire technique à resserrer/)
   assert.match(exporter(TROP, 3), /rédigé le 20 déc\. 3 passages à compléter avant le dépôt 25 pages pour 20 au plus, hors page de garde Mémoire en Word .* : mémoire technique à compléter et à resserrer/)
+  const noteLongue = { ...NOTE, pages: 10, depassement: '« Mémoire environnemental » : 10 pages pour 8 au plus' }
+  assert.match(exporter({ notes: [noteLongue] }), /rédigé le 20 déc\. « Mémoire environnemental » : 10 pages pour 8 au plus Mémoire en Word .* : mémoire technique à resserrer$/)
   assert.match(exporter({}, 3), /Mémoire technique À vérifier 18 pages .* rédigé le 20 déc\. 3 passages à compléter avant le dépôt Mémoire en Word .* : mémoire technique à compléter$/)
 })
 

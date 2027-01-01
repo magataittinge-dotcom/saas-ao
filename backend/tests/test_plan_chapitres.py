@@ -577,6 +577,7 @@ def test_les_points_ecrits_entre_parentheses_font_les_parties_du_chapitre():
     "Gestion des nuisances (riverains, commerces, écoles)",                               # des exemples, pas des parties
     "Moyens humains et matériels (encadrement, 2 équipes de 4, engins)",                  # un nombre : une consigne
     "Méthodologie (modes opératoires, planning)", "Méthodologie et planning",
+    "Organisation (méthodologie, planning, moyens que l'entreprise affecte au chantier et manière dont elle les fait varier d'une phase à l'autre)",   # une phrase
 ])
 def test_une_parenthese_qui_precise_un_mot_ne_fait_pas_de_parties(note):
     assert [p["sous"] for p in pc.liste_des_notes(_notes(note))["parties"]] == [[]]

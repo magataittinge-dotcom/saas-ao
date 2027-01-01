@@ -99,7 +99,8 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.deepEqual(negociation({ regime: 'prevue', avec: 'les 3 candidats sélectionnés', sans_elle: true }),
     ['Négociation', 'L’acheteur prévoit de négocier avec les 3 candidats sélectionnés.', 'Il peut aussi attribuer le marché sur les offres remises, sans négocier.'])
   assert.deepEqual(negociation({ regime: 'reservee', avec: null, sans_elle: false }), ['Négociation', 'L’acheteur se réserve la possibilité de négocier.', undefined])
-  assert.deepEqual(negociation({ regime: 'exclue', avec: null, sans_elle: false }), ['Négociation', 'Le règlement n’en prévoit pas.', undefined])
+  for (const avec of [null, 'les candidats'])
+    assert.deepEqual(negociation({ regime: 'exclue', avec, sans_elle: false }), ['Négociation', 'Le règlement n’en prévoit pas.', undefined])
   assert.equal(par.visite.valeur, 'Obligatoire, le jeudi 5 novembre 2026')
   const [limitee] = pointsAVerifier({ visite_site: { value: { statut: 'facultative', date: null, limites: [
     { quoi: 'demande', delai: '8 jours calendaires', jours: 8 }, { quoi: 'visite', date: '2027-01-15' }] }, source: null } }, {}, [])

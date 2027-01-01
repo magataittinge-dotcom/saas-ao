@@ -94,6 +94,20 @@ def test_la_redaction_fait_tenir_la_note(client, db_session, test_org, monkeypat
     assert ("20 pages au plus pour tout le mémoire" in consigne) is bool(du_memoire)
 
 
+def test_un_memoire_deja_plus_court_que_sa_note_garde_ses_mots(client, db_session, test_org, monkeypatch):
+    _demandee(db_session, test_org.id, "Le mémoire technique est limité à 6 pages. Le mémoire environnemental ne dépassera pas 5 pages.", plan=_plan_stocke())
+    longueur = _lancer_la_generation(client, monkeypatch)["longueur"]
+    assert longueur.limite["pages"] == 6 and longueur.notes == () and longueur.au_plus(_sections(longueur)) < 1_000
+
+
+@pytest.mark.parametrize("lot, tenues", [("lot1", [NOTE]), (None, [NOTE]), ("lot2", [])])
+def test_la_note_d_un_autre_lot_ne_resserre_rien(client, db_session, test_org, lot, tenues):
+    _demandee(db_session, test_org.id, contenu=_memoire("Tri sur site et benne dédiée."))
+    db_session.get(ChecklistItem, "ligne-note").lot = lot
+    db_session.commit()
+    assert [n["nom"] for n in client.get(f"/api/projects/{PID}/export/memoire-info").json()["notes"]] == tenues
+
+
 @pytest.mark.parametrize("reglement, demandee", [("Le mémoire environnemental est limité à 60 pages.", True), (DEUX, False)])
 def test_une_note_assez_large_ou_absente_de_la_liste_ne_change_rien(client, db_session, test_org, monkeypatch, reglement, demandee):
     (_demandee if demandee else _dossier)(db_session, test_org.id, reglement, plan=_plan_stocke())

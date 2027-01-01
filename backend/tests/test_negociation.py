@@ -26,6 +26,7 @@ def _lu(texte, type_="rc"):
     ("La phase de négociation ne sera engagée qu’avec les 3 meilleurs soumissionnaires à l’issue du classement.", ("prevue", "les 3 meilleurs soumissionnaires", False)),
     ("Les négociations seront engagées avec, au minimum, 3 candidats les mieux classés.", ("prevue", "au minimum 3 candidats les mieux classés", False)),
     ("L'acheteur se réserve la possibilité de négocier.", ("reservee", None, False)),
+    ("La Ville pourra négocier les offres.\nElle engagera des négociations avec les 3 candidats les mieux classés.", ("prevue", "les 3 candidats les mieux classés", False)),
     ("La Ville pourra négocier avec Les candidats ayant remis une offre.", ("reservee", "les candidats", False)),
     ("Le pouvoir adjudicateur se laisse la possibilité d'engager des négociations avec tous les candidats.", ("reservee", "tous les candidats", False)),
     ("La Régie se réserve la faculté d’engager une négociation ou d’attribuer chaque marché sur la base des offres initiales, sans négociation.", ("reservee", None, True)),
