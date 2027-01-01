@@ -9,7 +9,8 @@ PyMuPDF (bascule : tranche T7 du plan H).
 ``lire_document`` / ``lire_pages`` rendent le texte de chaque page dans la forme de
 ``page.get_text()`` de PyMuPDF (lignes séparées par « \\n », « \\n » final), pour que le
 texte stocké et les extraits déjà ancrés restent comparables. Une page passe par :
-aplatissement des champs → textpage → filtre du texte masqué → ordre de lecture (``pdf_ordre``) → texte → normalisation.
+aplatissement des champs → textpage → filtre du texte masqué → ordre de lecture (``pdf_ordre``) → cases cochées (``cases_dessinees``) → texte
+→ normalisation.
 Un gros fichier donné par son chemin (plus de ``SEUIL_LECTURE_EN_UNE_FOIS``) est ouvert par
 PDFium, qui le lit au fil des pages : il n'est jamais chargé en entier en mémoire (dépôts
 de plusieurs centaines de Mo, extraits à 8 en parallèle, serveur de 4 Go).
@@ -43,7 +44,7 @@ from typing import Callable, NamedTuple, Optional, TypeVar, Union
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from services import pdf_ordre
+from services import cases_dessinees, pdf_ordre
 
 __all__ = [
     "ERREUR_FORMAT",
@@ -72,6 +73,7 @@ VERROU_PDFIUM = threading.RLock()
 # et la mémoire est rendue au système après le document (H §3.3).
 SEUIL_OBJETS = 20_000
 SEUIL_CARACTERES = 20_000     # d'une page dont on vérifie l'ordre des lignes
+SEUIL_FORMULAIRE = 4_000      # objets d'une page où se cherchent des cases à cocher : au-delà, un plan
 
 # Un fichier donné par son chemin est lu d'un seul tenant jusqu'à cette taille ; au-delà,
 # PDFium l'ouvre lui-même et le lit au fil des pages, sans jamais le charger en entier.
@@ -483,7 +485,8 @@ def _avec_page(
 def _texte_visible(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage, masques: frozenset) -> str:
     """Texte de la page dans l'ordre de lecture, sans les caractères masqués, normalisé (H §2.3 et §2.2)."""
     rangees = lignes_en_ordre(page, textpage, masques)
-    if not masques and rangees is None:
+    cases = _cases_a_cocher(page, textpage, masques)
+    if not masques and rangees is None and cases is cases_dessinees.AUCUNE:
         return normaliser_texte_pdfium(textpage.get_text_bounded())
     morceaux = []
     for depart, fin in ((x.debut, x.fin) for x in rangees) if rangees else ((0, textpage.count_chars()),):
@@ -493,9 +496,61 @@ def _texte_visible(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage, masques: 
             if visible and debut is None:
                 debut = i
             elif not visible and debut is not None:
-                morceaux.append(textpage.get_text_range(debut, i - debut).removesuffix("\r\n"))
+                morceaux.append(_avec_ses_cases(textpage, debut, i, cases).removesuffix("\r\n"))
                 debut = None
     return normaliser_texte_pdfium("\r\n".join(m for m in morceaux if m.strip()))
+
+
+def _avec_ses_cases(textpage: pdfium.PdfTextPage, debut: int, fin: int, cases: cases_dessinees.Marques) -> str:
+    """Les caractères de ``debut`` à ``fin`` (exclue), chaque case à cocher écrite à côté de ce qu'elle coche."""
+    if cases is cases_dessinees.AUCUNE:
+        return textpage.get_text_range(debut, fin - debut)
+    texte, depuis = "", debut
+    for i in sorted({*cases.devant, *cases.apres, *cases.remplaces}):
+        if debut <= i < fin:
+            texte += textpage.get_text_range(depuis, i - depuis) if i > depuis else ""
+            texte += cases.devant.get(i, "") + ("" if i in cases.remplaces else textpage.get_text_range(i, 1)) + cases.apres.get(i, "")
+            depuis = i + 1
+    return cases_dessinees.serrer(texte + (textpage.get_text_range(depuis, fin - depuis) if fin > depuis else ""))
+
+
+def _cases_a_cocher(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage, masques: frozenset) -> cases_dessinees.Marques:
+    """Une page tournée, ou trop chargée pour un formulaire, n'en a pas."""
+    n = textpage.count_chars()
+    if not 0 < n <= SEUIL_CARACTERES or not 0 < pdfium_c.FPDFPage_CountObjects(page) <= SEUIL_FORMULAIRE or page.get_rotation():
+        return cases_dessinees.AUCUNE
+    glyphes = {i: case for i in range(n) if i not in masques
+               if (case := cases_dessinees.glyphe(pdfium_c.FPDFText_GetUnicode(textpage, i), lambda i=i: _police(textpage, i)))
+               } if cases_dessinees.porte_des_symboles(textpage.get_text_bounded()) else {}
+    traces = _petites_formes(page)
+    if not glyphes and not any(t.carre for t in traces):
+        return cases_dessinees.AUCUNE
+    lettres = (cases_dessinees.Lettre(i, *textpage.get_charbox(i, loose=True), chr(code)) for i in range(n)
+               if i not in masques and i not in glyphes and (code := pdfium_c.FPDFText_GetUnicode(textpage, i)) not in _BLANCS)
+    return cases_dessinees.marques(traces, lettres, glyphes)
+
+
+def _police(textpage: pdfium.PdfTextPage, i: int) -> str:
+    nom = ctypes.create_string_buffer(128)
+    pdfium_c.FPDFText_GetFontInfo(textpage, i, nom, len(nom), None)
+    return nom.value.decode("utf-8", "replace")
+
+
+def _petites_formes(page: pdfium.PdfPage) -> list[cases_dessinees.Trace]:
+    """Les tracés de la page qui ont la taille d'une case, ou de ce qui la coche."""
+    trouvees = []
+    g, b, d, h = (ctypes.c_float() for _ in range(4))
+    rempli, trace = ctypes.c_int(), ctypes.c_int()
+    for k in range(pdfium_c.FPDFPage_CountObjects(page)):
+        objet = pdfium_c.FPDFPage_GetObject(page, k)
+        if (pdfium_c.FPDFPageObj_GetType(objet) != pdfium_c.FPDF_PAGEOBJ_PATH or not pdfium_c.FPDFPageObj_GetBounds(objet, g, b, d, h)
+                or not cases_dessinees.possible(d.value - g.value, h.value - b.value)):
+            continue
+        pdfium_c.FPDFPath_GetDrawMode(objet, rempli, trace)
+        cadre = pdfium_c.FPDFPath_CountSegments(objet) in (4, 5, 6)
+        if trace.value or not cadre:                                   # un rectangle rempli sans trait : un fond
+            trouvees.append(cases_dessinees.Trace(g.value, b.value, d.value, h.value, cadre))
+    return trouvees
 
 
 def lignes_en_ordre(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage, masques: frozenset) -> Optional[list[pdf_ordre.Ligne]]:

@@ -125,6 +125,40 @@ def pdf_dessin(textes: list[tuple], cases: list[tuple] = (), traits: list[tuple]
             pdf.close()
 
 
+def pdf_formulaire(textes: list[tuple], cases: list[tuple], pages: int = 1) -> bytes:
+    """Des pages A4 comme Word les enregistre depuis un formulaire : ``(texte, x, y de la ligne)``, origine en haut à gauche, et une case
+    ``(gauche, bas, côté, cochée)`` en carré tracé, deux traits en croix quand elle est cochée."""
+    def chemin(page, *points, ferme=False):
+        objet = pdfium_c.FPDFPageObj_CreateNewPath(*points[0])
+        for x, y in points[1:]:
+            pdfium_c.FPDFPath_LineTo(objet, x, y)
+        if ferme:
+            pdfium_c.FPDFPath_Close(objet)
+        pdfium_c.FPDFPath_SetDrawMode(objet, pdfium_c.FPDF_FILLMODE_NONE, True)
+        pdfium_c.FPDFPage_InsertObject(page, objet)
+
+    with VERROU_PDFIUM:
+        pdf = pdfium.PdfDocument.new()
+        try:
+            police = pdfium_c.FPDFText_LoadStandardFont(pdf, b"Helvetica")
+            for _ in range(pages):
+                page = pdf.new_page(*A4)
+                for texte, x, y in textes:
+                    pdfium_c.FPDFPage_InsertObject(page, _objet_texte(pdf, police, texte, x, A4[1] - y, 10.0))
+                for x, y, cote, cochee in cases:
+                    b = A4[1] - y - 1
+                    coins = (x, b), (x + cote, b), (x + cote, b + cote), (x, b + cote)
+                    chemin(page, *coins, ferme=True)
+                    if cochee:
+                        chemin(page, coins[0], coins[2])
+                        chemin(page, coins[1], coins[3])
+                page.gen_content()
+                page.close()
+            return _enregistrer(pdf)
+        finally:
+            pdf.close()
+
+
 def ecrire_pdf(chemin: Path, pages: list[str], **options) -> Path:
     """Écrit le PDF de ``pdf_texte(pages, **options)`` dans ``chemin`` et le rend."""
     chemin = Path(chemin)
