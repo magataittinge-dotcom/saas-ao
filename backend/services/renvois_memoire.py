@@ -48,6 +48,8 @@ def en_titres(texte: str, titres: Mapping[str, str | None]) -> str:
         numeros = re.findall(_N, m["numeros"])
         if any(n not in titres or "." not in n and not (m["nom"] or _un_chapitre(m)) for n in numeros) or not any(titres[n] for n in numeros):
             return m[0]
+        if (m["nom"] or "").lower().startswith("sous-") and any("." not in n for n in numeros):
+            return m[0]                                         # l'amiante, « en sous-section 4 » : aucune des nôtres n'a un seul chiffre
         if (m["nom"] or m["lien"]) and _CITE.search(m.string, max(0, m.string.rfind("\n", 0, m.start())), m.start()):
             return m[0]
         dits = re.sub(_N, lambda n: titres[n[0]] or n[0], m["numeros"])

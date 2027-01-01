@@ -45,3 +45,8 @@ def test_tous_les_textes_du_memoire_et_eux_seuls():
 def test_les_numeros_d_un_chapitre_et_de_ses_parties():
     chapitre = sm.Chapitre("att", "2. Moyens. Humains", (sm.Section("partie_a", "references", "", "2. Moyens"), sm.Section("partie_a", "ajout_1", "2.1 Équipe dédiée", "x")))
     assert list(numeros_de(chapitre)) == [("2", "Moyens. Humains"), ("2.1", "Équipe dédiée")]
+
+def test_la_sous_section_4_de_l_amiante_n_est_pas_un_renvoi():
+    titres = {"4": "« Qualité »", "4.1": "« Programme »"}
+    assert en_titres("Attestation amiante sous-section 4, opérateur de la sous-section 4.", titres) == "Attestation amiante sous-section 4, opérateur de la sous-section 4."
+    assert en_titres("voir la sous-section 4.1, puis la section 4.", titres) == "voir la sous-section « Programme », puis la section « Qualité »."
