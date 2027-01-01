@@ -39,7 +39,7 @@ import os
 import re
 import threading
 from itertools import groupby
-from typing import Callable, NamedTuple, Optional, TypeVar, Union
+from typing import Callable, Iterable, NamedTuple, Optional, TypeVar, Union
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
@@ -171,7 +171,22 @@ def lire_document(
     Une page qui ne se charge pas donne un texte vide et son numéro dans ``illisibles``.
     Lève ``PdfIllisible`` si PDFium ne sait pas lire le document, ou aucune de ses pages
     (``code`` 3 : corrompu, tronqué ou pas un PDF ; 4 : mot de passe d'ouverture ; 6 : sans
-    page lisible), ``OSError`` si le chemin ne désigne pas un fichier."""
+    page lisible), ``OSError`` si le chemin ne désigne pas un fichier.
+
+    Un texte rendu en numéros de glyphe se relit dans une copie dont les polices sont reprises
+    (``polices_pdf``), retenue seulement si elle en porte moins."""
+    lu = _lire(source, max_pages, on_page)
+    copie = copie_lisible(source, lu.pages)
+    if copie is None:
+        return lu
+    try:
+        relu = _lire(copie, max_pages)
+    except PdfIllisible:
+        return lu
+    return relu if relu.total == lu.total and _suites_chiffrees(relu.pages) < _suites_chiffrees(lu.pages) else lu
+
+
+def _lire(source: Source, max_pages: Optional[int], on_page: Optional[Callable[[int, int], None]] = None) -> PdfLu:
     chemin, octets = _source(source)
     with VERROU_PDFIUM:
         pdf, total = _ouvrir(chemin, octets)
@@ -205,6 +220,28 @@ def lire_pages(source: Source, max_pages: Optional[int] = None) -> list[str]:
     """Le texte de chaque page (``lire_document(...).pages``) : une entrée par page, pages
     vides et pages illisibles comprises (chaîne vide)."""
     return lire_document(source, max_pages).pages
+
+
+# ─── Lettres décalées ─────────────────────────────────────────────────────────
+
+# Les numéros de glyphe des lettres de Calibri, lus comme des lettres, tombent dans le latin étendu. Quatre de suite : aucun nom
+# propre n'en porte autant ; moins de trois suites dans un document : un mot d'une autre langue.
+_CHIFFRE = re.compile("[\u0100-\u0151\u0154-\u0177\u0179-\u024f]{4,}")
+_MIN_SUITES = 3
+
+
+def _suites_chiffrees(pages: Iterable[str]) -> int:
+    return sum(1 for page in pages for _ in _CHIFFRE.finditer(page))
+
+
+def copie_lisible(source: Source, pages: Iterable[str]) -> Optional[bytes]:
+    """Le PDF aux polices reprises, si ces pages, déjà lues, sortent en numéros de glyphe (« 3ŝƐĞgĞŶgƈƵǀƌĞ » : « Mise en œuvre ») et si
+    une police jointe au fichier dit ses lettres ; None sinon."""
+    if _suites_chiffrees(pages) < _MIN_SUITES:
+        return None
+    from services.polices_pdf import avec_ses_lettres       # pypdf ne se charge que pour ces PDF-là
+
+    return avec_ses_lettres(source)
 
 
 # ─── Pages numérisées ─────────────────────────────────────────────────────────
