@@ -419,6 +419,8 @@ def test_un_sujet_note_dont_aucun_chapitre_ne_parle_a_le_sien():
 
 def test_un_chapitre_trop_long_se_titre_par_ce_qu_il_concerne():
     assert [t for t, _p in _gardees(pc.proposer([], _listes(CHANTIER)))][-1] == "Propreté, Sécurité et Hygiène du chantier de rénovation"
+    entier = "Dispositions arrêtées par l'entreprise pour garantir la qualité des prestations à réaliser et le respect des délais d'exécution"
+    assert pc.titre_court(entier, exact=True) == entier                                         # coupé à « pour garantir », il ne disait plus lesquelles
     assert pc.titre_court("les moyens concernant la sécurité") == "Moyens concernant la sécurité"                # assez court : ses mots
 
 

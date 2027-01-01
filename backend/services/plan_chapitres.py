@@ -94,8 +94,11 @@ def titre_court(libelle: str, exact: bool = False) -> str:
         fins += [incise.start()] if incise else []
         if fins and (detail := _DETAIL.search(plie, 25)):     # « Planning par phase, avec chemin critique, cadences… » : rien de l'énumération
             fins = [f for f in fins if f <= detail.start()] or fins
-        if fins:
-            titre = titre[:max((f for f in fins if f <= _TITRE_LONG), default=fins[0])]
+        court = titre[:max((f for f in fins if f <= _TITRE_LONG), default=fins[0])] if fins else ""
+        if court and exact and not titre.endswith("…") and sujets(titre) and not sujets(court):
+            pass                            # « Dispositions arrêtées par l'entreprise | pour garantir la qualité des prestations… » : lesquelles ?
+        elif court:
+            titre = court
         elif titre.endswith("…") and (fin := plie.rfind(" et ", 25)) > 0:          # « … correspondant aux produits et prestations… »
             titre = titre[:fin]
         if titre.count("(") > titre.count(")"):

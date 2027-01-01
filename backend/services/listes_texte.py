@@ -118,8 +118,9 @@ _NOTE_SEULE = re.compile(r"\W*(?:total\W+|notee?\W+(?:sur\W+)?)?\d{1,3}(?:[.,]\d
 
 # ── Les places d'un cadre à remplir ───────────────────────────────────────────
 
-_A_REMPLIR = r"(?:partie |zone |case )?a (?:completer|remplir|renseigner|preciser)\b"
-_PLACE = re.compile("|".join(rf"{a}\s*{_A_REMPLIR}[^{a}{b}]{{0,80}}{b}" for a, b in ((r"\[", r"\]"), (r"\(", r"\)"), ("<", ">"), ("«", "»"))))
+_A_REMPLIR = r"(?:partie |zone |case |cadre )?a (?:completer|remplir|renseigner|preciser)\b"
+# « [Cadre à remplir par l'entreprise) » : vu aussi fermé de travers
+_PLACE = re.compile("|".join(rf"[{a}]\s*{_A_REMPLIR}[^{a}{b}]{{0,80}}[{b}]" for a, b in ((r"\[", r"\])"), (r"(", r")\]"), ("<", ">"), ("«", "»"))))
 _PLACE_NUE = re.compile(rf"\W*(?:{_A_REMPLIR}.{{0,60}}|(?:votre |vos )?reponses?(?: (?:du |de l'|de la |des )?(?:candidat|soumissionnaire|entreprise|entrepreneur)s?)?\W*)$")
 _CONSIGNE = re.compile(
     r"(?:D[ée]cri(?:re|vez)|D[ée]fini(?:r|ssez)|Fourni(?:r|ssez)|Joi(?:ndre|gnez)|(?:Pr[ée]cis|Indiqu|Pr[ée]sent|List|Identifi|"
@@ -205,9 +206,11 @@ class Niveaux:
 
     def _autre_ponctuation(self, repere: Repere) -> int | None:
         """« 1 – », puis « 2. » : le même niveau, écrit autrement."""
-        premier = self.ouverts[0] if self.ouverts else None
-        suivant = premier and premier.ecrit.isdigit() and repere.ecrit.isdigit() and repere.rang == premier.rang + 1
-        return 0 if suivant else None
+        for i in reversed(range(len(self.ouverts))):
+            ouvert = self.ouverts[i]
+            if ouvert.ecrit.isdigit() and repere.ecrit.isdigit() and repere.rang == ouvert.rang + 1:
+                return i
+        return None
 
 
 # ── Lignes ────────────────────────────────────────────────────────────────────
