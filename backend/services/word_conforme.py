@@ -18,6 +18,7 @@ _ORDRES = {
         tblLayout tblCellMar tblLook tblCaption tblDescription tblPrChange""",
     "w:tcPr": """cnfStyle tcW gridSpan hMerge vMerge tcBorders shd noWrap tcMar textDirection tcFitText vAlign hideMark headers cellIns
         cellDel cellMerge tcPrChange""",
+    "w:tcMar": "top start left bottom end right",
     "w:tcBorders": "top start left bottom end right insideH insideV tl2br tr2bl",
 }
 _RANGS = {qn(conteneur): {qn(f"w:{nom}"): k for k, nom in enumerate(ordre.split())} for conteneur, ordre in _ORDRES.items()}

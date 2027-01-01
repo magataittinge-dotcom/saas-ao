@@ -61,7 +61,7 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
     _sujet(r"\b(?:gestion|prise en charge|traitement) (?:des? |de l'|d')(?:interventions?|commandes?|bons? de commande|demandes?|urgences?)\b|"
            r"\burgences?\b|\bastreintes?\b", "partie_c.methodologie", proches="partie_b.interlocuteur"),
     _sujet(r"\bphasages?\b", "partie_c.methodologie", jumelles="partie_b.respect_planning", proches="partie_b.demarrage"),
-    _sujet(r"\borganisation(?! et (?:la )?gestion des (?:interventions|commandes|urgences))(?: (?:generale|proposee|envisagee|retenue|mise en place))?(?= (?:du|des|de) (?:chantier|travaux)| de l'(?:operation|intervention)|$| et | pour )|"
+    _sujet(r"\borganisation(?! (?:et (?:la |le )?(?:gestion|suivi) (?:des |du |de la )|pour (?:assurer )?(?:la |le |les ))(?:interventions|commandes|urgences|sav\b|service apres[- ]vente|garantie|gpa\b|levees?\b))(?: (?:generale|proposee|envisagee|retenue|mise en place))?(?= (?:du|des|de) (?:chantier|travaux)| de l'(?:operation|intervention)|$| et | pour )|"
            r"\bconduite d(?:u|es|e) (?:chantier|travaux)", "partie_b.demarrage", "partie_b.demarrage partie_c.methodologie partie_c.effectifs",
            proches="partie_b.interlocuteur partie_a.organigramme"),
     # « la préparation des supports » est un travail, pas celle du chantier

@@ -540,7 +540,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
         for j, titre in colonnes.a_l_entreprise:
             onglet.a_l_entreprise[titre] = onglet.a_l_entreprise.get(titre, False) or (j < len(ligne) and str(ligne[j] or "").strip() != "")
         for j, montant in additionnes.items():
-            sommes[j].ligne(montant or 0.0, option)
+            sommes[j].ligne(montant or 0.0, option, en_option is not None)
         citee = (numero, libelle or intitule)
         if "erreur" in unitaires + montants:
             onglet.en_erreur.append(citee)
@@ -675,38 +675,40 @@ def _genre(textes: List[str], a_une_unite: bool) -> Optional[str]:
     return None
 
 
-_ADDITIONS = range(4)
+_ADDITIONS = range(5)
 _OPTIONS = 6                # parties en option dont un total « PSE comprises » se cherche
 
 
 class _Sommes:
     """Les montants, additionnés de bloc en bloc : un total affiché est juste s'il est la somme de blocs qui finissent, ou commencent, à sa
-    ligne, ou s'il reprend un total déjà affiché (récapitulatif). Quatre additions, parce que rien ne dit ce que l'acheteur compte : les
-    lignes sans les options, toutes les lignes, et de même avec les titres. Un titre porte aussi un montant : un forfait sans unité
+    ligne, ou s'il reprend un total déjà affiché (récapitulatif). Cinq additions, parce que rien ne dit ce que l'acheteur compte : les
+    lignes sans les options, toutes les lignes, de même avec les titres, et les lignes hors des parties en option, même celles qui disent
+    « plus-value » ou « supplémentaires ». Un titre porte aussi un montant : un forfait sans unité
     (« DOE »), ou le total des lignes écrites sous lui."""
 
     def __init__(self) -> None:
         self._lignes = self._de_base = 0                        # toutes, puis sans les options
-        self._seules = self._comprises = self._tout = self._tout_de_base = 0.0
-        self._bornes: List[Tuple[float, float, float, float, int, int]] = [self._ici()]
+        self._seules = self._comprises = self._tout = self._tout_de_base = self._hors_parties = 0.0
+        self._bornes: List[Tuple[float, float, float, float, float, int, int]] = [self._ici()]
         self._precedente = ""
         self._totaux: List[_Total] = []
         self._taxes = self._remise = self._libre = self._muet = False
         self._apres_remise: Optional[float] = None
         self.hors_options = self.ajout_avant_tva = False
 
-    def _ici(self) -> Tuple[float, float, float, float, int, int]:
-        return self._seules, self._comprises, self._tout, self._tout_de_base, self._de_base, self._lignes
+    def _ici(self) -> Tuple[float, float, float, float, float, int, int]:
+        return self._seules, self._comprises, self._tout, self._tout_de_base, self._hors_parties, self._de_base, self._lignes
 
     def _borner(self) -> None:
         self._bornes.append(self._ici())
 
-    def ligne(self, montant: float, option: bool) -> None:
+    def ligne(self, montant: float, option: bool, en_partie: bool = False) -> None:
         self._lignes += 1
         self._de_base += not option
         self._tout += montant
         self._comprises += montant
         self._seules += 0.0 if option else montant
+        self._hors_parties += 0.0 if en_partie else montant
         self._tout_de_base += 0.0 if option else montant
         self._taxes, self._precedente = False, "ligne"
 
@@ -800,7 +802,7 @@ class _Sommes:
             if t.montant and ici[-1] == self._lignes and any(abs(t.montant - ici[k]) <= marge for k in _ADDITIONS):
                 total = t.montant                               # il additionne tout le tableau, ou tout sauf ses options
                 self.hors_options = min(abs(t.montant - ici[1]), abs(t.montant - ici[2])) > marge
-            elif not t.option and t.montant and ici[4] == self._de_base and min(abs(t.montant - ici[0]), abs(t.montant - ici[3])) <= marge:
+            elif not t.option and t.montant and ici[5] == self._de_base and min(abs(t.montant - ici[0]), abs(t.montant - ici[3])) <= marge:
                 de_base = t.montant                             # il additionne tout, sauf les options écrites après lui
         if total is None and de_base is not None:
             total, self.hors_options = de_base, True

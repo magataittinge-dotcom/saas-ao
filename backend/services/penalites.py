@@ -31,6 +31,10 @@ _PLAFOND = re.compile(r"\b(?:plafon\w*|limite(?:e?s?)\s+a|exceder?|depasser)\b[^
 _ECARTE = re.compile(r"\b(?:pas|non|aucune?|sans|jamais)[\s-]+(?:(?:[dl]|une?|de|a|au|le|la|leur|objet|fait|soumis\w*|prevue?s?|montants?|total|autre)[\s']+){0,5}$"
                      r"|(?<!\bne )\bp(?:eut|euvent|ourra|ourront)\s+(?:\w+\s+)?$")
 _NOMME_UN_PLAFOND = re.compile(r"\bplafon\w*|\blimite(?:e?s?)\s+a\s+\d|\b(?:exceder|depasser)\b(?=[^.;%]{0,60}\d\s?%)")
+# « 100 € par jour de retard. Au-delà d'un délai de 14 jours, une pénalité majorée s'applique. La pénalité majorée est de 150,00 €. »
+_MAJOREE = re.compile(r"\bau[-\s]+dela\s+d(?:e|u|.\s?un\s+delai\s+de)\s+(?P<jours>\d{1,3})\s*(?:e|eme|ieme)?\s+jours?\b[^;€%\d]{0,60}\bpenalite\s+"
+                      r"(?:majoree\b[^;€%\d]{0,80}?\best\s+de|est\s+(?:de|portee\s+a))\s+(?P<euros>\d[\d .]{0,9}(?:,\d\d)?)\s?(?:€|euros?\b)")
+_SUITE = 400
 _D_UN_AUTRE_PLAFOND = re.compile(r"\bavances?\b|\bretenue\b|\bdissimul")
 
 
@@ -40,22 +44,23 @@ class Penalites(NamedTuple):
     plafond: Optional[str] = None               # « 10 % »
     source_du_plafond: Optional[dict] = None
     sans_plafond: bool = False                  # le contrat écarte celui du CCAG, 10 % du marché
+    majoree: Optional[str] = None               # « 150 € au-delà de 14 jours »
 
 
 def du_dossier(pieces: Collection, dite: Optional[str] = None) -> Penalites:
     """Ce que le CCAP, puis le règlement, écrivent des retards du chantier. `dite` : la pénalité que l'analyse a lue, dont il faut la source."""
     cherchee = _valeur(m) if (m := _MONTANT.search((dite or "").lower())) else None
-    retard = source = plafond = source_du_plafond = None
+    retard = source = plafond = source_du_plafond = majoree = None
     ecarte = False
     for piece, texte, norme in textes_normalises(pieces, ("ccap", "rc")):
         lues = sorted(_lues(norme), key=lambda l: (_valeur(l[1]) != cherchee, -l[0]))
         if lues and source is None:
             m = lues[0][1]
-            retard, source = _dire(m, norme), source_du_passage(piece, texte, *m.span())
+            retard, source, majoree = _dire(m, norme), source_du_passage(piece, texte, *m.span()), _majoree(m, norme)
         if plafond is None and (m := _plafond(norme)):
             plafond, source_du_plafond = f"{pourcentage(m[1])} %", source_du_passage(piece, texte, *m.span())
         ecarte = ecarte or _sans_plafond(norme)
-    return Penalites(retard, source, plafond, source_du_plafond, plafond is None and ecarte)
+    return Penalites(retard, source, plafond, source_du_plafond, plafond is None and ecarte, majoree)
 
 
 def _lues(norme: str) -> list[tuple[int, re.Match]]:
@@ -76,6 +81,14 @@ def _lues(norme: str) -> list[tuple[int, re.Match]]:
         if "penalit" in phrase and len(_MONTANT.findall(phrase)) <= _MONTANTS_D_UNE_PHRASE and _net(m, phrase) >= -1:
             lues.append((_net(m, phrase), m))
     return propres or lues
+
+
+def _majoree(m: re.Match, norme: str) -> Optional[str]:
+    """Ce que devient ce montant quand le retard dure : dans les mots qui le suivent, avant tout autre montant."""
+    plus = _MAJOREE.search(norme, m.end(), m.end() + _SUITE)
+    if not plus or not m["euros"] or _MONTANT.search(norme, m.end(), plus.start()) or int(_entier(plus["euros"])) <= int(_entier(m["euros"])):
+        return None
+    return f"{_milliers(_entier(plus['euros']))} € au-delà de {plus['jours']} jours"
 
 
 def _net(m: re.Match, mots: str) -> int:
@@ -130,8 +143,12 @@ def _dire(m: re.Match, norme: str) -> str:
     montant = "du montant de la commande" if _DE_LA_COMMANDE.match(norme, m.end()) else "du montant du marché"
     if sorte == "pour":
         return f"{valeur} % {montant} par jour"
-    nombre = f"{int(valeur or 0):,}".replace(",", " ")
+    nombre = _milliers(valeur)
     return f"1/{nombre} {montant} par jour" if sorte == "part" else f"{nombre} €{' HT' if m['ht'] else ''} par jour"
+
+
+def _milliers(valeur: str) -> str:
+    return f"{int(valeur or 0):,}".replace(",", " ")
 
 
 def pourcentage(valeur: object) -> str:

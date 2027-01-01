@@ -30,13 +30,16 @@ _DECRIT = re.compile(r"\b(?:descripti(?:on|f)s?|designations?)\b(?! d\w* limites
 _GENERAL = re.compile(
     r"(?:(?:les?|la|l)\s)?(?:generalites?|limites?|textes?|normes?|normalisations?|reglementations?|documents?|objets?|exigences?|prescriptions?|qualites?|"
     r"etendues?|principes?|hypotheses?|remarques?|nota|consistance|presentation|preambule|definitions?|conditions|obligations?|responsabilites?|garanties?|"
-    r"receptions?|references?|rappels?|contexte|coordination|interfaces?|phasage|delais?|planning|sommaire|loi|regles?|connaissances?|conformites?|decompositions?|zones? d|bases? d\w+ calculs?|"
+    r"receptions?|references?|rappels?|particularites?|classements?|situation climatique|contexte|coordination|interfaces?|phasage|delais?|planning|sommaire|loi|regles?|connaissances?|conformites?|decompositions?|zones? d|bases? d\w+ calculs?|"
     r"prestations? a la charge|dispositions?|diagnostics?|sujetions?|provenances?|specifications?|comptes? prorata|tenue de chantier|prise de possession)\b")
 # Ce qu'un article dit de son ouvrage, sous un titre à lui : l'ouvrage est au-dessus.
 _ATTRIBUT = re.compile(
     r"(?:localisations?|emplacements?|situations?|mise en (?:oeuvre|œuvre)|pose|fixations?|mode de metre|metres?|unites?|descripti(?:on|f)s?(?: techniques?)?(?: detaillee?s?)?(?: d\w+ (?:ouvrages?|travaux|prestations?))?(?: et localisations?)?|caracteristiques?.*|"
     r"materiaux|materiels?|finitions?|dimensions?|composition|nature|performances?|entretien|execution|support|essais?|controles?|marque|type|teintes?|coloris|"
     r"quincailleries?|accessoires|fourniture|dosages?|epaisseurs?)\s*:?")
+# « Les durées et temps de travail déterminés en application de l'article R. 4412-118 », « Deux visites seront prévues » : la liste numérotée de ce
+# qu'un plan de retrait contient ou de ce que l'entreprise doit, pas celle des ouvrages.
+_PHRASE = re.compile(r"(?:les?|la|l'|une?|des|chaque|tou(?:s|tes?)|etre)[ ].{56,}|l'.{58,}|.*\b(?:devr(?:a|ont)|doi(?:t|vent)|ser(?:a|ont))\b.*", re.DOTALL)
 _EN_OPTION = re.compile(r"\b(?:options?|optionnel(?:le)?s?|pse|variantes?|prestations?(?:\(s\))? supp?lementaires?)\b")
 _QUANTITE = re.compile(
     r"\b(?:surface|lin[ée]aire|quantit[ée]|volume|longueur|nombre)s?(?:\s+(?:indicati\w+|estim[ée]e?s?|pr[ée]visionnel\w*|approximati\w+|totale?s?|environ)){0,2}\s*:\s*"
@@ -85,7 +88,10 @@ def lignes_du_lot(pieces: Iterable, cible: LotCible | None) -> list[Ligne]:
                 lus[au_lot].append(lignes)
                 break
     lignes = [ligne for du_cahier in lus[True] for ligne in du_cahier] or (lus[False][0] if len(lus[False]) == 1 else [])
-    return lignes if _LIGNES_MIN <= sum(not ligne.section for ligne in lignes) and len(lignes) <= LIGNES_MAX else []
+    ouvrages = [ligne for ligne in lignes if not ligne.section]
+    if 3 * sum(_PHRASE.fullmatch(fond(ligne.titre)) is not None for ligne in ouvrages) > len(ouvrages):
+        return []
+    return lignes if _LIGNES_MIN <= len(ouvrages) and len(lignes) <= LIGNES_MAX else []
 
 
 def options_non_decrites(lignes: Iterable[Ligne], dites: Iterable[str]) -> list[str]:
@@ -159,7 +165,7 @@ def _articles(texte: str) -> list[_Article]:
     return [_Article(rang, m["rang"], titre, m.end(), fin, dans, combien[_cle(m)] > 1) for (m, rang, dans), titre, fin in zip(gardes, titres, fins)]
 
 
-_MENE_A_UNE_PAGE = re.compile(r"(?:[._]{3,}|…)[\s._…]*\d{0,3}[ \t]*$|^[ \t]*\d[\d.]*[ \t].{3,150}(?:\t|[ \u00a0]{3,})\d{1,3}[ \t]*$", re.MULTILINE)
+_MENE_A_UNE_PAGE = re.compile(r"(?:[._]{3,}|…)[\s._…]*(?:[Pp]ages?[ \t]*)?\d{0,3}[ \t]*$|^[ \t]*\d[\d.]*[ \t].{3,150}(?:\t|[ \u00a0]{3,})\d{1,3}[ \t]*$", re.MULTILINE)
 _D_UN_MEME_SOMMAIRE = 1_500   # signes entre deux de ses lignes : des titres longs, un haut de page
 _PAGE = re.compile(r"[\s._…]+(\d{1,3})$")
 _A_LA_SUITE, _ENTRE_DEUX = 3, 90               # titres l'un sous l'autre, sans rien entre eux que la fin d'un titre long

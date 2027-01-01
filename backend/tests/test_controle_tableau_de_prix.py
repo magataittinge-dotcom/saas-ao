@@ -291,6 +291,18 @@ PSE = [[None, "PSE10-1 enrobés poreux", None, None, None, None], ["10-01.1", "G
        [None, "PSE10-2 haies", None, None, None, None], ["10-02.1", "Charmille", "m", 20, 30, 600], [None, None, None, "Total PSE10-02", None, 600]]
 
 
+def test_une_plus_value_de_la_base_n_efface_pas_le_total_quand_les_pse_suivent(controle):
+    """« …, plus-value pour travaux en présence d'amiante » est dans la base ; les PSE, sous leur titre, n'y sont pas : ni l'une ni l'autre
+    addition (sans aucune option, ou avec toutes) ne tombait sur le total, et aucun total n'était lu."""
+    lignes = [*LOT[:3], ["3", "Plus-value amiante", "Ens", 1, 250, 250], ["4", "PRESTATIONS SUPPLÉMENTAIRES ÉVENTUELLES", None, None, None, None],
+              [None, "Géogrille", "m²", 50, 10, 500], [None, "TOTAL HT", None, None, None, 5250]]
+    rapport = controle(lignes)
+    assert (rapport["warnings"], rapport["total_ht"]) == ([], 5250)
+    assert rapport["notes"] == ["Le total lu est celui de la base, sans les options ni les prestations supplémentaires"]
+    faux = controle([*lignes[:-1], [None, "TOTAL HT", None, None, None, 5100]])
+    assert faux["total_ht"] is None and "le total affiché (5\u00a0100,00\u00a0€) n'est pas la somme de ses lignes" in faux["warnings"][0]
+
+
 def test_les_pse_ecrites_apres_le_total_ne_le_cachent_pas(controle):
     """« PSE10-1 », collé à son numéro : le total de la base se lit, et chacune des prestations a ses lignes à chiffrer."""
     rapport = controle([*LOT, *TAXES, *PSE])

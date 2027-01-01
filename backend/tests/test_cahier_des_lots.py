@@ -59,6 +59,16 @@ def test_ce_que_les_autres_lots_mettent_a_sa_charge():
     assert "CLAUSES DES AUTRES LOTS" not in _pour("lot2", _cahier())[0].extracted_text
 
 
+def test_ce_que_chaque_chapitre_recopie_se_lit_une_fois():
+    """La liste des lots concernés par l'amiante revient en tête de chaque chapitre ; un passage qui n'est pas le même reste."""
+    liste = _CORPS[:700] + "\nINTERVENTION EN SOUS-SECTION 4\nLots concernés :\nLot 03\nLot 04\n" + _CORPS[:900]
+    chapitres = {f"lot{n}": [_page(f"CCTP - LOT 0{n} - Page {p} / 4", corps=liste if p == 2 else _CORPS) for p in (1, 2, 3, 4)] for n in (1, 2)}
+    chapitres["lot1"][2] = _page("CCTP - LOT 01 - Page 3 / 4", corps=_CORPS[:700] + "\nRéservations à la charge du lot 04.\n" + _CORPS[:4000])
+    texte = _pour("lot4", _cahier(**chapitres))[0].extracted_text
+    assert texte.count("INTERVENTION EN SOUS-SECTION 4") == 1 and "[Page 5, clauses du lot 1]" in texte
+    assert "Réservations à la charge du lot 04." in texte
+
+
 def test_ce_que_disent_les_autres_lots_reste_borne():
     bavard = _cahier(lot1=[_page(f"CCTP - LOT 01 - GROS ŒUVRE - Page {n} / 30", "Regards à la charge du lot « VRD ».") for n in range(30)])
     ailleurs = _pour("lot4", bavard)[0].extracted_text.partition("=== CE QUE LES CLAUSES")[2]
@@ -93,6 +103,70 @@ def test_un_lot_qui_ne_se_nomme_qu_a_sa_couverture_se_lit_entre_ses_voisins():
 
 # Des titres seulement : celui du lot 1 est resté au bas de la page d'avant, celui du lot 4 n'a pas de numéro, et le sommaire se trompe de lot.
 TITRES = {"lot1": "LOT 1 - GROS OEUVRE", "lot2": "LOT 2- PEINTURE", "lot3": "LOT 3 PRESCRIPTIONS TECHNIQUES GENERALES", "lot4": "Lot - VOIRIES RESEAUX DIVERS /"}
+
+
+# La plomberie et la voirie, d'un autre bureau d'études, ont leur propre cahier ; il est aussi recopié à la fin du grand, où sa couverture seule le dit.
+_PLOMBERIE = [_page("Bureau d'études Fluides", "Lot 03 - Plomberie - Chauffage"),
+              *(_page(f"CCTP FLUIDES\n{n}", "Tubes en cuivre écroui.\nLa saignée au droit des regards est à la charge du lot 04." if n == 2 else
+                      "1.2 Lots concernés\nLOT 01 GROS ŒUVRE\nLOT 02 PEINTURE\nLOT 04 VRD" if n == 3 else "Tubes en cuivre écroui.") for n in (2, 3, 4))]
+_VOIRIE = [_page("Bureau d'études Extérieurs", "Lot 04 - Voiries Réseaux Divers"), *(_page(f"CCTP EXTÉRIEURS\n{n}", "Grave non traitée.") for n in (2, 3, 4))]
+
+
+def _a_part(texte, lot, *pages):
+    """Ce que lit le lot, qui a aussi son propre cahier."""
+    sien = _piece(PAGE.join(pages), nom=f"CCTP {lot}.pdf", lots=(lot.removeprefix("lot"),))
+    return separer([_piece(texte), sien], lot_cible(lot, LOTS[lot], DETECTES)), sien
+
+
+def test_les_cahiers_recopies_a_la_fin_sont_a_leur_lot():
+    texte = _cahier(lot3=_PLOMBERIE, lot4=_VOIRIE)
+    assert lots_par_page(texte) == [None] * 3 + ["1"] * 4 + ["2"] * 3 + ["3"] * 4 + ["4"] * 4
+    siennes, communes = _pour("lot1", texte)
+    assert siennes.extracted_text.count("GROS ŒUVRE - Page") == 4
+    assert communes.extracted_text.count(_CORPS) == 3 and "cuivre" not in communes.extracted_text
+
+
+def test_un_lot_qui_a_son_cahier_ne_lit_du_grand_que_les_pages_communes():
+    (ailleurs, communes, le_sien), sien = _a_part(_cahier(lot3=_PLOMBERIE, lot4=_VOIRIE), "lot4", *_VOIRIE)
+    assert le_sien is sien and ailleurs.related_lots == ["4"] and communes.related_lots == ["0"]
+    assert ailleurs.extracted_text.strip().startswith("=== CE QUE LES CLAUSES DES AUTRES LOTS DISENT DU LOT 4")
+    assert "à la charge du lot 04" in ailleurs.extracted_text
+    assert "Grave non traitée" not in ailleurs.extracted_text + communes.extracted_text          # lue une fois, dans son cahier
+    assert communes.extracted_text.count(_CORPS) == 3
+
+
+def test_un_lot_dont_le_cahier_n_est_pas_dans_le_grand():
+    (ailleurs, communes, _sien), _ = _a_part(_cahier(lot4=[]), "lot4", *_VOIRIE)
+    assert "à la charge du lot « VRD »" in ailleurs.extracted_text and communes.extracted_text.count("PRESCRIPTIONS COMMUNES") == 3
+
+
+def test_un_lot_dont_personne_ne_parle_n_a_que_les_pages_communes():
+    parties = {f"lot{n}": [_page(f"CCTP - LOT 0{n} - Page {p} / 4", "Ouvrages courants.") for p in range(1, 7)] for n in (1, 2)}
+    (communes, le_sien), sien = _a_part(_cahier(lot3=[], lot4=[], **parties), "lot3", *_PLOMBERIE)
+    assert le_sien is sien and communes.related_lots == ["0"]
+
+
+@pytest.mark.parametrize("lot3, lot4", [
+    (_PLOMBERIE, _VOIRIE[1:]),                                   # la couverture du lot 4 manque : ses pages seraient celles du 3
+    (_VOIRIE, _PLOMBERIE),                                       # pas dans l'ordre
+    (_PLOMBERIE, [*_VOIRIE, _page("Lot 03 - Plomberie")]),       # deux fois le même titre
+])
+def test_des_couvertures_qui_ne_disent_pas_tous_les_lots_laissent_ces_pages_communes(lot3, lot4):
+    _siennes, communes = _pour("lot1", _cahier(lot3=lot3, lot4=lot4))
+    assert communes.extracted_text.count(_CORPS) == 3 + len(lot3) + len(lot4)
+
+
+def test_les_annexes_qui_suivent_le_dernier_cahier_restent_communes():
+    _siennes, communes = _pour("lot1", _cahier(lot3=_PLOMBERIE, lot4=[*_VOIRIE, _page("ANNEXE 1 : plan de repérage")]))
+    assert communes.extracted_text.count(_CORPS) == 4 and "plan de repérage" in communes.extracted_text
+
+
+def test_un_lot_qui_a_son_cahier_lit_en_entier_un_grand_qui_ne_dit_que_peu_de_lots():
+    """Deux lots sur cinq s'y lisent au bord des pages : les autres, et le sien peut-être, sont dans des pages qui ne le disent pas."""
+    texte, sien = _cahier(lot3=_PLOMBERIE[1:], lot4=_VOIRIE[1:]), _piece(PAGE.join(_PLOMBERIE), nom="CCTP 3.pdf", lots=("3",))
+    detectes = [*DETECTES, {"id": "lot5", "nom": "Lot 05 — Métallerie"}, {"id": "lot6", "nom": "Lot 06 — Ascenseur"}]
+    grand, _sien = separer([_piece(texte), sien], lot_cible("lot3", LOTS["lot3"], detectes))
+    assert grand.extracted_text == texte and grand.related_lots == ["all"]
 
 
 def _a_titres(fin=(), **change):

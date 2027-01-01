@@ -1046,19 +1046,28 @@ def _solidaire(p, oui: bool) -> None:
 
 
 def _aerer(cellule) -> None:
-    """Un peu d'air entre le texte et les filets du haut et du bas, si le cadre n'en a pas prévu."""
+    """Un peu d'air entre le texte et les filets, si le cadre n'en a pas prévu. Un .rtf converti met les marges du tableau à zéro : les puces
+    tombaient sur le filet de gauche."""
     pr = cellule.find(qn("w:tcPr"))
     if pr is None:
         pr = OxmlElement("w:tcPr")
         cellule.insert(0, pr)
-    if pr.find(qn("w:tcMar")) is None:
+    marges, tableau = pr.find(qn("w:tcMar")), next(a for a in cellule.iterancestors() if a.tag == _TBL).find(f"{qn('w:tblPr')}/{qn('w:tblCellMar')}")
+    a_poser = {} if marges is not None else {"w:top": 80, "w:bottom": 80}
+    for cote, autre_nom in (("w:left", "w:start"), ("w:right", "w:end")):
+        dites = [m for ou in (marges, tableau) if ou is not None for nom in (cote, autre_nom) if (m := ou.find(qn(nom))) is not None]
+        if dites and _entier(dites[0]) < _MARGES_CELLULE // 4:
+            a_poser[cote] = _MARGES_CELLULE // 2
+            if marges is not None and dites[0].getparent() is marges:
+                marges.remove(dites[0])
+    if a_poser and marges is None:
         marges = OxmlElement("w:tcMar")
-        for cote in ("w:top", "w:bottom"):
-            marge = OxmlElement(cote)
-            marge.set(qn("w:w"), "80")
-            marge.set(qn("w:type"), "dxa")
-            marges.append(marge)
         pr.append(marges)
+    for cote, twips in a_poser.items():
+        marge = OxmlElement(cote)
+        marge.set(qn("w:w"), str(twips))
+        marge.set(qn("w:type"), "dxa")
+        marges.append(marge)
 
 
 def _sans_en_tete_repete(cellule) -> None:

@@ -37,6 +37,8 @@ _COLONNE_SUIVANTE = re.compile(r"(?<=[)\]])\s+[^\W\d_]{2,}[^()\[\]=+×*/]*$")
 _LEGENDE = re.compile(r"[\s,;]+(?:où|avec|dans\s+l\w+)\s.*$", re.I)
 # « 02 - 913 26 97 Cn = … », « Lot 3 : P = … » : la rangée d'un lot, dans un tableau qui donne à chacun sa formule.
 _RANGEE = re.compile(r"(?i)(?:(?:^|\n)[^\S\n]*|\blots?[^\S\n]*)(?:n[°o][^\S\n]*)?(\d{1,2}[a-z]?)\b(?![.,)]?\d)[^\n=]{0,60}\n?[^\S\n]*$")
+# « P = Po x [0.15 + 0.85 x (BT47(m) / BT47(o))] Lot n°8 - ELECTRICITE » : la formule d'abord, son lot dans la colonne suivante ou à la ligne.
+_LOT_APRES = re.compile(r"(?i)((?:(?!\blots?\b|[^\W\d_]{7})[\s\S]){5,400}?)\blots?[^\S\n]*(?:n[°o][^\S\n]*)?(\d{1,2}[a-z]?)\b")
 
 # « 6 », « 9 PEINTURE – » : le numéro du lot en tête de sa rangée, l'index et la nature des travaux entre lui et sa formule.
 _NUMERO_EN_TETE = re.compile(r"(?:^|\n)[^\S\n]*(?:lot[^\S\n]*(?:n[°o])?[^\S\n]*)?0?(\d{1,2})(?=\s)", re.I)
@@ -108,6 +110,10 @@ def _formule(texte: str, lot: str) -> Optional[str]:
                 par_lot.setdefault(numero, _seule(_entiere(texte, m)))
     if len(rangees := _par_rangee(texte, formules)) > len(par_lot):
         par_lot = {numero: _seule(_entiere(texte, m)) for numero, m in rangees.items()}
+    # Celui de la formule suivante ne se prend pas pour celui d'avant : d'un tableau à l'autre, la première ou la dernière reste sans lot.
+    suivis = {numero: _seule(m[1]) for m in (_LOT_APRES.match(texte, f.start()) for f in formules) if m for numero in lots_cites(f"lot {m[2]}")}
+    if len(suivis) > len(par_lot):
+        par_lot = suivis
     if len(par_lot) > 1:
         return par_lot.get(lot.removeprefix("lot"))
     # Un contrat ferme pour l'un, révisable pour l'autre, écrit les deux : l'actualisation ne joue qu'une fois, la révision chaque année.

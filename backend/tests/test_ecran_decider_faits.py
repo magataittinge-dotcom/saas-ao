@@ -568,7 +568,18 @@ _A_LA_LIGNE = ("Les prix sont révisés mensuellement par application des formul
                "TP09 (n) / TP09 (o)) + (10.0% TP10f (n) / TP10f (o))]\n02 Cn = 15.0% + 85.0% (TP10f (n) / TP10f (o))\nselon les dispositions suivantes :\n")
 
 
+# Le lot après sa formule, à la ligne quand la case est pleine ; il manque une parenthèse à celle du lot 3.
+_LOT_ENSUITE = ("Les prix sont révisables. Les formules de variation utilisées sont :\nFormule de variation Elément du contrat\n"
+                "P = Po x [0.15 + 0.85 x (BT52(m) / BT52(o))] Lot n°1 - RAVALEMENT\n\n\nCCAP 7 / 22\nFormule de variation Elément du contrat\n"
+                "P = Po x [0.15 + 0.85 x (BT18a(m) / BT18a(o))] Lot n°2 - MENUISERIES INTERIEURES\n"
+                "P = Po x [0.15 + 0.85 x (0.55 x (BT38(m) / BT38(o)) + 0.45 x \n(BT41(m) / BT41(o)) ]\nLot n°3 - PLOMBERIE\nP = prix révisé\nPo = prix initial\n")
+
+
 @pytest.mark.parametrize("texte, lot, formule", [
+    (_LOT_ENSUITE, "lot1", "P = Po x [0.15 + 0.85 x (BT52(m) / BT52(o))]"), (_LOT_ENSUITE, "lot2", "P = Po x [0.15 + 0.85 x (BT18a(m) / BT18a(o))]"),
+    (_LOT_ENSUITE, "lot3", "P = Po x [0.15 + 0.85 x (0.55 x (BT38(m) / BT38(o)) + 0.45 x (BT41(m) / BT41(o)) ]"), (_LOT_ENSUITE, "lot4", None),
+    ("Les prix sont révisables : P = P0 (0,15 + 0,85 BT01/BT01o)\nLe titulaire du lot 3 remet son planning.\nLes prix des options sont révisables :\n"
+     "P = P0 (BT02/BT02o)\nLe titulaire du lot 2 remet le sien.", "lot1", "P = P0 (0,15 + 0,85 BT01/BT01o)"),            # une phrase qui parle d'un lot
     (_PAR_LOT, "lot1", "Cn = 25.0% + 75.0% (BT18a (n) / BT01 (o))"), (_PAR_LOT, "lot2", "Cn = 25.0% + 75.0% (BT46 (n) / BT46 (o))"),
     (_PAR_LOT, "lot3", None), (_PAR_LOT, None, None),                         # celle d'un autre lot tromperait
     ("Les prix sont révisables. Lot 1 : P = P0 (0,15 + 0,85 BT01/BT01o)\nLot 2a : P = P0 (0,15 + 0,85 BT38/BT38o)", "lot2a", "P = P0 (0,15 + 0,85 BT38/BT38o)"),

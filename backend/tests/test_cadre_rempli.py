@@ -48,6 +48,23 @@ def test_l_encadre_vide_sous_chaque_titre_recoit_le_chapitre():
         "2. Méthodologie d'exécution :", "Page à dater."]
 
 
+@pytest.mark.parametrize("du_tableau, de_la_case, attendu", [
+    (None, None, {"top": "80", "bottom": "80"}), (0, None, {"top": "80", "left": "108", "bottom": "80", "right": "108"}),
+    (120, None, {"top": "80", "bottom": "80"}), (120, 0, {"left": "108", "right": "108"}), (0, 120, {"left": "120", "right": "120"})])
+def test_la_reponse_ne_touche_pas_les_filets(du_tableau, de_la_case, attendu):
+    """Un .rtf converti met les marges de ses tableaux à zéro : les puces de la réponse tombaient sur le filet de gauche."""
+    doc = Document(io.BytesIO(cadre("CADRE DE MÉMOIRE", "1. Moyens humains et matériels", [("",)], "2. Méthodologie d'exécution :", [("",)])))
+    for tableau in doc.tables:
+        for ou, nom, twips in ((tableau._tbl.tblPr, "tblCellMar", du_tableau), (tableau.cell(0, 0)._tc.get_or_add_tcPr(), "tcMar", de_la_case)):
+            if twips is not None:
+                ou.append(parse_xml(f'<w:{nom} {nsdecls("w")}><w:left w:w="{twips}" w:type="dxa"/><w:right w:w="{twips}" w:type="dxa"/></w:{nom}>'))
+    octets = io.BytesIO()
+    doc.save(octets)
+    for tableau in Document(io.BytesIO(remplir(octets.getvalue()))).tables[:2]:
+        marges = tableau.cell(0, 0)._tc.tcPr.find(qn("w:tcMar"))
+        assert [(m.tag.split("}")[1], m.get(qn("w:w"))) for m in marges] == list(attendu.items())
+
+
 def test_les_titres_sont_dans_un_tableau_une_rangee_s_ajoute_apres_les_consignes():
     lignes = lu(remplir(cadre([("1", "Moyens humains et matériels (20 points)"), ("", "Effectif, encadrement, matériel."),
                                ("2", "Méthodologie d'exécution (30 points)"), ("", "Phases du chantier.")])))

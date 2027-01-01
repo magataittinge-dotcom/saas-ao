@@ -197,3 +197,30 @@ def test_le_chapitre_des_limites_de_prestations_ne_decrit_pas_les_ouvrages():
 def test_les_memes_articles_deux_fois_ne_disent_pas_lesquels_chiffrer():
     """Un cahier par bâtiment, l'un après l'autre : les siens, ou ceux des deux ?"""
     assert lignes_du_lot([_piece(SANS_TITRE + SANS_TITRE)], LOT1) == []
+
+
+def test_les_particularites_du_projet_ne_sont_pas_des_ouvrages():
+    texte = ("2. PARTICULARITES DU PROJET\n2.1 SITUATION CLIMATIQUE\nZone H2.\n2.2 ACCESSIBILITE AUX PERSONNES HANDICAPEES\nArrêté du 24 décembre 2015.\n"
+             "3. PORTES\n3.1 CLASSEMENT DU PROJET\nHabitation.\n3.2 Porte palière\nEn bois.\n3.3 Portes des gaines\nRévision.\n3.4 Cylindres\nSur organigramme.\n"
+             "3.5 Trappes\nEn bois.\n")
+    assert [ligne.titre for ligne in lignes_du_lot([_piece(texte)], LOT1)] == ["PORTES", "Porte palière", "Portes des gaines", "Cylindres", "Trappes"]
+
+
+def test_la_liste_de_ce_que_l_entreprise_doit_n_est_pas_celle_des_ouvrages():
+    """Un cahier sans titres numérotés, dont seule la liste du plan de retrait ou des prestations comprises l'est."""
+    liste = ["Les matériaux concernés", "Les notices de poste prévues à l'article R. 4412-39 du code du travail et leurs mises à jour",
+             "L'amenée, l'établissement et l'enlèvement de tous engins de levage, étais et échafaudages", "Deux visites de chaque logement seront prévues",
+             "Un rapport d'essais", "Le nettoyage"]
+    texte = "CCTP\n" + "".join(f"{n}. {dit}\nSelon le dossier.\n" for n, dit in enumerate(liste, 1))
+    assert lignes_du_lot([_piece(texte)], LOT1) == []
+    courts = texte.replace(liste[1], "Les bordures").replace(liste[2], "Les enrobés")          # une phrase sur six : des titres
+    assert [ligne.numero for ligne in lignes_du_lot([_piece(courts)], LOT1)] == ["1", "2", "3", "4", "5", "6"]
+
+
+def test_un_sommaire_qui_ecrit_le_mot_page_n_est_pas_repris():
+    """Le titre du sommaire, « MOBILIER ......... Page 14 », tenait lieu de celui du chapitre, et ses articles disparaissaient."""
+    titres = ["2. TERRASSEMENT", "2.1 Décapage", "2.2 Remblais", "3. MOBILIER", "3.1 Bancs", "3.2 Corbeilles"]
+    sommaire = "".join(f"{titre}{'.' * 60} Page {n}\n" for n, titre in enumerate([titres[0], titres[3], "4. PLANTATIONS"], 13))
+    texte = f"CCTP\nSOMMAIRE\n{sommaire}" + "".join(f"{titre}\n{'Fourniture et pose, compris toutes sujétions. ' * 3}\n" for titre in titres)
+    assert [f"{'.' if l.section else ''}{l.numero} {l.titre}" for l in lignes_du_lot([_piece(texte)], LOT1)] == [
+        ".2 TERRASSEMENT", "2.1 Décapage", "2.2 Remblais", ".3 MOBILIER", "3.1 Bancs", "3.2 Corbeilles"]

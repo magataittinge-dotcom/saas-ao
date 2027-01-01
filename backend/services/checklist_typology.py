@@ -557,11 +557,15 @@ def _annexes(nom: str) -> set[str]:
 _ANNEXE_NOMMEE = re.compile(r"(?:l['’]|une |les? )?annexes?\b[^«»\"“”]{0,50}[«\"“]\s*([^«»\"“”]{6,}?)\s*[»\"”]\s*")
 
 
+# « Page REMARQUES SUR LE DOSSIER » au début du cahier, « Fiche REMARQUES SUR LE DOSSIER » à la fin : la même feuille.
+_FEUILLE = re.compile(r"^(?:page|feuille|feuillet|fiche) (?!techniques?\b)(?=\S+ \S)")
+
+
 def _nom_seul(nom: str) -> str:
     """« Désignation d'un interlocuteur (annexe 1 du CCAP) » et « Annexe 1 : désignation d'un interlocuteur » : le même nom, d'une pièce à l'autre."""
     entier = _norm(nom)
     entier = nommee[1] if (nommee := _ANNEXE_NOMMEE.fullmatch(entier)) else entier
-    seul = " ".join(_PETITS_MOTS.sub(" ", _ANNEXE.sub(" ", entier)).split())
+    seul = _FEUILLE.sub("", " ".join(_PETITS_MOTS.sub(" ", _ANNEXE.sub(" ", entier)).split()))
     return seul if " " in seul else entier
 
 

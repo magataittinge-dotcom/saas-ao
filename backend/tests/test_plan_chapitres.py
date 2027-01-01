@@ -53,6 +53,8 @@ def _gardees(plan):
     ("Phasage des interventions", ["partie_c.methodologie"]),
     ("Organisation et gestion des interventions y compris les urgences", ["partie_c.methodologie"]),    # un marché d'entretien
     ("Prise en charge des bons de commande", ["partie_c.methodologie"]),
+    ("Organisation et gestion du SAV", ["partie_c.gpa"]), ("Organisation pour assurer la garantie de parfait achèvement", ["partie_c.gpa"]),
+    ("Organisation du chantier et SAV", ["partie_b.demarrage", "partie_c.gpa"]),
     ("Gestion des déchets", ["partie_b.dechets"]),
     ("Coordination inter-entreprises", ["partie_b.interlocuteur"]),
     ("Bonne tenue et propreté du chantier", ["partie_b.dechets"]),
