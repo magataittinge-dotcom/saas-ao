@@ -12,10 +12,11 @@ from typing import NamedTuple, Optional
 from models.project import PIECES_REUNIES, TYPE_ADDITIF, TYPE_AE, TYPE_CCP, TYPE_DPGF, TYPES_GRILLES_DE_PRIX
 from services import additifs
 from services.cahiers_acheteur import se_dit_acte
-from services.dpgf_ouvrages import est_tableur, est_un_tableau_de_prix
+from services.dpgf_ouvrages import est_tableur, est_un_tableau_de_prix, porte_des_prix
 from services.sans_accents import sans_accents
 from services.type_de_piece import (
     CAHIER_DES_CHARGES, D_INFORMATION, cite_une_annexe, clauses_citees, d_apres_le_nom, de_l_existant, en_mots, est_un_word, reunion, texte_public,
+    un_releve,
 )
 
 PAGE = "\n\n\n"            # entre deux pages d'un PDF (`document_processor`) ; un Word n'en a pas
@@ -58,7 +59,8 @@ _AUTRES = (
     ("cadre_reponse", r"cadre (?:d[eu] )?(?:reponse|memoire)(?: technique)?|(?:trame|modele) d[eu] memoire"),
     ("attestation_visite_template", r"(?:attestation|certificat|fiche|bon) de visite"),
     ("pgc_sps", r"plan general (?:simplifie )?de coordination"),
-    ("diagnostic", r"rapport initial de controle technique|rapport (?:\w+ ){0,3}(?:amiante|plomb|geotechnique|diagnostic|reperage)"
+    ("diagnostic", r"rapport initial de controle technique|rapport de reperage des materiaux et produits contenant de l amiante"
+                   r"|rapport (?:\w+ ){0,3}(?:amiante|plomb|geotechnique|diagnostic|reperage)"
                    r"|(?:etude|mission) geotechnique|etude de sols?|diagnostic|constat de risque d exposition au plomb"),
     ("notice", r"notice (?:de |d )?(?:securite|accessibilite|acoustique|thermique|architecturale|paysagere|environnementale|hydraulique)"),
 )
@@ -249,6 +251,23 @@ _CAHIER_TECHNIQUE = re.compile(r"\bcahier des (?:realisations|recommandations|re
 _TETE_DU_CAHIER = 1_500
 
 
+# « Cahier des charges » est le contrat d'une petite commune, clauses et travaux ensemble, ou les règles techniques d'un maître d'ouvrage
+# (« Cahier des charges - Partie 4 - Terrassement »), à côté d'un vrai CCAP : lues comme un contrat, elles passaient deux fois à l'analyse.
+_DU_CONTRAT = tuple(re.compile(motif) for motif in (
+    r"\bc\.?c\.?a\.?g\b|clauses administratives generales", r"retenue de garantie", r"(?<!en )\bavance (?:forfaitaire|de|est)\b", r"\bresiliation\b",
+    r"\bacomptes?\b|\bdecomptes?\b", r"\bprix (?:fermes?|revisables?)\b|\brevision des prix\b", r"\bassurance decennale\b|\bresponsabilite civile\b",
+    r"\bdelais? (?:global )?d.execution\b|\bduree du marche\b", r"\bconsultation\b|\bcandidats?\b|\bremise des offres\b"))
+_TEXTE_D_UN_CAHIER = 8_000
+
+
+def _cahier_technique(nom: str, texte: str) -> bool:
+    """Un « cahier des charges » qui ne dit du contrat ou de la consultation qu'un mot au plus (« les plans annexés à la consultation »). Dans
+    le doute, non : il se lit alors pour les deux."""
+    mots, lu = en_mots(nom), " ".join(sans_accents(texte).lower().split())
+    return (len(texte) > _TEXTE_D_UN_CAHIER and bool(re.search(CAHIER_DES_CHARGES, mots))
+            and set(clauses_citees(re.sub(CAHIER_DES_CHARGES, " ", mots))) <= {"cctp"} and sum(bool(motif.search(lu)) for motif in _DU_CONTRAT) < 2)
+
+
 def _cadre_a_rediger(texte: str) -> bool:
     tete = " ".join(sans_accents(texte[:_TETE_DU_CADRE]).lower().split())
     return bool(_NOTE.search(tete) and _ECRIT_PAR_LE_CANDIDAT.search(tete))
@@ -270,8 +289,10 @@ def apres_lecture(nom: str, type_: str, texte: str) -> str:
     """Le type de cette pièce une fois son texte lu. Celui que le client a choisi reste, comme celui de son dossier dans une archive.
     Un nom qui dit déjà des clauses est cru, et complété : « CCAP.pdf » qui porte aussi le CCTP réunit les deux. Un nom de plan ou de
     notice cède à un titre sans équivoque."""
-    if de_l_existant(nom) or type_ != d_apres_le_nom(nom) or type_ not in {"autre", "cadre_reponse", *_CLAUSES_LUES, *D_INFORMATION}:
+    if de_l_existant(nom) or type_ != d_apres_le_nom(nom) or type_ not in {"autre", "cadre_reponse", "dqe_template", *_CLAUSES_LUES, *D_INFORMATION}:
         return type_
+    if type_ == "dqe_template":                 # les mesures d'un géomètre, sans un prix à donner
+        return "information" if est_tableur(nom) and texte.strip() and un_releve(nom) and not porte_des_prix(texte) else type_
     if type_ == "cadre_reponse":
         return "autre" if _CAHIER_TECHNIQUE.search(" ".join(sans_accents(texte[:_TETE_DU_CAHIER]).lower().split())) else type_
     if est_tableur(nom):
@@ -284,7 +305,8 @@ def apres_lecture(nom: str, type_: str, texte: str) -> str:
     if type_ == "rc" and len(texte) > _TEXTE_LU and not _CONSULTE.search(texte):
         return "autre"                          # « RC Dupont.pdf », « Règlement facture 12.pdf »
     if type_ in _CLAUSES_LUES:
-        return reunion([piece for piece in _clauses(pages, type_) if piece != TYPE_AE])
+        reunie = reunion([piece for piece in _clauses(pages, type_) if piece != TYPE_AE])
+        return "cctp" if reunie == TYPE_CCP == type_ and _cahier_technique(nom, texte) else reunie
 
     if type_ == "autre" and (contrat := se_dit_acte(texte)):
         return contrat                          # « Contrat Lot 4.doc »
