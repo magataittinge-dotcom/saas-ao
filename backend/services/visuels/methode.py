@@ -9,6 +9,7 @@ diraient un ordre que le texte ne dit pas. Moins de trois ou plus de douze étap
 from __future__ import annotations
 
 import re
+from itertools import pairwise
 
 from .couleurs import Theme
 from .modele import Visuel
@@ -45,8 +46,13 @@ def _propre(titre: str) -> str:
 
 def etapes_depuis_texte(texte: str) -> list[str]:
     """Intertitres du texte, dans l'ordre ; vide si le nombre d'étapes n'est pas exploitable."""
-    rangs: dict[int, list[str]] = {}
-    dites: list[str] = []
+    return list(etapes_numerotees(texte).values())
+
+
+def etapes_numerotees(texte: str) -> dict[int, str]:
+    """Les mêmes, sous le numéro que le texte leur donne (un sujet passé entre deux laisse son numéro libre), à défaut sous leur place."""
+    rangs: dict[int, dict[str, int]] = {}
+    dites: dict[str, int] = {}
     for brut in nettoyer(texte or "").split("\n"):
         ligne_ = brut.rstrip()
         if not ligne_.strip() or "[" in ligne_ or "|" in ligne_:
@@ -59,28 +65,36 @@ def etapes_depuis_texte(texte: str) -> list[str]:
             rang, titre = _NUMEROTEE, m.group(2)
         else:
             continue
+        numero = _NUMEROTE.match(re.sub(r"^[\s#*_]+", "", ligne_))
         titre = _propre(titre)
         if 3 <= len(titre) <= 100 and not _GAIN.match(titre):
-            for liste in (rangs.setdefault(rang, []), *([dites] if _SE_DIT_ETAPE.match(ligne_) else [])):
+            for liste in (rangs.setdefault(rang, {}), *([dites] if _SE_DIT_ETAPE.match(ligne_) else [])):
                 if titre.lower() not in {t_.lower() for t_ in liste}:
-                    liste.append(titre)
+                    liste[titre] = int(numero.group(1)) if numero else 0
     etapes = dites if len(dites) >= MIN_ETAPES else _d_un_rang(rangs)
-    return etapes if MIN_ETAPES <= len(etapes) <= MAX_ETAPES else []
+    if not MIN_ETAPES <= len(etapes) <= MAX_ETAPES:
+        return {}
+    numeros = list(etapes.values())
+    return dict(zip(numeros if 0 < numeros[0] and all(a < b for a, b in pairwise(numeros)) else range(1, len(etapes) + 1), etapes))
 
 
-def _d_un_rang(rangs: dict[int, list[str]]) -> list[str]:
-    """Les étapes du premier rang qui en a assez ; aucune s'il range surtout des sujets ou des ouvrages."""
+def _d_un_rang(rangs: dict[int, dict[str, int]]) -> dict[str, int]:
+    """Les étapes du premier rang qui en a assez ; aucune s'il range surtout des sujets ou des ouvrages. Là où le texte les numérote, un titre
+    sans numéro (« Formules indicatives », au-dessus d'un tableau) n'en est pas une."""
     for rang in sorted(rangs):
-        etapes = [titre for titre in rangs[rang] if not _SUJET.match(titre)]
+        numerotes = {titre: n for titre, n in rangs[rang].items() if n}
+        titres = numerotes if len(numerotes) >= MIN_ETAPES else rangs[rang]
+        etapes = {titre: n for titre, n in titres.items() if not _SUJET.match(titre)}
         if len(etapes) >= MIN_ETAPES:
             gestes = sum(bool(_GESTE.search(titre)) for titre in etapes)
-            return etapes if 2 * (len(rangs[rang]) - len(etapes)) <= len(etapes) <= 2 * gestes else []
-    return []
+            return etapes if 2 * (len(titres) - len(etapes)) <= len(etapes) <= 2 * gestes else {}
+    return {}
 
 
-def schema_svg(etapes: list[str], th: Theme) -> tuple[str, str] | None:
-    if not etapes:
+def schema_svg(numerotees: dict[int, str], th: Theme) -> tuple[str, str] | None:
+    if not numerotees:
         return None
+    numeros, etapes = list(numerotees), list(numerotees.values())
     W = LARGEUR_PORTRAIT
     cols = 3 if len(etapes) > 4 else min(len(etapes), 4)
     gap, saut = 18.0, 30.0
@@ -96,7 +110,7 @@ def schema_svg(etapes: list[str], th: Theme) -> tuple[str, str] | None:
             x = 2 + c * (cw + gap)
             corps.append(r(x, y, cw, h, fill="#FFFFFF", stroke=th.filet, rx=5))
             corps.append(r(x, y, cw, 4, fill=th.accent))
-            n = len(centres) + 1
+            n = numeros[len(centres)]
             corps.append(cercle(x + 16, y + 20, 9.5, fill=th.accent))
             corps.append(t(x + 16, y + 23.4, str(n), 10, True, "#FFFFFF", "middle"))
             yy = y + 21
@@ -122,12 +136,12 @@ def schema_svg(etapes: list[str], th: Theme) -> tuple[str, str] | None:
     corps.append(t(0, bas + 8, "Étapes : intertitres de la méthodologie rédigée ci-dessus.", 8, False, th.discret))
     svg = document_svg(W, bas + 14, "".join(corps), "Schéma de la méthodologie")
     alt = "Schéma de la méthodologie en " + str(len(etapes)) + " étapes : " + " ; ".join(
-        f"{i}. {e}" for i, e in enumerate(etapes, 1)) + "."
+        f"{n}. {e}" for n, e in numerotees.items()) + "."
     return svg, alt
 
 
 def construire(texte_methodologie: str, th: Theme) -> Visuel | None:
-    res = schema_svg(etapes_depuis_texte(texte_methodologie), th)
+    res = schema_svg(etapes_numerotees(texte_methodologie), th)
     if not res:
         return None
     svg, alt = res

@@ -11,8 +11,11 @@ from models.memoire_config import MemoireConfig
 from models.organization import Organization
 from schemas.memoire import PROFILE_OVERRIDE_FIELDS, MemoireGenerateRequest
 from services.ai.memoire_entreprise import chantier_dit, entreprise_dite, reference_dite
+from services.ai.memoire_generator import _SKILL_REDACTION
 from services.ai.prompts import MEMOIRE_GENERATION_SYSTEM
+from services.skill_loader import load_skill
 
+CONSEILS = load_skill(_SKILL_REDACTION)
 PHASES = [{"nom": "Installation", "duree_semaines": 2}, {"nom": "Façade nord", "duree_semaines": 3}, {"nom": "Repli", "duree_semaines": 1}]
 CE_QUI_SE_DIT = {
     "nb_ouvriers": 4, "delai": "6 semaines", "chef_chantier_nom": "Camille Roy", "chef_chantier_qualification": "Chef d'équipe façadier",
@@ -194,9 +197,18 @@ def test_le_chantier_d_un_particulier_ne_part_ni_a_son_nom_ni_a_son_adresse(acco
 
 def test_les_consignes_ne_promettent_rien_a_la_place_de_l_entreprise():
     """« Désordres mineurs ≤10 jours, urgences 24/48h, disponibilité lun-sam 7h30-17h30 » : écrit dans les consignes, donc dans chaque mémoire."""
-    avant_la_sortie = MEMOIRE_GENERATION_SYSTEM.partition("━━━ SORTIE OBLIGATOIRE ━━━")[0]
-    assert re.findall(r"\b\d+ ?h(?:eures)?\b|\b\d+ jours\b|lun-sam", avant_la_sortie) == []
-    assert "engagent l'entreprise : n'écris que ceux que donnent son profil" in avant_la_sortie
+    assert re.findall(r"\b\d+ ?h(?:eures)?\b|\b\d+ jours\b|lun-sam", MEMOIRE_GENERATION_SYSTEM + CONSEILS) == []
+    assert "engagent l'entreprise : n'écris que ceux que donnent son profil" in MEMOIRE_GENERATION_SYSTEM
+
+
+def test_les_consignes_ne_se_contredisent_pas():
+    """Quatre référentiels s'ajoutaient aux consignes : 3 à 5 références « strictes » ou 5 à 8, 15 à 25 pages ou 20 à 25, deux formes de ce qui reste à
+    compléter, des parties A, B et C que le plan de l'acheteur remplace, et des conseils sur les prix. Le modèle choisissait."""
+    consignes = MEMOIRE_GENERATION_SYSTEM + CONSEILS
+    assert CONSEILS and not re.search(r"\bpages?\b|PARTIE [ABC]\b|[Pp]artie [ABC]\b|COMPL[ÉE]TER PAR|JSON", consignes)      # le message le dit, appel par appel
+    assert not re.search(r"\bDTU \d|\bNF (?:EN|C|P) ?\d|\bR4\d\d\b", consignes)                                              # il l'écrirait
+    assert not re.search(r"\bprix\b|anormalement|\bOAB\b|euros?\b|€", CONSEILS, re.I)
+    assert len(re.findall(r"trois à huit", consignes)) == 1 and not re.search(r"\d ?(?:-|à) ?\d+ (?:références|RÉFÉRENCES)", consignes)
 
 
 def test_les_consignes_ne_font_pas_plaider_contre_l_entreprise():
@@ -208,5 +220,4 @@ def test_les_consignes_ne_font_pas_plaider_contre_l_entreprise():
 
 def test_les_consignes_ne_citent_aucun_nom_de_champ():
     """« postes_cles », « memoire_config » : ce que le modèle lit, il peut l'écrire."""
-    avant_la_sortie = MEMOIRE_GENERATION_SYSTEM.partition("━━━ SORTIE OBLIGATOIRE ━━━")[0]
-    assert re.findall(r"\b[a-z]+_[a-z_]+\b", avant_la_sortie) == []
+    assert re.findall(r"\b[a-z]+_[a-z_]+\b", MEMOIRE_GENERATION_SYSTEM + CONSEILS) == []

@@ -78,6 +78,21 @@ def test_un_seul_rang_de_titres_et_des_etapes_seulement(texte, etapes):
     assert methode.etapes_depuis_texte(texte) == etapes
 
 
+def test_les_cartes_portent_les_numeros_du_texte():
+    """Pays d'Iroise, 1/01 : « 5. Gravillonnage » portait le 4 sur le schéma (« 3. Conditions d'application » n'est pas un geste), et le titre d'un
+    tableau de dosages faisait une septième étape."""
+    texte = ("### 1. Reconnaissance et préparation\n### 2. Préparation du support\n### 3. Conditions d'application\n### 4. Répandage du liant\n"
+             "### 5. Gravillonnage\n### 6. Compactage\n### Formules indicatives au bitume fluxé\n")
+    assert methode.etapes_numerotees(texte) == {
+        1: "Reconnaissance et préparation", 2: "Préparation du support", 4: "Répandage du liant", 5: "Gravillonnage", 6: "Compactage"}
+    visuel = methode.construire(texte, TH)
+    assert [x for x in _textes(visuel.svg) if x.isdigit()] == ["1", "2", "4", "5", "6"] and "5. Gravillonnage" in visuel.texte_alt
+    # sans numéros, ou s'ils ne se suivent pas : la place de chacune
+    assert list(methode.etapes_numerotees("### Dépose\n### Pose\n### Finitions")) == [1, 2, 3]
+    assert list(methode.etapes_numerotees("### 1. Dépose\n### 1. Pose\n### 2. Finitions")) == [1, 2, 3]
+    assert methode.etapes_numerotees("### 1. Dépose\n### Pose\n### Finitions") == {1: "Dépose", 2: "Pose", 3: "Finitions"}
+
+
 def test_pas_de_schema_sans_assez_ni_trop_d_etapes_et_pas_d_instruction():
     assert methode.etapes_depuis_texte("Texte sans intertitre.\n- une puce\n- une autre") == []
     assert methode.etapes_depuis_texte("### Un\n### Deux") == []

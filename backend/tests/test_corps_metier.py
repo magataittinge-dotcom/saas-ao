@@ -1,6 +1,7 @@
 """Le métier d'un lot se lit dans son nom, par mots entiers (services/corps_metier.py) : de lui dépendent la méthode de référence que reçoit
 la rédaction, l'ordre des références de l'entreprise et les DTU de l'analyse. « ELECTRICITE » contient « ite » : il recevait la méthode des
 façades."""
+import re
 import time
 from types import SimpleNamespace
 
@@ -69,7 +70,19 @@ def test_la_redaction_recoit_la_methode_du_lot_et_ce_qui_vaut_pour_tous(monkeypa
     assert lue("ELECTRICITE") == "<04>\n\n<00>"
     assert lue("Terrassement - Gros œuvre") == "<05>\n\n<02>\n\n<00>"
     assert lue("Gros œuvre, façades, peinture, électricité") == "<02>\n\n<01>\n\n<00>"        # deux méthodes au plus
-    assert lue("Ascenseurs") == lue("") == lue(None) == ""
+    assert lue("Ascenseurs") == lue("") == lue(None) == "<00>"                                   # un métier sans méthode garde le tri des déchets
+
+
+def test_les_aide_memoire_ne_donnent_aucune_valeur():
+    """L'aide-mémoire des façades attribuait l'isolation par l'extérieur au DTU des tuyauteries, celui de la voirie donnait neuf jours à une DICT
+    (sept) : la valeur vient du dossier, jamais d'ici. Les déchets seuls ont des chiffres, ceux du code de l'environnement."""
+    for methode, _mots in corps_metier._METHODES:
+        if methode:
+            texte = memoire_generator.load_skill_reference(memoire_generator._METHODOLOGY_SKILL, methode)
+            assert re.findall(r"\d+", re.sub(r"(?m)^\d+\. ", "", texte)) == [], methode
+            assert not re.search(r"\b(?:DTU|NF|CPT|R4\d\d|Cerfa)\b", texte), methode
+    commun = memoire_generator.load_skill_reference(memoire_generator._METHODOLOGY_SKILL, "00-transversal.md")
+    assert set(re.findall(r"\d+", commun)) == {"1", "2025", "40", "10"}
 
 
 # ── Les références de l'entreprise ───────────────────────────────────────────

@@ -129,7 +129,7 @@ def _dans_l_ordre(consigne, *textes):
 def test_chaque_appel_recoit_le_plan_entier_numerote_comme_le_word():
     premier, seul = ma.appels_du_memoire(_plan())
     for appel in (premier, seul):                                              # il y est une fois, avec ce que l'acheteur en demande
-        assert "Ce plan remplace la structure « PARTIE A, PARTIE B, PARTIE C »" in appel.consigne
+        assert "L'acheteur attend le mémoire sous ces titres et dans cet ordre, sans rien d'autre" in appel.consigne
         assert _dans_l_ordre(appel.consigne, "\n1. Moyens humains\n", ": 1.1 Organigramme du chantier", ": 1.2 Effectif par phase",
                              "\n2. Méthodologie de réalisation\n", ": 2.1 Contraintes du site occupé", ": 2.2 Phasage",
                              ": 2.3 Gestion des déchets et leur traçabilité",

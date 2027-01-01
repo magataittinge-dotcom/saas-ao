@@ -129,12 +129,11 @@ def _par_chapitre(parties: list[dict]) -> list[list[dict]]:
 
 _LE_PLAN_DE_L_ACHETEUR = (
     "\n\n━━━ LE PLAN DU MÉMOIRE EST CELUI DE L'ACHETEUR (IMPÉRATIF) ━━━\n"
-    "L'acheteur attend le mémoire sous ces titres et dans cet ordre. Ce plan remplace la structure « PARTIE A, PARTIE B, PARTIE C » des "
-    "consignes générales : le lecteur ne la verra pas, ne la cite jamais.")
+    "L'acheteur attend le mémoire sous ces titres et dans cet ordre, sans rien d'autre.")
 _LE_PLAN = (
     "\n\n━━━ LE PLAN DU MÉMOIRE (IMPÉRATIF) ━━━\n"
-    "Le mémoire s'imprime sous ces titres et dans cet ordre. Ce plan remplace la liste des sections des consignes générales. Un renvoi "
-    "nomme la partie et le titre : « partie B, 4. Respect du planning ».")
+    "Le mémoire s'imprime sous ces titres et dans cet ordre, sans rien d'autre. Un renvoi nomme la partie et le titre : « partie B, 4. Respect "
+    "du planning ».")
 
 
 def _annonce(plan: list[dict]) -> str:
@@ -297,13 +296,13 @@ def _regle_de_longueur(sections: Sequence[str], longueur: Longueur | None) -> li
 _DE_CET_APPEL = "\n━━━ CONSIGNE DE CET APPEL (IMPÉRATIVE) ━━━\nLe mémoire est généré EN PLUSIEURS APPELS. Pour CET appel, "
 _FICHE_ET_PREAMBULE = f"""{_DE_CET_APPEL}écris la fiche commune, puis le préambule, et RIEN d'autre : les parties du plan s'écrivent ensuite, en même temps, sans se lire.
 
-FICHE COMMUNE, jamais imprimée. Elle fixe ce que toutes les parties doivent dire pareil. De 300 à 600 mots, en lignes courtes, avec des chiffres et des noms, sous ces titres :
+FICHE COMMUNE, jamais imprimée. Elle fixe ce que toutes les parties doivent dire pareil. De 300 à 800 mots, en lignes courtes, avec des chiffres et des noms, sous ces titres :
 1. CALENDRIER : une ligne par phase, « S1 à S2 : les travaux ; combien d'ouvriers ; le matériel principal ». S1 est la première semaine de ce calendrier. Les phases des VARIABLES CHANTIER si l'entreprise les a données, telles quelles ; sinon un phasage qui tient dans son délai et dans les dates que le dossier fixe à ce lot. Aucune date que ni le dossier ni l'entreprise ne donnent. Si la FORME DU MARCHÉ est un accord-cadre, rien de cela : une ligne par étape d'une commande courante, sans numéro de semaine. Une durée technique (prise du béton avant de retirer ses étais, séchage, essais) y tient aussi ; sinon, dis-le sous 6 sans changer le délai.
 2. NOMS ET ÉQUIPE : l'opération, le maître d'ouvrage et le maître d'œuvre, écrits comme dans le dossier, d'une seule façon ; les personnes nommées et leur fonction sur ce chantier, puis les ouvriers. Leur nombre, dans les VARIABLES CHANTIER, compte les chefs d'équipe ; le chef de chantier et le conducteur de travaux s'y ajoutent. Aucune phase ne le dépasse.
-3. CHOIX TECHNIQUES : pour chaque ouvrage principal du lot, le procédé, le produit ou la valeur retenus, et l'article qui l'impose. Quand deux pièces ne s'accordent pas, la valeur que tout le mémoire retient : celle des EXIGENCES DCE, à défaut la plus exigeante.
+3. CHOIX TECHNIQUES : pour chaque ouvrage principal du lot, le procédé, le produit ou la valeur retenus, et l'article qui l'impose. Quand deux pièces ne s'accordent pas, la valeur que tout le mémoire retient : la plus exigeante. Le texte du CCTP l'emporte sur l'exigence qui le résume.
 4. INTERFACES : les lots qui passent avant et après, ce qu'ils nous remettent, ce que nous leur remettons, les points d'arrêt.
 5. ENGAGEMENTS : les délais d'intervention, les fréquences et les taux que le dossier ou l'entreprise donne, et d'où ils viennent ; aucun autre.
-6. À COMPLÉTER : ce qui manque et qu'une partie devra dire, avec les mots exacts à reprendre, « [À COMPLÉTER : …] ».
+6. À COMPLÉTER : une ligne par information qui manque, les mots exacts à reprendre, « [À COMPLÉTER : …] », et la seule partie du plan qui la réclame, par son numéro et son titre.
 7. QUI DÉTAILLE QUOI : pour le calendrier, les effectifs par phase, la période de préparation, les interfaces avec les autres lots, le rattrapage d'un retard, les personnes, le matériel, la sécurité, les déchets, les nuisances et les contrôles, la seule partie du plan qui le détaille, par son numéro et son titre, ou « aucune ».
 
 PRÉAMBULE : celui des consignes générales, avec les chiffres et les choix de la fiche, sans parler d'elle. S'il annonce un plan, c'est celui ci-dessus, par les titres de ses chapitres.
@@ -323,8 +322,8 @@ _FICHE_MAX = 10_000
 _LA_FICHE = (
     "\n\n━━━ FICHE COMMUNE DU MÉMOIRE (IMPÉRATIVE) ━━━\n"
     "Toutes les parties s'écrivent en même temps, sans se lire, et suivent cette fiche : reprends ses semaines, ses effectifs, ses noms, ses "
-    "choix, ses engagements et ses « [À COMPLÉTER : …] » tels quels, n'en donne jamais d'autres. Seule une valeur écrite dans le dossier "
-    "l'emporte sur elle. Un sujet ne se détaille que dans la partie qu'elle désigne : ailleurs, une phrase et un renvoi. Elle n'est pas "
+    "choix et ses engagements tels quels, n'en donne jamais d'autres, et chaque « [À COMPLÉTER : …] » dans la seule partie qu'elle désigne. Seule "
+    "une valeur écrite dans le dossier l'emporte sur elle. Un sujet ne se détaille que dans la partie qu'elle désigne : ailleurs, une phrase et un renvoi. Elle n'est pas "
     "imprimée, ne la cite pas.\n")
 
 
@@ -386,8 +385,8 @@ def _appel(segment: str, plan: list[dict], a_rediger: list[dict], longueur: Long
         "Réponds avec un objet JSON STRICT, à un seul niveau, contenant EXACTEMENT ces clés (TOUTES obligatoires, valeurs en markdown "
         "détaillé et spécifique au marché) :",
         *(f"  - {cle}{_sa_longueur(cle, longueur)}" for cle in sections),
-        "Une clé dit quelle consigne générale vaut pour la partie (« partie_c.methodologie » : la méthodologie de la PARTIE C) ; elle n'est "
-        "jamais écrite dans un texte. Chaque texte commence par son contenu : le titre et le numéro sont déjà imprimés au-dessus. Ses "
+        "Une clé dit quel sujet des consignes générales la partie traite (« partie_c.methodologie » : la méthodologie détaillée), sous le titre "
+        "donné ci-dessus ; elle n'est jamais écrite dans un texte. Chaque texte commence par son contenu : le titre et le numéro sont déjà imprimés au-dessus. Ses "
         "intertitres n'ont pas de numéro.",
         f'Format attendu : {{"{sections[0]}": "markdown...", ...}}. Ta réponse commence par {{ et finit par }}.',
         *_regle_de_longueur(sections, longueur),

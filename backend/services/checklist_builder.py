@@ -44,7 +44,7 @@ from services.ai.checklist_matcher import (
     lire_phase,
     signature_requise,
 )
-from services import annexes_acte, cadre_tableur, prestations_supplementaires
+from services import annexes_acte, annexes_du_cadre, cadre_tableur, prestations_supplementaires
 from services.cahiers_acheteur import CADRE, CAHIER, PREMIER_ARTICLE, TYPES, ccap_vaut_acte_au_reglement, vaut_acte
 from services.checklist_typology import ACTE_DE_LA_VARIANTE, ACTE_DES_PSE, AJOUTEES, PIECES, ChecklistLine, plan_checklist
 from services.critical_fields import champs_ranges
@@ -437,8 +437,11 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     lot_ouvert = None if selected_lot in _DOSSIER_ENTIER else selected_lot
     lots = {lot_ouvert, *(analyses or {}), *(r.lot for r in rows)} - {None, "all", "_all", "_commun"}
     propres = _pieces_du_type(db, project_id, PROPRE_AU_MARCHE)
-    plan = plan_checklist(_par_lot_vise(rows, lots, lots_detectes), declaration_a_remplir=donne_sa_declaration(propres))
     perimetre = {"lots": lots, "lot_ouvert": lot_ouvert, "lots_du_rc": [l["id"] for l in lots_detectes or [] if l.get("id")]}
+    cadres_lus = pieces_recues(db, project_id, ProjectDocument.file_name, ProjectDocument.related_lots, ProjectDocument.extracted_text).filter(
+        ProjectDocument.type == CADRE).order_by(ProjectDocument.id).all()
+    a_joindre = annexes_du_cadre.exigences_du_cadre(cadres_lus, lots, perimetre["lots_du_rc"])
+    plan = plan_checklist([*_par_lot_vise(rows, lots, lots_detectes), *a_joindre], declaration_a_remplir=donne_sa_declaration(propres))
     reglements = [nom for (nom,) in pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc"))).with_entities(ProjectDocument.file_name)]
     lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre, reglements=reglements)
     lignes = _avec_les_annexes_de_l_acte(db, project_id, lignes)
