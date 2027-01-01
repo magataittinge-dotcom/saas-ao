@@ -1,4 +1,4 @@
-"""Recopie dans ``sortie.zip``, sans les recompresser, les fichiers du .7z ou du .rar reçu sur l'entrée standard.
+"""Recopie dans ``sortie.zip``, sans les recompresser, les fichiers du .7z ou du .rar rangé à côté, ``recue``.
 
 Lancé seul et isolé par ``services/archive_convertie.py`` (dossier jetable, ni réseau, ni ``.env``, ni ``uploads/``) ; l'API n'en importe
 que les codes de sortie. ``bsdtar`` ne convient pas : il choisit le format d'après le contenu, prend un .rar qui finit par un ZIP pour ce ZIP (tout
@@ -12,6 +12,9 @@ import sys
 import zipfile
 
 PROTEGEE, ABIMEE, DEMESUREE = 3, 4, 5       # codes de sortie
+# Ce programme l'ouvre lui-même. Reçue déjà ouverte, elle vient d'un autre espace de noms de montage que le sien : sur Ubuntu, AppArmor lui en
+# refuse alors la taille (« disconnected path », mesuré), et libarchive n'ouvre rien sans la taille.
+RECUE = "recue"
 
 _FIN, _AVERTIT = 1, -20                     # ARCHIVE_EOF, ARCHIVE_WARN
 _BLOC = 1024 * 1024
@@ -40,7 +43,7 @@ def _bibliotheque(nom: str) -> ctypes.CDLL:
     return lib
 
 
-def convertir(lib: ctypes.CDLL, sortie: zipfile.ZipFile) -> None:
+def convertir(lib: ctypes.CDLL, recue: int, sortie: zipfile.ZipFile) -> None:
     archive, entree, bloc = lib.archive_read_new(), ctypes.c_void_p(), ctypes.create_string_buffer(_BLOC)
     for accepter in (lib.archive_read_support_format_7zip, lib.archive_read_support_format_rar, lib.archive_read_support_format_rar5):
         accepter(archive)
@@ -48,7 +51,7 @@ def convertir(lib: ctypes.CDLL, sortie: zipfile.ZipFile) -> None:
     def refuser() -> None:
         raise _Illisible(PROTEGEE if b"ncrypt" in (lib.archive_error_string(archive) or b"") else ABIMEE)
 
-    if lib.archive_read_open_fd(archive, 0, _BLOC) < _AVERTIT:
+    if lib.archive_read_open_fd(archive, recue, _BLOC) < _AVERTIT:
         refuser()
     while (code := lib.archive_read_next_header(archive, ctypes.byref(entree))) != _FIN:
         if code < _AVERTIT:
@@ -71,7 +74,7 @@ def main() -> None:
     os.nice(10)
     try:
         with zipfile.ZipFile("sortie.zip", "w") as sortie:
-            convertir(_bibliotheque(sys.argv[1]), sortie)
+            convertir(_bibliotheque(sys.argv[1]), os.open(RECUE, os.O_RDONLY), sortie)
     except _Illisible as refus:
         os._exit(refus.args[0])
     except OSError as exc:
