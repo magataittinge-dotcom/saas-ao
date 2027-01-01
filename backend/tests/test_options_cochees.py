@@ -6,7 +6,7 @@ import pytest
 from services import visite
 from services.critical_fields import _strip_accents, textes_normalises
 from services.listes_texte import Texte
-from services.options_cochees import _MAX, retenues
+from services.options_cochees import _MAX, consigne, retenues
 
 VISITE = ("4) Visite des lieux\n☒ Il n'est pas prévu de visite\nou\n☐ Il est prévu des visites\nL'offre est remise en parfaite connaissance des "
           "lieux.\nEn conséquence, la visite des installations est obligatoire.\nToute offre non accompagnée de l'attestation de visite sera "
@@ -99,3 +99,11 @@ def test_la_penalite_que_l_acheteur_n_a_pas_retenue_ne_se_lit_pas():
              "☐ Les pénalités de retard sont de 950 € par jour calendaire de retard.\n4.4 Autres\n")
     (_, brut, plie), = textes_normalises([_piece("ccap", texte)], ("ccap",))
     assert brut == texte and "200" in plie and "950" not in plie
+
+
+def test_l_ia_apprend_ce_que_dit_une_case_et_seulement_s_il_y_en_a():
+    from services.ai import dce_analyzer, memoire_dossier
+    assert "l'option que l'acheteur a retenue" in consigne(VISITE) and consigne("☐ Oui ☐ Non") == "" == consigne("Lot 1")
+    assert dce_analyzer._contenu_utilisateur(VISITE)[0]["text"].startswith(consigne(VISITE))
+    assert dce_analyzer._contenu_utilisateur("Lot 1")[0]["text"].startswith("Voici les documents")
+    assert memoire_dossier.consigne is consigne

@@ -25,6 +25,7 @@ from typing import Collection, Iterable, Optional
 from models.project import TYPE_CCP, TYPE_REUNIES
 from services import allotissement, remise, validite_offres, visite
 from services.accords import jour_en_lettres
+from services.options_cochees import consigne
 from services.piece_scannee import MARQUE, avis
 from services.texte_libre import abreger
 
@@ -396,7 +397,7 @@ def construire_message(extraits: list[tuple[str, str]], faits: Optional[dict] = 
     """`scannees` : les noms des pièces dont le texte est reconnu automatiquement ; `recus` : `fichiers_recus` de tout le dossier."""
     blocs = [f"=== PIÈCE{MARQUE if nom in scannees else ''} : {nom} ===\n{texte}" for nom, texte in extraits]
     message = "\n\n".join(bloc for bloc in (texte_faits(faits), recus, publie, *blocs) if bloc)
-    return avis(message) + message
+    return avis(message) + consigne(message) + message
 
 
 # ── L'appel au modèle (isolé pour les tests) ─────────────────────────────────────────────────────────────────────

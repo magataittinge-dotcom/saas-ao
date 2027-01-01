@@ -21,6 +21,11 @@ _PHRASE = re.compile(r"[.;:](?=\s)|\n(?=[ \t]*(?:\n|[A-ZÀ-Ý•▪\uf000-\uf0ff
 _MAX = 3_000                                                            # au-delà, la fin de l'option n'a pas été vue
 
 
+_CONSIGNE = ("Dans ces pièces, « ☒ » marque l'option que l'acheteur a retenue dans sa trame, « ☐ » celle qu'il n'a pas retenue. Quand un groupe porte une "
+             "case « ☒ », ne tire ni exigence ni fait d'une option « ☐ », ni des lignes qui en dépendent jusqu'à la case ou au titre suivants ; ne cite "
+             "pas le signe de la case dans un extrait. Un groupe dont aucune case n'est cochée reste à remplir par l'entreprise.\n\n")
+
+
 class _Case(NamedTuple):
     place: int
     cochee: bool
@@ -31,6 +36,11 @@ class _Case(NamedTuple):
 def retenues(texte: str) -> str:
     """Le texte, de même longueur, sans les options que l'acheteur a laissées vides à côté d'une option cochée."""
     return _retenues(texte) if texte and "☐" in texte else texte
+
+
+def consigne(texte: str) -> str:
+    """À lire par l'IA avant ces pièces ; vide si aucune n'est une trame à cases remplie."""
+    return _CONSIGNE if "☐" in texte and "☒" in texte else ""
 
 
 @lru_cache(maxsize=16)
