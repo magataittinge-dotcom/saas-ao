@@ -124,6 +124,47 @@ def test_un_recapitulatif_sur_une_autre_feuille(lire):
     assert lire(*FACADE, _total("=SUM(F3:F8)"), Récapitulatif_des_prix=recapitulatif) == []
 
 
+# Les prix dans un onglet sans total ; 9 et 10 : les sous-totaux de ses chapitres
+EN_CHAPITRES = [*FACADE, [None, "Sous-total INSTALLATIONS", None, None, None, "=SUM(F3:F4)"], [None, "Sous-total FAÇADES", None, None, None, "=SUM(F6:F8)"]]
+
+
+def _recap(*formules, total="=SUM(F2:F3)"):
+    return [["", "Récapitulatif"], *([str(n), f"Chapitre {n}", None, None, None, f] for n, f in enumerate(formules, 1)), _total(total, "Montant total HT")]
+
+
+def test_le_total_ecrit_seulement_au_recapitulatif_se_relit_aussi(lire):
+    """Réseau d'assainissement, janvier 2027 : le récapitulatif additionnait chaque chapitre avec ses sous-chapitres, et sautait le dernier. Le montant
+    affiché doublait l'offre."""
+    assert lire(*EN_CHAPITRES, Récap_DQE=_recap("=DPGF!F9", "=SUM(DPGF!F10)")) == []
+    assert lire(*EN_CHAPITRES, Récap_DQE=_recap("=DPGF!F9", "=DPGF!F6+DPGF!F7")) == [
+        "Le total de la ligne 4 de l'onglet « Récap DQE » n'additionne pas « Peinture minérale » (ligne 8)"]
+    assert lire(*EN_CHAPITRES, Récap_DQE=_recap("=DPGF!F10", "=DPGF!F10")) == [
+        "Le total de la ligne 4 de l'onglet « Récap DQE » n'additionne pas « Sous-total INSTALLATIONS » (ligne 9)",
+        "Le total de la ligne 4 de l'onglet « Récap DQE » compte au moins 2 fois chacune des 3 lignes qu'il additionne"]
+    assert lire(*EN_CHAPITRES, Récap_DQE=_recap("=DPGF!F9", "=DPGF!F10", total="=F2+F3+F3")) == [
+        "Le total de la ligne 4 de l'onglet « Récap DQE » compte plusieurs fois les lignes 6 à 8"]
+
+
+def test_au_recapitulatif_un_autre_total_reprend_ce_que_le_premier_laisse(lire):
+    """Deux tranches, chacune son total ; et un onglet de prix qui a déjà le sien ne se relit pas deux fois."""
+    tranches = [*_recap("=DPGF!F10", total="=F2"), ["2", "Chapitre 2", None, None, None, "=DPGF!F9"], _total("=F4", "Montant total HT tranche 2")]
+    assert lire(*EN_CHAPITRES, Récap=tranches) == []
+    assert lire(*FACADE, _total("=SUM(F3:F8)"), Récap=_recap("=DPGF!F3", "=DPGF!F4")) == []
+    assert lire(*EN_CHAPITRES, Récap=_recap("=DPGF!F3", "=DPGF!F4")) == []                       # deux lignes sur cinq : ce n'est pas son total
+    assert lire(*EN_CHAPITRES, Options=_recap("=DPGF!F10", "=DPGF!F10", total="=F2")[:-1] + [_total("=F2", "Total HT des options")]) == []
+
+
+def test_chaque_ligne_comptee_deux_fois_au_pied_du_meme_tableau(lire):
+    sous_totaux = [[None, "Sous-total INSTALLATIONS", None, None, None, "=SUM(F3:F4)"], [None, "Sous-total FAÇADES", None, None, None, "=SUM(F6:F8)"]]
+    assert lire(*FACADE, *sous_totaux, _total("=SUM(F3:F10)")) == ["Le total de la ligne 11 compte au moins 2 fois chacune des 5 lignes qu'il additionne"]
+
+
+def test_une_quantite_saisie_en_texte_chiffre_sa_ligne(lire):
+    sans_unite = _ligne("Raccordement sur l'existant", unite=None, quantite="37")
+    assert lire(*FACADE, sans_unite, _total("=SUM(F3:F8)")) == ["Le total de la ligne 10 n'additionne pas « Raccordement sur l'existant » (ligne 9)"]
+    assert lire(*FACADE, [None, "Nota", None, "0", None, PRODUIT], _total("=SUM(F3:F8)")) == []
+
+
 def test_des_formules_en_boucle_ou_demesurees_ne_disent_rien(lire, monkeypatch):
     assert lire(*FACADE, ["", "Report", None, None, None, "=F10"], _total("=SUM(F3:F9)")) == []
     monkeypatch.setattr(additions_des_prix, "_PAS", 5)
