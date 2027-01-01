@@ -347,6 +347,41 @@ def test_un_titre_qui_porte_une_unite_n_est_pas_a_chiffrer(controle):
     assert (rapport["warnings"], _comptes(rapport)) == (["1 ligne sans prix : ligne 4 (Bungalow)"], (3, 2, 1))
 
 
+@pytest.mark.parametrize("parent, suite, sans_prix", [
+    (["2.1", "Cloison 72/48", "m²", 40], [["2.1.1", "Plus-value pour plaques hydrofuges", "m²", 8, 5, 40]], 1),
+    (["2.1", "Ascenseur neuf", "u", 1], [["2.1.1", "Cabine"], ["2.1.2", "Essais et vérifications", "IPU"]], 1),
+    (["2.1", "Détecteur de mouvement", "Ut", 3], [["2.1.1", "Télécommande", "Ut", 1, 30, 30]], 1),
+    (["2.1", "Centrale double flux", "u", 1], [["2.1.1", "Centrale", "ens", 1, 90, 90], ["2.1.2", "Levage", "ens", 1, 10, 10]], 0),
+    (["2.1", "Installation", "ens", 1], [["2.1.1", "Bungalow", "u", 1, 90, 90]], 0),
+    (["2.1", "Installation", "ens", 1], [["2.1.1", "Bungalow"], ["2.1.2", "Clôture"]], 1),
+    (["2.1", "Arbustes", "m²", 130], [["2.1.1", "Cornouiller", "u", 15, 4, 60]], 0)])
+def test_un_ouvrage_suivi_de_ses_complements_se_chiffre(controle, parent, suite, sans_prix):
+    """Une cloison de 40 m² puis sa plus-value : la cloison oubliée n'était pas dite. Un chapitre, lui, n'a pas de prix à lui."""
+    montant = None if parent[1] == "Arbustes" else 0
+    rapport = controle([ENTETE, [*parent, None, montant], *suite, ["3", "Panneau", "u", 1, 90, 90]])
+    assert _comptes(rapport)[2] == sans_prix, rapport
+    assert (parent[1] in " ".join(rapport["warnings"])) is bool(sans_prix)
+
+
+def test_les_quantites_laissees_a_zero_par_l_acheteur_sont_a_etablir(controle):
+    """« 0 » sur toutes les lignes, une colonne « Qté ent. » à côté : chaque entreprise y met ses quantités. Aucune ligne n'était contrôlée."""
+    entete = ["N°", "Réf.", "Désignation", "U", "Qté", "Qté ent.", "TVA", "Prix Unitaire", "Montant HT"]
+    def lignes(*remplies):
+        return [entete, ["01.1", None, "BÂTIMENT A"],
+                *([f"01.1.{k}", None, nom, unite, 0, *r] for k, (nom, unite, r) in enumerate(zip(
+                    ("Dépose", "Évacuation", "Compte prorata", "Nettoyage", "Restitution des locaux"), ("m²", "m³", "IPU", "ft", "yc"), remplies), 1)),
+                [None, None, "MONTANT HT", None, None, None, None, None, sum(r[-1] for r in remplies)]]
+    vide = (None, 2, None, 0)
+    assert _comptes(controle(lignes(*[vide] * 5))) == (3, 0, 3)
+    rapport = controle(lignes((12, 2, 10, 120), vide, vide, (1, 2, 80, 80), vide))
+    assert (rapport["warnings"], _comptes(rapport)) == (["1 ligne sans prix : ligne 4 (Évacuation)"], (3, 2, 1))
+
+
+def test_un_zero_parmi_des_quantites_n_est_pas_a_chiffrer(controle):
+    rapport = controle([ENTETE, ["1", "Fouilles", "m³", 12, 10, 120], ["2", "Blindage", "m²", 0, None, 0], ["3", "Remblai", "m³", 0, None, 0]])
+    assert (rapport["warnings"], _comptes(rapport)) == ([], (1, 1, 0))
+
+
 @pytest.mark.parametrize("suite, sans_prix", [(["AR-3a", "- Épaisseur 12 cm", "m²", 42.5], 0), (["AR-3 b", "- Épaisseur 15 cm", "m²", 42.5], 0),
                                               (["AR-4", "Béton désactivé", "m²", 42.5], 1), (["AR-31", "Béton balayé", "m²", 42.5], 1), (["AR-3.L", "Localisation : parvis", None, None], 1)])
 def test_une_ligne_detaillee_par_ses_lettres_est_leur_titre(controle, suite, sans_prix):
