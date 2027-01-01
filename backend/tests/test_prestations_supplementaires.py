@@ -110,6 +110,9 @@ def test_celles_que_le_reglement_laisse_au_cahier_du_lot_s_y_lisent():
     sans_points = "PSE n° 01 : Remplacement du sas 10\n3 DESCRIPTION DES OUVRAGES 10\n3.1 PRÉPARATION 10\nPSE n° 01 : Remplacement du sas\n3 DESCRIPTION DES OUVRAGES\n"
     assert dites(cahier(sans_points, "3")) == [("PSE 1", "Remplacement du sas", "lot3")]
     assert ("Option 1", "Luminaires 60x60", "lot10") not in dites(cahier(cctp, "10"), reglement=PAR_LOT)      # le règlement les nomme lui-même
+    commun = "PSE suivantes :\nPSE 1 - LOT 02 : Préau de la cour\nPSE 1 - LOT 05 : Préau de la cour\nPSE 2 – Lot n° 4 : Ravalement du pignon\nPSE 3 : Clôture\n"
+    assert dites(cahier(commun, "all")) == [("PSE 1", "Préau de la cour", "lot2"), ("PSE 1", "Préau de la cour", "lot5"),
+                                            ("PSE 2", "Ravalement du pignon", "lot4"), ("PSE 3", "Clôture", None)]         # le cahier commun dit le lot de chacune
 
 
 def test_seul_le_reglement_compte_et_le_sommaire_n_est_pas_une_regle():

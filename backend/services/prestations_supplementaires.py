@@ -196,11 +196,12 @@ def _des_cahiers(pieces: list) -> list[dict]:
             t = Texte(texte)
             for titre in islice(_AU_CAHIER.finditer(t.plie), _REGARDEES):
                 ligne, *dessous = t.lignes(t.brut.rfind("\n", 0, titre.start("mot")) + 1, 3)
-                cle = (int(titre["n"]), lot)
+                annonce = _LOT_ANNONCE.match(t.plie, titre.end())              # « PSE 1 - LOT 02 : Préau », dans le cahier commun
+                cle = (int(titre["n"]), f"lot{annonce[1]}" if annonce else lot)
                 if cle in trouvees or len(trouvees) >= _TROP or ligne_de_sommaire(ligne) or all(_SA_PAGE.search(l.plie) for l in (ligne, *dessous[:1])):
                     continue
                 if nom := _nom(t.brut[titre.end():ligne.fin], [l.brut.strip() for l in takewhile(lambda l: not _NUMEROTEE.match(l.brut), dessous)], libre=True):
-                    trouvees[cle] = {"code": f"{'Option' if titre['mot'].startswith('o') else 'PSE'} {cle[0]}", "nom": nom, "lot": lot}
+                    trouvees[cle] = {"code": f"{'Option' if titre['mot'].startswith('o') else 'PSE'} {cle[0]}", "nom": nom, "lot": cle[1]}
     return list(trouvees.values()) or _sans_numero(pieces)
 
 
