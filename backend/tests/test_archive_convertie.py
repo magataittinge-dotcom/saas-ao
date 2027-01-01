@@ -14,7 +14,7 @@ import zlib
 import pytest
 
 from routers import projects as projects_mod
-from services import archive_convertie, libreoffice_isole, stockage
+from services import archive_convertie, isolement, libreoffice_isole, stockage
 from tests.test_archive_fichiers_laisses import _ecartes
 from tests.test_depot_memes_noms import CCTP, DOCS, RC, _archive, _pieces, _zip, ao  # noqa: F401
 
@@ -215,3 +215,30 @@ def test_un_fichier_en_memoire_ou_deja_sur_le_disque(tmp_path):
             assert {i.filename: zf.read(i) for i in zf.infolist() if not i.is_dir()} == dict(DOSSIER)
             source.seek(0)
             assert source.read() == octets
+
+
+@avec_libarchive
+def test_le_programme_lit_une_archive_qui_a_un_nom(tmp_path, atelier, monkeypatch):
+    """Ubuntu (AppArmor) refuse à un programme isolé un fichier temporaire sans nom : chaque .7z y était dit « ne s'ouvre pas », ailleurs
+    jamais. Un envoi en est un."""
+    lus, reel = [], isolement.executer
+
+    def executer(*args, entree, **autres):
+        chemin = os.readlink(f"/proc/self/fd/{entree.fileno()}")
+        lus.append((os.path.dirname(os.path.dirname(chemin)), os.path.samestat(os.stat(chemin), os.fstat(entree.fileno()))))
+        return reel(*args, entree=entree, **autres)
+
+    monkeypatch.setattr(isolement, "executer", executer)
+    with tempfile.TemporaryFile() as envoi:
+        envoi.write(_7z(*DOSSIER))
+        with archive_convertie.en_zip(envoi, 10**6) as ouverte:
+            assert len(zipfile.ZipFile(ouverte).namelist()) == len(DOSSIER) and lus == [(str(atelier), True)] and list(atelier.iterdir()) == []
+
+
+@avec_libarchive
+def test_la_copie_de_l_archive_compte_dans_la_place_du_disque(client, db_session, ao, monkeypatch):  # noqa: F811
+    vus = []
+    monkeypatch.setattr(archive_convertie, "_convertir", lambda base, entree, octets_max, pendant: vus.append(octets_max) or (base / "sortie.zip").write_bytes(_zip(("RC.pdf", RC))))
+    monkeypatch.setattr(stockage, "_place_du_disque", lambda: 9_000_000)
+    octets = _7z(("RC.pdf", b"%PDF-" + os.urandom(1_000_000)))
+    assert _deposer(client, octets, "DCE.7z").status_code == 200 and vus == [9_000_000 - len(octets)]

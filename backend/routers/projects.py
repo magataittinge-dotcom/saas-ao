@@ -1415,9 +1415,9 @@ def _en_zip(source: IO[bytes], extension: str, project_id: str, budget: _ZipBudg
     if extension not in archive_convertie.EXTENSIONS:
         yield source
         return
-    source.seek(0, 2)
-    plafond = min(_ZIP_MAX_TOTAL_UNCOMPRESSED - budget.declared_bytes, max(_ZIP_RATIO_MIN_DECLARED, _ZIP_MAX_RATIO * source.tell()))
-    disque = budget.place.disque - budget.a_ecrire if budget.place is not None else math.inf
+    poids = source.seek(0, 2)
+    plafond = min(_ZIP_MAX_TOTAL_UNCOMPRESSED - budget.declared_bytes, max(_ZIP_RATIO_MIN_DECLARED, _ZIP_MAX_RATIO * poids))
+    disque = budget.place.disque - budget.a_ecrire - poids if budget.place is not None else math.inf      # l'archive y est copiée, le temps de l'ouvrir
     try:
         with archive_convertie.en_zip(source, max(1, int(min(plafond, disque))),
                                       pendant=lambda octets: _avancer(project_id, budget, ouverts=octets)) as ouverte:
