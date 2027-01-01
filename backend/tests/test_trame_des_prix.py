@@ -61,6 +61,21 @@ def test_une_quantite_que_l_acheteur_laisse_vide_est_a_l_entreprise(face_a):
     assert face_a(_chiffre(RESEAUX), trame) == ([], [])
 
 
+def test_une_ligne_sans_unite_chez_l_acheteur_n_est_pas_un_oubli_de_l_entreprise(tmp_path):
+    """Vu sur trois vrais tableaux : « Soffites » a une unité au premier bâtiment et n'en a pas au dernier, où rien n'est à chiffrer."""
+    def batiment(n, *soffites):
+        return [[f"{n}", f"BATIMENT {n}"], [f"{n}.1", "Plafonds", "m²", 20], [f"{n}.2", "Soffites", *soffites]]
+    trame = [ENTETE, *batiment(1, "m²", 5), *batiment(2, "m²", 8), *batiment(3)]
+    rendu = _chiffre(trame)
+    for nom, lignes in (("trame", trame), ("rendu", rendu), ("vierge", [ENTETE, *batiment(1), *batiment(2), *batiment(3)])):
+        (tmp_path / f"{nom}.xlsx").write_bytes(_xlsx({"DPGF": lignes}))
+    oubliee = "1 ligne sans prix : ligne 10 (Soffites)"
+    assert check_dpgf(tmp_path / "rendu.xlsx")["warnings"] == [oubliee]                     # sans le fichier de l'acheteur, rien ne le dit
+    compare = check_dpgf(tmp_path / "rendu.xlsx", None, tmp_path / "trame.xlsx")
+    assert (compare["warnings"], compare["nb_lignes"], compare["nb_lignes_vides"]) == ([], 5, 0)
+    assert oubliee in check_dpgf(tmp_path / "rendu.xlsx", None, tmp_path / "vierge.xlsx")["warnings"]     # l'acheteur n'a mis d'unité nulle part
+
+
 def test_une_ligne_retiree_se_dit_a_son_numero_chez_l_acheteur(face_a):
     rendu = [l for i, l in enumerate(_chiffre(RESEAUX)) if i != 6]
     assert face_a(rendu, RESEAUX) == (

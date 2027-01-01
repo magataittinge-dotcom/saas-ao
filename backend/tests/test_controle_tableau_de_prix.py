@@ -64,6 +64,30 @@ def test_une_colonne_ht_entre_deux_cotes_est_une_hauteur(controle):
     assert controle(seul)["total_ht"] == 250                         # aucune autre colonne ne dit un prix : c'en est une
 
 
+def test_les_codes_d_un_logiciel_de_metre_ne_nomment_ni_ne_numerotent_une_ligne(controle):
+    """Vu sur sept vrais tableaux : « 9 », « 9.& », « 9.T » dans une première colonne masquée, l'unité et la quantité une ligne plus bas que
+    l'intitulé. Chaque ligne vide se nommait « 9.& », et toutes portaient le numéro 9."""
+    lignes = [["NIV", "N°", "Désignation", "U", "Qté", "Prix U", "Total HT"], ["5", "17.1", "Travaux préparatoires"], ["5.T"],
+              ["9", "17.1.1", "Installation de chantier"], ["9.T"], ["9.&", None, None, "ENS", 1, 100, 100],
+              ["9", "17.1.2", "Formation"], ["9.L", None, "Localisation : ateliers"], ["9.&", None, None, "ENS", 1, None, None],
+              ["9", "17.1.3", "DOE"], ["9.&", None, None, "ENS", 1, 50, 50], [None, None, "Total H.T.", None, None, None, 150]]
+    rapport = controle(lignes)
+    assert rapport["warnings"] == ["1 ligne sans prix : ligne 9 (Formation)"] and _comptes(rapport) == (3, 2, 1)
+    del lignes[7]
+    assert controle(lignes)["warnings"] == ["1 ligne sans prix : ligne 8 (Formation)"]
+    assert controle([["N°", "Désignation", "U", "Qté", "Prix U", "Total HT"], ["9.A", "Porte", "u", 1, 10, 10], ["9.B", "Seuil", "u", 1, None, None],
+                     [None, "Total H.T.", None, None, None, 10]])["warnings"] == ["1 ligne sans prix : ligne 3 (Seuil)"]
+
+
+def test_une_phrase_restee_sous_une_case_fusionnee_n_est_pas_une_ligne_a_chiffrer(controle):
+    """Vu sur seize vrais tableaux du même économiste : sous la phrase affichée, des bouts de l'ancienne, dont un dans la colonne des unités."""
+    consigne = ["L'entrepreneur signale avant la signature du marché toutes les erreurs et omissions qu'il relève dans le quantitatif",
+                "sont tenues de vérifier les avant-métrés et d'en apporter les", "éventuelles", "corrections", None, None]
+    assert controle([*FACADE, consigne]) == controle(FACADE)
+    consigne[0] = "3.1"                         # un numéro : c'est une ligne
+    assert _comptes(controle([*FACADE, consigne])) == (4, 3, 1)
+
+
 def test_un_tableau_a_chapitres_bien_rempli_ne_recoit_aucune_remarque(controle):
     """Quatre titres et une note passaient pour des « montants vides », et le total TTC pour une somme fausse."""
     rapport = controle(FACADE)
