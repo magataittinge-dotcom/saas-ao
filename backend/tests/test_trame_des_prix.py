@@ -85,6 +85,14 @@ def test_une_ligne_retiree_se_dit_a_son_numero_chez_l_acheteur(face_a):
     assert face_a(rendu, long)[0] == ["4 lignes du fichier de l'acheteur ne se retrouvent pas dans ce tableau : lignes 3 à 5 et 10 de son fichier"]
 
 
+def test_une_quantite_seule_sous_son_intitule_se_retrouve_par_lui(face_a):
+    """L'unité et la quantité sur leur propre ligne, sous l'intitulé (logiciels de métré) : la ligne retirée se nomme."""
+    trame = [ENTETE, *(l for n, nom in enumerate(("Installation", "Formation", "DOE"), 1) for l in ([f"1.{n}", nom], [None, None, "ENS", 1]))]
+    assert face_a(_chiffre(trame), trame) == ([], [])
+    rendu = [l for i, l in enumerate(_chiffre(trame)) if i not in (3, 4)]
+    assert face_a(rendu, trame)[0] == ["1 ligne du fichier de l'acheteur ne se retrouve pas dans ce tableau : ligne 5 (Formation)"]
+
+
 def test_une_ligne_passee_dans_un_autre_chapitre_n_y_change_pas_les_autres(face_a):
     """Autant de « Fouilles » des deux côtés : appariées sans leur chapitre, les deux quantités sembleraient changées."""
     rendu = [l for i, l in enumerate(RESEAUX) if i != 2]

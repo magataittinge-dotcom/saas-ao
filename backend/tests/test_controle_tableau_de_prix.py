@@ -75,6 +75,9 @@ def test_les_codes_d_un_logiciel_de_metre_ne_nomment_ni_ne_numerotent_une_ligne(
     assert rapport["warnings"] == ["1 ligne sans prix : ligne 9 (Formation)"] and _comptes(rapport) == (3, 2, 1)
     del lignes[7]
     assert controle(lignes)["warnings"] == ["1 ligne sans prix : ligne 8 (Formation)"]
+    deux = [l[1:] for l in lignes[:7]] + [[None, None, "ENS", 1, 40, 40], [None, None, "U", 2, 30, 60], [None, "Total H.T.", None, None, None, 200]]
+    deux[6][0] = None                           # un intitulé sans numéro, deux lignes de quantité sous lui : il n'est pas une ligne oubliée
+    assert (controle(deux)["warnings"], _comptes(controle(deux))) == ([], (3, 3, 0))
     assert controle([["N°", "Désignation", "U", "Qté", "Prix U", "Total HT"], ["9.A", "Porte", "u", 1, 10, 10], ["9.B", "Seuil", "u", 1, None, None],
                      [None, "Total H.T.", None, None, None, 10]])["warnings"] == ["1 ligne sans prix : ligne 3 (Seuil)"]
 
@@ -84,8 +87,8 @@ def test_une_phrase_restee_sous_une_case_fusionnee_n_est_pas_une_ligne_a_chiffre
     consigne = ["L'entrepreneur signale avant la signature du marché toutes les erreurs et omissions qu'il relève dans le quantitatif",
                 "sont tenues de vérifier les avant-métrés et d'en apporter les", "éventuelles", "corrections", None, None]
     assert controle([*FACADE, consigne]) == controle(FACADE)
-    consigne[0] = "3.1"                         # un numéro : c'est une ligne
-    assert _comptes(controle([*FACADE, consigne])) == (4, 3, 1)
+    assert _comptes(controle([*FACADE, [*consigne[:3], 2, None, None]])) == (4, 3, 1)       # une quantité : c'est une ligne
+    assert _comptes(controle([*FACADE, ["3.1", *consigne[1:]]])) == (4, 3, 1)               # un numéro aussi
 
 
 def test_un_tableau_a_chapitres_bien_rempli_ne_recoit_aucune_remarque(controle):
