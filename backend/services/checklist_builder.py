@@ -50,6 +50,7 @@ from services.cahiers_acheteur import CADRE, CAHIER, PREMIER_ARTICLE, TYPES, cca
 from services.checklist_typology import ACTE_DE_LA_VARIANTE, ACTE_DES_PSE, AJOUTEES, PIECES, ChecklistLine, plan_checklist
 from services.critical_fields import champs_ranges
 from services.dpgf_ouvrages import est_tableur, norm
+from services.equipe_dossier import PROFESSIONNELLE, habilitations_citees
 from services.exigences_du_lot import du_lot
 from services.formulaires_acheteur import DEBUT_LU, avec_ceux_qui_se_disent, avec_les_formulaires, donne_sa_declaration, pages_en_annexe
 from services.journaux import motif
@@ -117,13 +118,22 @@ class Coffre:
         piece = self.par_id.get(ligne.linked_document_id)
         if piece is not None:
             statut = _vault_doc_status(piece, ligne.document_type_required)
-            tient = statut != "expire" if ligne.depose_le else statut in _CONFORME_STATUSES and piece.id not in self._anciennes
+            convient = ligne.depose_le or self._convient(ligne, piece)
+            tient = statut != "expire" if ligne.depose_le else convient and statut in _CONFORME_STATUSES and piece.id not in self._anciennes
             if tient:
                 return piece
-        return self._meilleure(ligne.document_type_required) or piece
+            piece = piece if convient else None
+        candidates = (d for t in _VAULT_TYPES_FOR.get(ligne.document_type_required, ()) for d in self._par_type.get(t, ()))
+        return _pick_best_vault_doc([d for d in candidates if self._convient(ligne, d)]) or piece
 
-    def _meilleure(self, piece_demandee: str) -> Optional[Document]:
-        return _pick_best_vault_doc([d for t in _VAULT_TYPES_FOR.get(piece_demandee, ()) for d in self._par_type.get(t, ())])
+    @staticmethod
+    def _convient(ligne, piece: Document) -> bool:
+        """« Habilitations AIPR et CATEC », « Certificats FNTP 5121 » : une Qualibat n'y répond pas. « Certificats de qualification
+        professionnelle » les prend tous."""
+        if ligne.document_type_required != "qualibat_rge" or PROFESSIONNELLE.search(ligne.details or ""):
+            return True
+        nommees = habilitations_citees(ligne.details or "").keys()
+        return not nommees or bool(nommees & {"qualibat", "rge"}) or bool(nommees & habilitations_citees(piece.file_name or "").keys())
 
 
 def lire_le_coffre(db: Session, org_id: str) -> Coffre:

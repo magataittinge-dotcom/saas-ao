@@ -22,7 +22,7 @@ from datetime import date
 from typing import List, Optional
 
 from services.accords import mot
-from services.equipe_dossier import CERTIFICATS_A_CODES, codes_non_ecrits, habilitations_citees, nom_du_certificat
+from services.equipe_dossier import CERTIFICATS_A_CODES, SS3, SS4, codes_non_ecrits, habilitations_citees, nom_du_certificat
 from services.heure_paris import aujourdhui
 from services.mots_cles import motif
 from services.pieces_demandees import AU_CHOIX, CAPACITES_TIERS, GROUPEMENT, SOUS_TRAITANCE
@@ -39,17 +39,20 @@ _QUAL_KEYWORDS = {
     "rge": motif(["rge", "reconnu garant de l'environnement"]),
     "caces": motif(["caces"]),
     # « Diagnostic amiante », « lot 1 désamiantage » : le mot seul ne demande aucune qualification.
-    "amiante_ss4": re.compile(motif(["ss4", "sous-section 4", "sous section 4"]).pattern
-                              + r"|\b(?:formations?|habilitations?|attestations? de (?:competence|formation))\b[^.;]{0,40}\bamiante\b"),
+    "amiante_ss3": SS3,
+    # « Amiante SS3 » n'est pas la SS4 : le retrait, et non l'intervention.
+    "amiante_ss4": re.compile(rf"{SS4.pattern}|^(?!.*(?:{SS3.pattern})).*\b(?:formations?|habilitations?|attestations? de (?:competence|formation))\b[^.;]{{0,40}}\bamiante\b"),
 }
 # Ce que seul un sous-traitant, un cotraitant ou un tiers remettrait n'est pas exigé de l'entreprise.
 _POUR_UN_AUTRE = frozenset({SOUS_TRAITANCE, GROUPEMENT, CAPACITES_TIERS})
 # « Qualibat 2112 ou trois références analogues » : sans le certificat, l'offre se défend autrement.
 _AUTREMENT = re.compile(r"\bequivalen|\btout (?:autre )?moyen|\bou (?:\w+ |d.){0,4}(?:references?|certificats?|attestations?|justificatifs?)\b")
-_QUAL_LABELS = {"qualibat": "Qualibat", "qualifelec": "Qualifelec", "fntp": "FNTP", "rge": "RGE", "caces": "CACES", "amiante_ss4": "Amiante SS4"}
+_QUAL_LABELS = {"qualibat": "Qualibat", "qualifelec": "Qualifelec", "fntp": "FNTP", "rge": "RGE", "caces": "CACES", "amiante_ss3": "Amiante SS3",
+                "amiante_ss4": "Amiante SS4"}
 
 # Le coffre-fort n'a pas de type pour celles-ci : le nom du fichier, ou la qualification déclarée avec lui, le dit.
 _SANS_TYPE = ("qualifelec", "fntp")
+_AMIANTE = ("amiante_ss3", "amiante_ss4")
 # Les autres que nomme une pièce demandée : « Qualification OPQIBI 1901 », « Certificat Qualipaysage ». « Certificats de qualification
 # professionnelle » n'en nomme aucune.
 _NOM_PROPRE = re.compile(r"\b(?!BTP\b|DCE\b|CCTP\b|CCAP\b|DC\d)[A-Z][A-Z0-9]{2,}\b|\bQuali(?!fi|t|dad)\w{3,}|\bQualit['’]\w+")
@@ -212,12 +215,19 @@ def _eval_qualifications(compliance_items, vault_docs, declares: Optional[dict] 
         """Le nom du fichier et ce que Mon entreprise dit de ce justificatif."""
         return f"{getattr(doc, 'file_name', '') or ''} {declares.get(getattr(doc, 'id', None), '')}"
 
+    def _est_celle(doc, qual: str) -> bool:
+        ecrit = _norm(_ecrit(doc))
+        if qual in _AMIANTE:            # le coffre-fort range toutes les attestations d'amiante sous un même type : leur nom dit laquelle
+            ss3, ss4 = (bool(_QUAL_KEYWORDS[q].search(ecrit)) for q in _AMIANTE)
+            return ss3 if qual == "amiante_ss3" else doc.type == qual and (ss4 or not ss3)
+        return doc.type == qual or qual in a_lire and all(mot in ecrit for mot in a_lire[qual])
+
     missing, replaceable, warning_quals, code_a_voir, ok_quals = [], [], [], [], []
     for qual, nom in noms.items():
-        docs = [d for d in vault_docs if d.type == qual or qual in a_lire and all(ecrit in _norm(_ecrit(d)) for ecrit in a_lire[qual])]
+        docs = [d for d in vault_docs if _est_celle(d, qual)]
         # statut jugé à la date du jour (current_document_status), pas le statut stocké rafraîchi une fois par jour ; un document sans type
         # reconnu n'a pas de date suivie : il compte pour présent
-        en_cours = [d for d in docs if d.type != qual or current_document_status(d) in ("valid", "expiring_soon")]
+        en_cours = [d for d in docs if d.type not in (qual, *_AMIANTE) or current_document_status(d) in ("valid", "expiring_soon")]
         if not docs:
             (missing if qual in fermes else replaceable).append(nom)
         elif not en_cours:

@@ -47,6 +47,8 @@ def test_les_habilitations_citees_sont_reconnues_sans_accents_ni_casse():
     assert habilitations_citees("Entreprise Qualifelec, installateur agréé.") == {"qualifelec": set()}
     assert habilitations_citees("Formation au travail en hauteur du personnel.") == {"travail_hauteur": set()}
     assert habilitations_citees("Identifications professionnelles FNTP 341 et 5142.") == {"fntp": {"341", "5142"}}
+    assert habilitations_citees("Habilitation CATEC ou équivalent.") == habilitations_citees("Personnel formé aux espaces confinés.") == {"catec": set()}
+    assert habilitations_citees("Personnel habilité amiante SS3 et/ou 4.") == {"amiante_ss3": set(), "amiante_ss4": set()}
     # un chiffre seul est un groupe, « 2026 » une année
     assert habilitations_citees("Références FNTP du groupe 3 (33, 34) à jour en 2026.") == {"fntp": {"33", "34"}}
 
@@ -56,6 +58,20 @@ def test_un_mot_voisin_ne_suffit_pas():
     assert habilitations_citees("Le diagnostic amiante avant travaux est joint au DCE.") == {}
     assert habilitations_citees("La hauteur sous plafond est de 2,50 m.") == {}
     assert habilitations_citees("Le prix comprend la fourniture des matériaux.") == {}
+    assert habilitations_citees("Les regards sont des espaces confinés.") == {}
+    assert habilitations_citees("Retrait d'amiante selon la sous-section 3.2 du chapitre.") == {}
+
+
+def test_le_catec_declare_sous_autre_est_dans_le_profil():
+    lignes = equipe_face_au_dossier([_e("a", "Habilitation CATEC exigée.")], Profil(habilitations=[
+        {"type": "autre", "libelle": "AIPR", "nombre": 6}, {"type": "autre", "libelle": "CATEC", "nombre": 2}]), AUJOURDHUI)
+    assert [(l["cle"], l["statut"], l["profil"]) for l in _propres(lignes)] == [("catec", DANS_PROFIL, "2 personnes déclarées (CATEC)")]
+
+
+def test_l_amiante_en_general_ne_double_pas_sa_sous_section():
+    demandes = [_e("a", "Formation amiante du personnel."), _e("b", "Habilitation amiante SS4.")]
+    assert [l["cle"] for l in equipe_face_au_dossier(demandes, Profil(), AUJOURDHUI)] == ["amiante_ss4"]
+    assert [l["cle"] for l in equipe_face_au_dossier(demandes[:1], Profil(), AUJOURDHUI)] == ["amiante"]
 
 
 # ─── En face du profil ───────────────────────────────────────────────────────

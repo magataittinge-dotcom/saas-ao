@@ -39,6 +39,7 @@ from typing import Optional
 from services import mots_cles, notes_remises
 from services import pieces_demandees as demandees
 from services.cahiers_acheteur import CAHIER, a_signer, types_demandes
+from services.equipe_dossier import HABILITATIONS, PERSONNELLES, PROFESSIONNELLE, habilitations_citees
 from services.notes_remises import EXTRAIT
 from services.signature_demandee import a_rendre_signee, extrait_exige_signature
 from services.texte_libre import abreger
@@ -296,6 +297,19 @@ _DEVIS = re.compile(r"(?:un |le |son |votre )?devis(?! descriptifs?\b(?! (?:et )
                     r"(?: ?[(,:].*| (?:distinguant|separ\w+|par|pour les? lots?|du lot|sur le cadre|repondant) ?.*)?")
 
 
+_UN_CERTIFICAT = re.compile(r"(?:habilitations?|attestations?|certifi\w+|cartes?|autorisations?|titres?|formations?|qualifications?|permis)\b")
+
+
+def _habilitation(nom: Optional[str]) -> Optional[str]:
+    """« Habilitation AIPR ou équivalent » → « aipr » : l'habilitation d'une personne que cette pièce prouve. None pour un certificat de
+    l'entreprise, ou pour plusieurs habilitations à la fois."""
+    citees = set() if PROFESSIONNELLE.search(nom or "") else habilitations_citees(nom or "").keys()
+    dit = _norm(_COPIE.sub("", nom or ""))
+    if len(citees) != 1 or not citees <= PERSONNELLES or not _UN_CERTIFICAT.match(dit):
+        return None
+    return None if "amiante_ss3" in citees and dit.startswith("certifi") else next(iter(citees))     # le retrait d'amiante certifie l'entreprise
+
+
 def classer(exigence) -> Classification:
     """La pièce que demande une exigence : celle que l'analyse y a lue, à défaut celle que trouvent les mots-clés."""
     texte, piece = getattr(exigence, "exigence_text", None) or "", getattr(exigence, "piece", None)
@@ -315,6 +329,8 @@ def classer(exigence) -> Classification:
         type_ = next((code for code, motif in _ASSURANCES_NOMMEES if motif.fullmatch(_norm(piece.get("nom")))), type_)
     if type_ == _MEMOIRE and _NOM_DU_PLANNING.match(_norm(piece.get("nom"))) and a_rendre_signee(_PLANNING, getattr(exigence, "source_excerpt", None)):
         type_ = _PLANNING                               # « Transmission du planning d'exécution signé » : pour le signer, il lui faut son fichier
+    if type_ == _QUALIFICATION and (personne := _habilitation(piece.get("nom"))):
+        type_ = personne if personne in PIECES else "autre"     # un certificat par personne, à joindre à part de ceux de l'entreprise
     groupe, libelle = PIECES.get(type_, ("fournir", ""))
     if not libelle or type_ == _QUALIFICATION:
         nom = piece.get("nom") or libelle or abreger(texte, demandees.NOM_MAX)
@@ -483,6 +499,7 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
     _reunir_les_precisions(plan)
     _reunir_les_articles(plan)
     _reunir_les_assurances(plan)
+    _reunir_les_habilitations(plan)
     _reunir_les_devis(plan)
     _laisser_au_memoire(plan, rows)
     _tenir_compte_des_formulaires(plan, declaration_a_remplir)
@@ -667,6 +684,24 @@ def _reunir_les_assurances(plan: ChecklistPlan) -> None:
             plan.lines.remove(generale)
             for rang, ligne in enumerate(dites.values()):
                 _absorber(ligne, replace(generale, merged_count=0 if rang else generale.merged_count))
+
+
+def _reunir_les_habilitations(plan: ChecklistPlan) -> None:
+    """« Le personnel aura les habilitations : AIPR, CATEC », puis « certificats de qualification (AIPR, CATEC) » : une ligne par habilitation,
+    et rien de plus."""
+    siennes: dict[tuple, ChecklistLine] = {}
+    for ligne in list(plan.lines):
+        personne = ligne.canonical_type if ligne.canonical_type in HABILITATIONS else _habilitation(ligne.label) if ligne.canonical_type == "autre" else None
+        if personne is None:
+            continue
+        premiere = siennes.get((None, personne)) or siennes.setdefault((ligne.scope, personne), ligne)
+        if premiere is not ligne:
+            _absorber(premiere, ligne)
+            plan.lines.remove(ligne)
+    for generale in [l for l in plan.lines if l.canonical_type == _QUALIFICATION and not habilitations_citees(l.label)]:
+        citees = habilitations_citees(generale.text).keys()
+        if citees and all((None, c) in siennes or (generale.scope, c) in siennes for c in citees):
+            plan.lines.remove(generale)
 
 
 def _nom_du_devis(nom: Optional[str]) -> Optional[str]:

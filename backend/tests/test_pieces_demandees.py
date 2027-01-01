@@ -489,6 +489,36 @@ def test_dix_huit_certificats_se_lisent_tous():
     assert autre[1] == "Qualibat 2112, Qualibat 3211, Certification amiante (SS3)"
 
 
+def test_chaque_habilitation_du_personnel_a_sa_ligne():
+    """Le Relecq-Kerhuon : AIPR, CATEC et amiante SS3 sur une seule ligne, où se joint un seul fichier."""
+    noms = ("Habilitation AIPR ou équivalent", "Habilitation CATEC ou équivalent", "Habilitation amiante SS3 ou équivalent")
+    redite = _demande("Fournir les certificats de qualification professionnelle (AIPR, CATEC, amiante SS3) ou des preuves équivalentes.",
+                      _piece("qualification", "Certificats de qualification professionnelle"))
+    attendues = [("autre", nom, "depot", None) for nom in noms]
+    assert _lignes(*(_demande(f"Disposer d'une {nom}", _piece("qualification", nom)) for nom in noms), redite) == attendues
+    assert _lignes(*(_demande(nom, _piece("qualification", nom)) for nom in noms[:2]), redite)[2][:2] == ("qualibat_rge", "Certificats de qualification professionnelle")
+    sans_les_dire = _demande("Fournir vos certificats de qualification.", _piece("qualification", "Certificats de qualification professionnelle"))
+    assert len(_lignes(*(_demande(nom, _piece("qualification", nom)) for nom in noms), sans_les_dire)) == 4
+
+
+def test_une_habilitation_redite_n_a_qu_une_ligne():
+    demandes = [_demande("a", _piece("qualification", "Habilitation AIPR")), _demande("b", _piece("autre", "Attestation AIPR du personnel")),
+                _demande("c", _piece("qualification", "Attestation CACES R482"))]
+    assert [ligne[:2] for ligne in _lignes(*demandes)] == [("autre", "Habilitation AIPR"), ("caces", "CACES")]
+
+
+@pytest.mark.parametrize("nom", ["Certificats de qualification professionnelle et titres d'habilitation électrique", "Habilitations AIPR et CATEC",
+                                 "Certification amiante (SS3)", "Qualification Qualibat 2112"])
+def test_ce_qui_reste_un_certificat_de_l_entreprise(nom):
+    assert _lignes(_demande("a", _piece("qualification", nom)))[0][:2] == ("qualibat_rge", nom)
+
+
+def test_une_note_qui_parle_de_travail_en_hauteur_n_est_pas_une_habilitation():
+    demandes = [_demande("a", _piece("qualification", "Habilitation travail en hauteur")),
+                _demande("b", _piece("autre", "Note sur la formation au travail en hauteur"))]
+    assert len(_lignes(*demandes)) == 2
+
+
 def test_les_pieces_d_une_autre_entreprise_tiennent_en_une_ligne():
     """Le DC2 du sous-traitant n'est pas celui de l'entreprise : une ligne par cas, jamais comptée comme obligatoire."""
     demandes = [_demande("DC4 par sous-traitant", _piece("dc4", si="sous_traitance")), _demande("DC2 du sous-traitant", _piece("dc2", si="sous_traitance")),

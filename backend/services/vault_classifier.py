@@ -9,6 +9,7 @@ import unicodedata
 from datetime import date, datetime
 from typing import Optional
 
+from services.equipe_dossier import SS3, SS4
 from services.heure_paris import aujourdhui
 from services.mots_cles import motif
 
@@ -107,6 +108,11 @@ def _normalize(text: str) -> str:
     return "".join(c for c in nfkd if not unicodedata.combining(c))
 
 
+# Le coffre-fort n'a pas de type pour la sous-section 3 : elle se disait « Amiante SS4 »
+def _ss3_seule(nom: str) -> bool:
+    return bool(SS3.search(nom)) and not SS4.search(nom)
+
+
 def detect_vault_type(filename: str) -> str:
     """Détecte le type de document coffre-fort depuis le nom de fichier.
 
@@ -114,7 +120,7 @@ def detect_vault_type(filename: str) -> str:
     catégorie/statut "unclassified", JAMAIS en « valide »."""
     name = _normalize(filename or "")
     for doc_type, mots in _REGLES:
-        if mots.search(name):
+        if mots.search(name) and not (doc_type == "amiante_ss4" and _ss3_seule(name)):
             return doc_type
     return "autre"
 
