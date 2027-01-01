@@ -26,7 +26,7 @@ _JUSQU_A = frozenset({">", "a", "au", "jusqu'a", "jusqu'au", "jusqu'>"})
 _ENCORE_UN_TIRET = re.compile(r" ?- ?\d{1,2}(?!\d)")
 
 # Tous les lots, ou tous sauf un : le numéro cité ne dit pas à qui est la pièce.
-_COMMUN = re.compile(r"\btous (?:les )?lots\b|\b(?:sauf|hors|excepte) (?:les? )?lots?\b", re.IGNORECASE)
+_COMMUN = re.compile(r"\btous (?:les )?lots\b|\btout lot\b|\b(?:sauf|hors|excepte) (?:les? )?lots?\b", re.IGNORECASE)
 
 # Ce qui suit un nombre qui n'est pas un lot : « Lot 2 - 12 logements », « Lot 01-02-CCTP », « Lot 3, 12 rue des Lilas ».
 _PAS_UN_LOT = re.compile(
@@ -87,6 +87,12 @@ def dit_tous_les_lots(nom: str) -> bool:
     return _COMMUN.search(_a_plat(nom)) is not None
 
 
+def lots_exclus(nom: str) -> list[str]:
+    """« Contrat Tout lot sauf 4 et 6.doc », « CCTP commun hors lot 2.pdf » → ['4', '6'], ['2']."""
+    dit = _SAUF.search(_a_plat(nom))
+    return lots_cites(f"lot {dit['liste']}") if dit else []
+
+
 class EnTete(NamedTuple):
     """« Lots 4 et 5 (façade) : … » → (['4', '5'], False) ; « Tous les lots sauf le lot 2 : … » → (['2'], True)."""
     lots: list[str]
@@ -96,6 +102,7 @@ class EnTete(NamedTuple):
 _NUM = r"(?:n[°o]?s?[ .]?)?(?:\d{1,2}(?:\.\d{1,2}|[a-z])?|(?-i:[A-M]))(?!\w)"
 _LISTE = rf"{_NUM}(?: ?(?:,|;|&|/|-|>|et|ou|au?)+ ?(?:et )?(?:les? )?(?:lots? )?{_NUM})*"
 _ARTICLE = r"(?:(?:les?|du|des) )?"
+_SAUF = re.compile(rf"(?:\blots? |\b(?=\w+ {_ARTICLE}lots? ))(?:sauf|hors|excepte) {_ARTICLE}(?:lots? ?)?(?P<liste>{_LISTE})", re.IGNORECASE)
 _EN_TETE = re.compile(
     rf"[ *•-]*(?P<pour>pour |concernant )?(?:{_ARTICLE}(?P<vises>lots?(?:\(s\))? ?{_LISTE})"
     rf"|(?:(?:tous )?{_ARTICLE}(?:autres )?lots,? )?(?:sauf|hors|excepte|(?:autres )?que|> l['’]exception) {_ARTICLE}(?P<exclus>lots? ?{_LISTE}))"

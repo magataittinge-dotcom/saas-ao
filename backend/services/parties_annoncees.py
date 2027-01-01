@@ -758,6 +758,18 @@ def _extrait(t: Texte, e: _Element, precedent: int, annonce: int) -> str:
     return ""
 
 
+# « Présentation d'une offre variante », « À remplir uniquement si une offre variante est proposée » : une rubrique que l'acheteur ne veut
+# que de qui en propose une
+_SI_VARIANTE = re.compile(r"\W*(?:(?:rubrique |partie |cadre |case )?a (?:completer|remplir|renseigner) )?(?:uniquement |seulement |exclusivement )?"
+                          r"(?:si|en cas|dans le cas)\b.{0,60}\bvariantes?\b.{0,60}")
+
+
+def _condition(e: _Element) -> str | None:
+    """Les mots de l'acheteur, sous le titre ou entre parenthèses, quand sa rubrique ne vaut que pour une variante."""
+    dites = [*re.findall(r"\(([^()]*)\)\W*$", e.libelle), *e.lignes[:2]]
+    return next((dite for dite in dites if "variante" in fond(e.libelle) and _SI_VARIANTE.fullmatch(fond(dite.strip()))), None)
+
+
 def _parties(t: Texte, elements: Iterable[_Element], source: dict, annonce: int, chemin: str = "") -> list[dict]:
     sortie: dict[str, dict] = {}
     precedent = annonce
@@ -769,6 +781,8 @@ def _parties(t: Texte, elements: Iterable[_Element], source: dict, annonce: int,
                 "libelle": e.libelle, "numero": e.numero, "details": "\n".join(e.lignes)[:MAX_DETAILS],
                 "source": {**source, "extrait": source.get("extrait") or _extrait(t, e, precedent, annonce)},
                 "case": e.case, "sous": [] if chemin else _parties(t, e.sous[:MAX_PARTIES_LUES], source, e.debut, f"{cle} / ")}
+            if condition := _condition(e):
+                sortie[cle]["condition"] = condition
         precedent = e.debut
     return list(sortie.values())[:MAX_PARTIES_LUES]
 
@@ -790,7 +804,7 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
     l'acheteur ne dit pas tout (« notamment », ou quelques mots de la phrase même).
     ``parties`` : ``{"id", "libelle", "numero", "details", "source", "case", "sous"}``, dans l'ordre de l'acheteur ; ``details`` = ce
     qu'il écrit dessous, ``case`` : il laisse une case à la réponse, ``sous`` = ses sous-rubriques, ``source["extrait"]`` = le passage à
-    montrer (celui de la source, si elle en a un). ``groupe`` : celui du texte d'un cadre (``plan_chapitres.cadres_reunis``). Rien quand
+    montrer (celui de la source, si elle en a un), ``condition`` = ses mots, s'il ne veut la rubrique que d'une variante. ``groupe`` : celui du texte d'un cadre (``plan_chapitres.cadres_reunis``). Rien quand
     il ne donne pas de liste."""
     sortie = []
     for entree in textes:

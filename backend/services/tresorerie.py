@@ -53,7 +53,7 @@ _CAUTION_REFUSEE = re.compile(r"retenue de garantie[^.]{0,80}\bne (?:peut|pourra
 # « ou, si les deux parties en sont d'accord, par une caution », « La substitution par caution est soumise à l'accord du maître d'ouvrage »
 _CAUTION_SUR_ACCORD = re.compile(r"\bcaution\b[^.]{0,80}\b(?:soumise?|subordonnee?) a l.(?:accord|acceptation|agrement)\b|"
                                  r"\b(?:sous reserve de l.accord|si les deux parties en sont d.accord|avec l.accord|apres accord)\b[^.]{0,80}\bcaution\b")
-_AU_DESSUS = re.compile(r"\bavance\b[^.]{0,300}?\bsuperieure? a (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)([^.]{0,120}?\bsuperieure? a (?:deux|0?2) mois)?")
+_AU_DESSUS = re.compile(r"\bavance\b[^.]{0,300}?\bsuperieure? a (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)([^.]{0,120}?\b(?:superieure? a|plus de) (?:deux|0?2) mois)?")
 _GARANTIE_AVANCE = re.compile(r"\bavance\b[^.]{0,240}?\bgarantie a premiere demande|\bgarantie a premiere demande[^.]{0,90}?\bavance\b")
 # « Si le montant de l'avance est supérieur à 100 000 € TTC, il est appliqué une garantie à première demande ou une caution » : en dessous, rien.
 _GARANTIE_AU_DESSUS = re.compile(r"\bavance\b[^.]{0,120}?\b(?:superieure?s? a|exced\w+|depass\w+) (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)(?: (ht|ttc)\b)?"

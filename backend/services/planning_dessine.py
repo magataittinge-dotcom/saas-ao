@@ -74,9 +74,15 @@ def lire(dessin: Dessin) -> Optional[dict]:
     portees = _par_ligne(barres, lignes, fonds)
     verticaux = [t for t in dessin.traits if t.droite - t.gauche < _TRAIT and t.droite < frise.bords[0] - 3]
     tenues = [(mot, _case(mot, dessin.traits)) for mot in a_gauche] if verticaux else []
+    fusionnees = _noms_a_droite(dessin, a_gauche, lignes, portees, frise)
     taches, nommees, titre = [], 0, ""
     for (haut, bas), siennes in zip(lignes, portees):
         milieu = (haut + bas) / 2
+        if (haut, bas) in fusionnees:
+            nommees += 1
+            nom, groupe = fusionnees[haut, bas]
+            taches += [{"nom": nom, "groupe": groupe, "debut": debut, "fin": fin - 1} for debut, fin in _venues(siennes, par_mois)]
+            continue
         coupure = max((t.gauche for t in verticaux if t.haut <= haut + _TRAIT and t.bas >= bas - _TRAIT), default=None)
         nom = _phrase(m for m in a_gauche if haut <= m.milieu <= bas and (coupure is None or m.gauche >= coupure - 1))
         if not any(c.isalpha() for c in nom):
@@ -94,6 +100,39 @@ def lire(dessin: Dessin) -> Optional[dict]:
     if par_mois:
         return {"mois": par_mois[1], "taches": taches}
     return {"semaines": frise.numeros, "lundi": _lundi(dessin.mots, frise), "taches": taches}
+
+
+def _noms_a_droite(dessin: Dessin, a_gauche: list[Mot], lignes: list[tuple[float, float]], portees, frise: _Frise) -> dict[tuple, tuple[str, str]]:
+    """{ligne: (sa tâche, son lot)} quand la cellule du lot, « Lot n°06 : Menuiseries intérieures », est fusionnée devant plusieurs lignes et
+    que chaque tâche est écrite à droite de sa barre : « Plinthes - Portes int. ». Sans nom à droite, la tâche porte celui du lot."""
+    bordures = _bordures(dessin.traits, frise)
+    par_cellule: dict[tuple[float, float], list[int]] = {}
+    for k, (haut, bas) in enumerate(lignes):
+        dessus, dessous = max((y for y in bordures if y <= haut + _TRAIT), default=None), min((y for y in bordures if y >= bas - _TRAIT), default=None)
+        if portees[k] and dessus is not None and dessous is not None:
+            par_cellule.setdefault((dessus, dessous), []).append(k)
+    lus = {}
+    for (dessus, dessous), rangs in par_cellule.items():
+        siens = [m for m in a_gauche if dessus <= m.milieu <= dessous]
+        nom = _phrase(siens)
+        if len(rangs) < 2 or not any(c.isalpha() for c in nom):
+            continue
+        a_droite = [_suite_de_la_barre(dessin.mots, lignes[k], frise.bords[max(fin for _, fin in portees[k])]) for k in rangs]
+        nommees = all(any(lignes[k][0] <= m.milieu <= lignes[k][1] for m in siens) for k in rangs)
+        if nommees and not (all(a_droite) and len(lots_cites(nom)) == 1):           # un nom par ligne, sauf « Lot 1 Gros / œuvre » écrit sur deux
+            continue
+        lus.update({lignes[k]: (tache or nom, nom) for k, tache in zip(rangs, a_droite)})
+    return lus
+
+
+def _suite_de_la_barre(mots: list[Mot], ligne: tuple[float, float], droite: float) -> str:
+    """Ce qui est écrit juste après la barre, sur sa ligne ; vide si rien n'y est nommé."""
+    suite: list[Mot] = []
+    for mot in sorted(m for m in mots if ligne[0] <= m.milieu <= ligne[1] and m.gauche >= droite - _TRAIT):
+        if mot.gauche - (suite[-1].droite if suite else droite) > 1.5 * (mot.bas - mot.haut):
+            break
+        suite.append(mot)
+    return " ".join(m.texte for m in suite) if any(c.isalpha() for m in suite for c in m.texte) else ""
 
 
 def _venues(barres: list[tuple[int, int]], par_mois) -> list[tuple[int, int]]:
@@ -339,15 +378,18 @@ def _assez_haute(cases) -> float:
 
 def _lignes(barres, traits: list[Case], frise: _Frise) -> list[tuple[float, float]]:
     """Le haut et le bas de chaque ligne du tableau : ses bordures devant la grille, et les bords des cases coloriées."""
-    x = frise.bords[0] - 4
-    hauteurs = sorted([*(y for case, *_ in barres for y in (case.haut, case.bas)),
-                       *(t.haut for t in traits if t.bas - t.haut < _TRAIT and t.gauche <= x <= t.droite and t.droite - t.gauche > _BORDURE_MIN
-                                                    and t.haut > frise.bas - 2)])
+    hauteurs = sorted([*(y for case, *_ in barres for y in (case.haut, case.bas)), *_bordures(traits, frise)])
     bornes: list[float] = []
     for y in hauteurs:
         if not bornes or y - bornes[-1] > _TRAIT:
             bornes.append(y)
     return list(zip(bornes, bornes[1:]))
+
+
+def _bordures(traits: list[Case], frise: _Frise) -> list[float]:
+    """La hauteur de chaque trait qui court sous la colonne des noms, devant la grille."""
+    x = frise.bords[0] - 4
+    return [t.haut for t in traits if t.bas - t.haut < _TRAIT and t.gauche <= x <= t.droite and t.droite - t.gauche > _BORDURE_MIN and t.haut > frise.bas - 2]
 
 
 def _par_ligne(barres, lignes: list[tuple[float, float]], fonds: set) -> list[list[tuple[int, int]]]:

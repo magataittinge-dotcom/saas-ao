@@ -66,6 +66,8 @@ def termes_du_fait(cle: str, valeur: object) -> list[str]:
         return ["accord-cadre", "bons de commande", "reconduct", "tranche ferme"]
     if cle == "prestations_supplementaires":
         return ["prestations supplementaires", "pse"]
+    if cle == "options":
+        return ["options sont prevues", "options suivantes", "option"]
     if cle == "variantes":
         return ["variante"]
     if cle == "variantes_exigees":
@@ -85,6 +87,7 @@ _REQUIS = {
     "delai_execution": ["delai"],
     "validite_offres": ["valid"],
     "prestations_supplementaires": ["supplementaire", "pse"],
+    "options": ["option"],
     "variantes": ["variante"],
     "variantes_exigees": ["variante"],
     "signature_offre": ["sign"],

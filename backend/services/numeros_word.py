@@ -1,4 +1,4 @@
-"""Les numéros et les puces des listes automatiques d'un Word (.docx).
+"""Les numéros et les puces des listes automatiques d'un Word : ceux d'un .docx ; ceux d'un .doc se lisent dans `numeros_doc.py`.
 
 Word ne les écrit nulle part : l'article « 3.2 Délais » n'a dans le fichier que « Délais » et son rang dans une liste. Sans eux,
 l'analyse ne pouvait citer aucun article d'un règlement en Word, une liste à puces se confondait avec le paragraphe qui la suit, et la
@@ -86,11 +86,14 @@ def _ecrire(n: int, format_: str) -> str:
 class Numeros:
     """Le numéro ou la puce de chaque paragraphe, demandés dans l'ordre du document."""
 
-    def __init__(self) -> None:
-        self._listes: dict[str, tuple[str, dict[int, Niveau]]] = {}         # modèle dont la liste vient, ses niveaux
-        self._departs: dict[str, set[int]] = {}                             # les niveaux où une liste repart, à sa première ligne
-        self._styles: dict[str, tuple[Optional[str], Optional[int], Optional[str]]] = {}    # liste, niveau, style dont il hérite
+    def __init__(self, listes: Optional[dict] = None, departs: Optional[dict] = None, styles: Optional[dict] = None) -> None:
+        self._listes: dict[str, tuple[str, dict[int, Niveau]]] = listes or {}       # modèle dont la liste vient, ses niveaux
+        self._departs: dict[str, set[int]] = departs or {}                  # les niveaux où une liste repart, à leur première ligne
+        self._styles: dict[str, tuple[Optional[str], Optional[int], Optional[str]]] = styles or {}      # liste, niveau, style dont il hérite
         self._compteurs: dict[str, dict[int, int]] = {}                     # par modèle : ses listes se suivent
+
+    def __bool__(self) -> bool:
+        return bool(self._listes)
 
     @classmethod
     def lire(cls, archive: zipfile.ZipFile, principale: str, parseur) -> Numeros:
@@ -138,11 +141,9 @@ class Numeros:
             liste = style.find(f"{_PROPRIETES}/{_LISTE}")
             self._styles[style.get(_W + "styleId")] = _val(liste, _NUMERO), _entier(_val(liste, _NIVEAU)), _val(style, _W + "basedOn")
 
-    def _place(self, proprietes) -> tuple[Optional[str], int]:
+    def _place(self, ident: Optional[str], rang: Optional[int], style: Optional[str]) -> tuple[Optional[str], int]:
         """(liste, niveau) d'un paragraphe : les siens, sinon ceux de son style ou d'un style dont celui-ci hérite."""
-        propre = proprietes.find(_LISTE)
-        ident, rang = _val(propre, _NUMERO), _entier(_val(propre, _NIVEAU))
-        style, portes = _val(proprietes, _STYLE), []
+        portes = []
         while style in self._styles and len(portes) < _HERITAGE_MAX and (ident is None or rang is None):
             portes.append(style)
             du_style, rang_du_style, style = self._styles[style]
@@ -156,14 +157,22 @@ class Numeros:
         proprietes = paragraphe.find(_PROPRIETES) if self._listes else None
         if proprietes is None:
             return ""
-        ident, rang = self._place(proprietes)
-        modele, niveaux = self._listes.get(ident, ("", {}))
         marque = proprietes.find(_MARQUE)
-        if rang not in niveaux or (marque is not None and any(marque.find(balise) is not None for balise in _RETIREE)):
+        if marque is not None and any(marque.find(balise) is not None for balise in _RETIREE):
             return ""                       # une ligne que le suivi des modifications a retirée ne compte pas
+        propre = proprietes.find(_LISTE)
+        return self.suivant(_val(propre, _NUMERO), _entier(_val(propre, _NIVEAU)), _val(proprietes, _STYLE))
+
+    def suivant(self, ident: Optional[str], rang: Optional[int], style: Optional[str]) -> str:
+        """Celui du paragraphe qui suit, d'après sa liste, son niveau et son style."""
+        ident, rang = self._place(ident, rang, style)
+        modele, niveaux = self._listes.get(ident, ("", {}))
+        if rang not in niveaux:
+            return ""
         compteurs = self._compteurs.setdefault(modele, {})
-        for repart in self._departs.pop(ident, ()):
-            compteurs.pop(repart, None)
+        if rang in self._departs.get(ident, ()):        # seul son niveau repart : « D.1 », et non « A.1 », sous la quatrième partie
+            self._departs[ident].remove(rang)
+            compteurs.pop(rang, None)
         for r in range(rang + 1):           # « 1.1 » sans ligne « 1 » avant elle : la suivante sera « 2 »
             if r in niveaux and (r not in compteurs or r == rang):
                 compteurs[r] = compteurs[r] + 1 if r in compteurs else niveaux[r].depart

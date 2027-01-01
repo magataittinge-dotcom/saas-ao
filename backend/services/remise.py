@@ -23,8 +23,9 @@ from services.heure_paris import aujourdhui
 from services.version_de_piece import recentes_d_abord
 
 _PLIS = r"(?:plis?|offres?|candidatures?|enveloppes?|propositions?)"
+# « 06.11.14.18.78 » est un numéro de téléphone, pas le 6 novembre 2014.
 _JOUR = re.compile(
-    r"(?<![\dh])(?:(\d{4})-(\d\d)-(\d\d)|(\d\d?)\s?[/.\-]\s?(\d\d?)\s?[/.\-]\s?(\d{4}|\d\d)"
+    r"(?<![\dh])(?:(\d{4})-(\d\d)-(\d\d)|(?<!\b\d\d[.\-]\d\d[.\-])(\d\d?)\s?[/.\-]\s?(\d\d?)\s?[/.\-]\s?(\d{4}|\d\d(?![.\-]\d\d\b))"
     rf"|(\d\d?)(?:\s?er)?\s+({'|'.join(_MONTHS_FR)})\b(?:\s+(\d{{4}}))?)(?!\d)")
 SEMAINE = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 _JOUR_DIT = re.compile(rf"\b({'|'.join(SEMAINE)})\s*,?\s*(?:le\s+)?$")

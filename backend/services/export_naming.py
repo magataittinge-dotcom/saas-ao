@@ -93,7 +93,7 @@ _NOMS_COURTS = {
     "chiffre_affaires": "Chiffre d'affaires", "bilans": "Bilans", "pouvoir": "Pouvoir", "qualibat_rge": "Certificats de qualification",
 }
 _AUTREMENT_DITS = {
-    "dc1_template": ("dc1", "candidature"), "acte_engagement_template": ("ae", "attri1"), "dpgf_template": ("cdpgf", "prix", "devis"),
+    "dc1_template": ("dc1", "candidature"), "acte_engagement_template": ("ae", "attri1", "contrat"), "dpgf_template": ("cdpgf", "prix", "devis"),
     "bpu_template": ("bordereau", "prix", "devis"), "dqe_template": ("quantitatif", "prix", "devis"), "kbis": ("k bis", "registre"),
     "fiscal": ("dgfip", "impot", "3666"), "rc_civile": ("rc", "civile"), "rib": ("iban", "bancaire"), "pouvoir": ("delegation", "habilitation"),
     "attestation_travaux": ("chantier", "bonne execution"), "chiffre_affaires": ("ca", "bilan", "liasse"), "bilans": ("liasse", "comptes"), "effectifs": ("personnel",),

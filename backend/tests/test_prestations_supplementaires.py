@@ -231,3 +231,34 @@ def test_dans_un_tableau_le_libelle_sans_la_colonne_qui_le_decrit():
     champ, _ = pse.du_dossier([_piece(texte)])
     assert [(p["lot"], p["code"], p["nom"]) for p in champ["prestations"]] == [
         ("lot1", "PSE 1-1", "Cour – en pavés drainants"), ("lot1", "PSE 1-2", "Muret"), ("lot2", "PSE 2-1", "Portail motorisé")]
+
+
+# Des options listées sans être imposées : le titre dit « obligatoires », la phrase d'après dit que l'offre vaut sans elles.
+OPTIONS = ("3.2 Options obligatoires (PSE)\nDes options sont prévues :\n1. Lot 4 : Volets roulants\n2. Lot 6 : Bancs du vestiaire\n3. Lot n°06 – Miroirs\n"
+           "Les options retenues le seront à l’attribution. L’absence de réponse d’un\ncandidat à l’option n’invalide pas son offre.\n3.3 Variantes\n")
+
+
+def test_les_options_listees_sans_etre_imposees_se_disent_avec_leur_lot():
+    champs = build_critical_fields({}, [], [_piece(OPTIONS)], "lot6")
+    assert champs["prestations_supplementaires"]["value"] is None
+    du_lot = pse.du_lot(champs["options"], "lot6")
+    assert du_lot["value"] == {"ecartee": False, "libres": True, "prestations": [
+        {"code": "Option 2", "nom": "Bancs du vestiaire", "lot": "lot6"}, {"code": "Option 3", "nom": "Miroirs", "lot": "lot6"}]}
+    assert du_lot["source"]["excerpt"].startswith("Des options sont prévues : 1. Lot 4 : Volets roulants 2. Lot 6")
+    assert pse.du_lot(champs["options"], "lot5")["value"] is None
+    assert _REQUIS["options"] and termes_du_fait("options", du_lot["value"])
+
+
+def test_une_option_numerotee_sans_lot_vaut_pour_tous_et_le_silence_du_reglement_n_est_pas_un_accord():
+    champ, _ = pse.options_prevues([_piece("Les options suivantes sont demandées :\n- Option n° 1 : Portail\n- Option n°2 – Clôture\n\nArticle 4")])
+    assert champ == {"ecartee": False, "libres": False, "prestations": [{"code": "Option 1", "nom": "Portail", "lot": None}, {"code": "Option 2", "nom": "Clôture", "lot": None}]}
+
+
+@pytest.mark.parametrize("texte", [
+    "Des options sont prévues :\nOption n° 1 : reconduction du marché pour un an\n",
+    "Des options sont prévues :\nle recours à des marchés similaires\n",
+    "L'option retenue pour le calcul de l'avance est l'option B du CCAG.\n",
+    "Des options sont prévues : voir le CCTP.\nLot 6 : Menuiseries\n",
+])
+def test_ce_qui_n_est_pas_une_option_a_chiffrer_ne_se_dit_pas(texte):
+    assert pse.options_prevues([_piece(texte)]) == (None, None)

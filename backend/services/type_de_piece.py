@@ -156,7 +156,8 @@ _INFORMATIONS = _regles(
                    r"| (?:reperages?|rapports?|dossiers?|constats?) (?:\w+ ){0,3}(?:amiante|plomb) | (?:reperages?|amiante|plomb) avant "),
     ("cctp", r" notices? (?:descriptives?|techniques?) (?:des? |du )?(?:travaux|ouvrages?|lots?) "),
     ("notice", r" notices? "),
-    ("dt", r"^ (?:\d+ )*dt (?:[a-z]{3}|$)"),
+    # « 2649082380.264901RDT02-20261207.pdf », « RE_DT.58112903.1.envoi.pdf » : les récépissés des concessionnaires
+    ("dt", r"^ (?:\d+ )*dt (?:[a-z]{3}|$)| \d+r(?:dt|dict)\d\d |^ re (?:dt|dict) \d"),
     ("planning", r" plannings? "),
     # Les calculs du bureau d'études de l'acheteur : le CCTP en reprend ce qui oblige
     ("information", r" (?:notes? (?:de )?calculs?|ndc) (?!.* (?:a|pour) (?:completer|remplir|renseigner|fournir|joindre) )| bilans? (?:de |des )?puissances? "))
@@ -187,9 +188,9 @@ _CAHIER_D_UN_LOT = re.compile(r" cahiers? (?:des? )?charges? (?!(?:\w+ ){0,2}(?:
 _CDC = re.compile(r"^ (?:\d+ )*cdc(?: (?:lots? ?)?\d+| v\d+)* $")
 
 
-# Le numéro de consultation du téléservice « Construire sans détruire » ouvre le nom de ce qu'il délivre : demandes, réponses des
-# concessionnaires, plans de réseaux joints, tableau récapitulatif.
-_TELESERVICE_RESEAUX = re.compile(r"^\s*20\d{6}\d{5}[A-Z]\d{2}(?![A-Za-z0-9])")
+# Le numéro de consultation du téléservice « Construire sans détruire » (« 2026050312345A07 », « …TPF ») est dans le nom de ce qu'il délivre et
+# du dossier qui le range : demandes, réponses des concessionnaires, plans de réseaux joints, tableau récapitulatif.
+_TELESERVICE_RESEAUX = re.compile(r"(?<![A-Za-z0-9])20\d\d(?:0[1-9]|1[0-2])(?:[0-2]\d|3[01])\d{5}[A-Z][A-Z0-9]{2}(?![A-Za-z0-9])")
 
 
 def _premier(mots: str, *familles) -> Optional[str]:
@@ -213,7 +214,7 @@ def d_apres_le_nom(nom: str, dossiers: Sequence[str] = ()) -> str:
 
 def _d_apres_ses_mots(nom: str) -> str:
     mots = en_mots(nom)
-    if _TELESERVICE_RESEAUX.match(nom):
+    if _TELESERVICE_RESEAUX.search(nom):
         return "dt"
     if _DESSIN.search(nom):
         return "plan"
@@ -312,6 +313,8 @@ def d_apres_un_dossier(nom: str) -> str:
     mots = en_mots(nom)
     if additifs.en_est_un(nom):
         return TYPE_ADDITIF
+    if _TELESERVICE_RESEAUX.search(nom):
+        return "dt"
     types = {type_ for type_, motif in (*_DOSSIER_DE_CLAUSES, *_DOSSIER_D_INFORMATIONS) if motif.search(mots)}
     if cite_une_annexe(mots) or _DE_PLUSIEURS_SORTES.search(mots) or len(types) > 1:
         return "autre"

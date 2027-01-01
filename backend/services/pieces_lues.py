@@ -20,7 +20,7 @@ from models.project import (
 )
 from services.additifs import dans_l_ordre
 from services.critical_fields import CLE_DOSSIER, cle_lot
-from services.document_tagger import d_un_seul_lot, est_commune, get_documents_for_lot
+from services.document_tagger import d_autres_lots, d_un_seul_lot, est_commune, get_documents_for_lot, ids_des_lots
 from services.dpgf_ouvrages import EXTENSIONS_TABLEUR, est_tableur, porte_des_prix
 from services.pieces_recues import pieces_recues
 
@@ -74,12 +74,23 @@ def _lue(piece) -> bool:
     return pour_tous_les_lots(piece) or pour_un_lot(piece)
 
 
+def ccap_d_autres_lots(project, pieces: Iterable, lots: Iterable[str]) -> frozenset:
+    """Les CCAP que l'acheteur a écrits pour d'autres lots que ceux-ci et ceux déjà analysés (« Contrat Lot 4.doc ») : la passe 1 s'en passe."""
+    ccaps = [p for p in pieces if p.type == "ccap" and not est_commune(p.related_lots)]
+    if not ccaps:
+        return frozenset()
+    suivis = {*lots, *("all" if cle == CLE_DOSSIER else cle for cle in project.lectures or {} if cle != COMMUN)}
+    return frozenset(p.id for p in d_autres_lots(ccaps, suivis, ids_des_lots(project)))
+
+
 def _portees(project, pieces: Iterable, lots: Iterable[str]) -> dict[str, list]:
     """Les pièces que lit chaque passe de l'analyse de ces lots : {"_commun": […], "lot1": […]}."""
+    lots = list(lots)
+    ecartees = ccap_d_autres_lots(project, pieces := list(pieces), lots)
     lues = [p for p in pieces if p.empreinte_texte and _lue(p)]
-    lots_du_rc = [lot.get("id") for lot in project.lots_detectes or []]
+    lots_du_rc = ids_des_lots(project)
     du_lot = {cle_lot(lot): get_documents_for_lot(lues, lot, lots_du_rc) for lot in lots}
-    return {COMMUN: [p for p in lues if pour_tous_les_lots(p)],
+    return {COMMUN: [p for p in lues if pour_tous_les_lots(p) and p.id not in ecartees],
             **{cle: [p for p in retenues if pour_un_lot(p) or not (pour_tous_les_lots(p) or ouvrages_decrits(retenues, lues))]
                for cle, retenues in du_lot.items()}}
 
@@ -122,6 +133,7 @@ class Lecture:
     None : toutes. Aucune : ce qui en est extrait ressert tel quel."""
     pieces: dict[str, list]
     seules: dict[str, Optional[frozenset]]
+    ecartees: frozenset = frozenset()           # les CCAP d'autres lots
 
     @property
     def relire_commun(self) -> bool:
@@ -150,7 +162,7 @@ def prevoir(db: Session, project, pieces: list, lots: list[str]) -> Lecture:
     for lot in lots:
         du_lot = en_plus(cle_lot(lot), lot) if seules[COMMUN] is not None else None
         seules[cle_lot(lot)] = du_lot if du_lot or seules[COMMUN] else None
-    return Lecture(photo(project, pieces, lots), seules)
+    return Lecture(photo(project, pieces, lots), seules, ccap_d_autres_lots(project, pieces, lots))
 
 
 def depuis_l_analyse(db: Session, project) -> tuple[bool, dict[str, list[dict]]]:
@@ -163,7 +175,7 @@ def depuis_l_analyse(db: Session, project) -> tuple[bool, dict[str, list[dict]]]
         return False, {}
     additif_en_tableur = and_(ProjectDocument.type == TYPE_ADDITIF, or_(*(ProjectDocument.file_name.ilike(f"%{fin}") for fin in EXTENSIONS_TABLEUR)))
     pieces = [p for p in pieces_recues(
-        db, project.id, ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots, ProjectDocument.empreinte_texte,
+        db, project.id, ProjectDocument.id, ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots, ProjectDocument.empreinte_texte,
         ProjectDocument.extraction_warning, ProjectDocument.extracted_text.is_distinct_from("").label("a_du_texte"),
         case((additif_en_tableur, ProjectDocument.extracted_text)).label("extracted_text")) if _lue(p)]
     # Texte NULL ou provisoire : pas encore lue ; un avertissement : sa lecture est finie, elle n'a rien donné.

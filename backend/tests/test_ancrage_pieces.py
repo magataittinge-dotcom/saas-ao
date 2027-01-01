@@ -86,3 +86,17 @@ def test_tronc_commun_source_dans_les_pieces_de_la_passe_1(db_session, test_org)
     _anchor_requirements_safe(db_session, "proj-ancrage-commun", reqs, "_commun")
     assert reqs[0]["source_document"] == "rc.pdf"
     assert reqs[1]["source_excerpt"] is None            # le CCTP n'est pas lu par la passe 1
+
+
+def test_l_annexe_d_un_sous_lot_que_le_reglement_ne_definit_pas_est_une_source_du_lot(db_session, test_org):
+    """« CCTP Lot n°06.1 Annexe tableau des portes.pdf », d'un marché qui n'a qu'un lot 6 : l'IA la lit, « Voir dans le dossier » doit l'ouvrir."""
+    from routers.analysis import _anchor_requirements_safe, _build_anchor_docs
+    _projet(db_session, test_org.id, "proj-annexe")
+    db_session.get(Project, "proj-annexe").lots_detectes = [{"id": "lot5", "nom": "Lot 5 : Façades"}]
+    db_session.add(ProjectDocument(project_id="proj-annexe", type="cctp", file_url="x", file_name="cctp lot 05.1 annexe.pdf", related_lots=["5a"],
+                                   extracted_text="Rep-12 Vestiaires 1 vantail 93 x 204 Porte pleine prépeinte Bois à peindre. " * 2))
+    db_session.commit()
+    reqs = [_req("Vestiaires 1 vantail 93 x 204 Porte pleine prépeinte Bois à peindre")]
+    _anchor_requirements_safe(db_session, "proj-annexe", reqs, "lot5")
+    assert reqs[0]["source_document"] == "cctp lot 05.1 annexe.pdf" and reqs[0]["source_excerpt"]
+    assert _build_anchor_docs(db_session, "proj-annexe", "lot5")[2] == {"cctp lot 05.1 annexe.pdf": 0, "cctp lot 05.pdf": 0}

@@ -39,7 +39,7 @@ NOMS = {
         Annexe CCTP - Diagnostic amiante.pdf|Dossier amiante travaux.pdf|Amiante.pdf|Additif 1 - Etude de sol.pdf""",
     "pgc_sps": "PGC.pdf|P.G.C..pdf|Plan général de coordination.pdf",
     "dt": """DT-DICT.pdf|05 - DT GRDF.pdf|DT.pdf|2026050312345A07_DT_Regie-des-Eaux--Val-Sud_412345678.pdf|2026050312345A07_Reponse_Regie-des-Eaux_412345679.pdf
-        2026050312345A07_Tableau_recapitulatif partie 1.pdf|Investigations complémentaires réseaux.pdf|19-991_Détection_Réseaux.pdf""",
+        Récépissé_2026050312345TPF.pdf|2649011111.264901RDT02-20260507-101112.pdf|RE_DT.12345678.1.envoi.pdf|2026050312345A07_Tableau_recapitulatif partie 1.pdf|Investigations complémentaires réseaux.pdf|19-991_Détection_Réseaux.pdf""",
     "plan": """Elévations.pdf|Profil en long.pdf|Implantation.pdf|Façades et coupes.pdf|DCE 04 - PLAN DE REPERAGE - Réseaux.pdf|Plan RC.pdf|Plans du RC et étage.pdf
         CCTP.dwg|Plan R+1.pdf|6-Détail casquette brise soleil.pdf|Détails.pdf|Synoptique ventilation.pdf
         Schéma électrique.pdf|Forum - RDC - localisation BSO.pdf|11. PRO_pièce-graphique.pdf|Documents graphiques.pdf""",
@@ -57,7 +57,7 @@ NOMS = {
     "autre": """Lot 3 Façades.pdf|Lot n°1 - Amiante.pdf|Ravalement façades.pdf|Réhabilitation RDC école.pdf|Portes coupe-feu.pdf|01 Terrassement.pdf|DCE_MAIRIE_2024.pdf
         Annexe 1 à l'acte d'engagement.docx|Annexe RC.pdf|Attestation RC pro.pdf|Bâtiment A et E.pdf|Contrat de sous-traitance.pdf|Avis technique 14-15.pdf
         Liste des pièces à fournir.pdf|Avis favorable commission.pdf|Nomenclature des sols.pdf|Détail des prix.pdf|Détail financier.pdf|Détail de l'offre.pdf|Détail notation.pdf|Sous-traitants.pdf
-        2026050312345_Reponse.pdf|Règlement intérieur.pdf|Règlement de voirie.pdf|Prescriptions réglementaires.pdf|Charte chantier propre.pdf|Schéma directeur.pdf|Etat descriptif de division.pdf
+        2026050312345_Reponse.pdf|Devis 2026139912345TPF.pdf|RE_DT à prévoir.pdf|Règlement intérieur.pdf|Règlement de voirie.pdf|Prescriptions réglementaires.pdf|Charte chantier propre.pdf|Schéma directeur.pdf|Etat descriptif de division.pdf
         CCAG travaux.pdf|Cahier des clauses administratives générales.pdf|CCTP lot 3.xlsx
         Liste des CCTP.pdf|NF DTU 20.1 CCT.pdf
         RC Pro 2026.pdf|RC SMABTP.pdf|RC exploitation.pdf|Notes CCTP.docx|Synthèse du RC.docx|Descriptif de l'entreprise.pdf|Mémoire technique.pdf""",
@@ -70,7 +70,7 @@ DOSSIERS = {
         Plan de masse|3-Plans et coupes|Plans façades|LOT 3 - PLANS|PlansPDF|Plans - Ecole Pasteur""",
     "diagnostic": "Diagnostics|Diagnostics amiante plomb|06 - DIAGNOSTICS TECHNIQUES|Diag|Etudes de sol|Etude de sol G2 PRO|Géotechnique|DTA|RAAT|RICT|ETUDES PREALABLES|2 - Pollution|Analyses de sols",
     "pgc_sps": "PGC|PGC SPS|SPS|CSPS|Plan Général de Coordination",
-    "dt": "DT-DICT|DICT",
+    "dt": "DT-DICT|DICT|Dossier_2026050312345TPF_DT",
     "planning": "Planning|Calendrier prévisionnel",
     "notice": "Notices|Notice de sécurité",
     "information": "Demande d_autorisation d_urbanisme|Permis de construire|3 - Déclaration préalable|Chartes|01-Chartes|Charte BIM|Fiches techniques|FT RESINEO|05 - FT",

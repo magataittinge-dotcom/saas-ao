@@ -30,3 +30,11 @@ test('une variante que l’acheteur exige se dit à part, par son seul nom quand
   assert.deepEqual([point.id, point.libelle, point.valeur], ['variantes-exigees', 'Variantes exigées', 'À chiffrer dans votre offre\u00a0: Garde-corps bois, Variante 2 (Sol souple).'])
   assert.equal(point.precision, 'Le règlement écarte une offre qui n’y répond pas.')
 })
+
+test('des options que le règlement n’impose pas se disent à chiffrer à part, et l’offre reste valable sans elles', () => {
+  const champs = { options: { value: { prestations: [une('Option 2', 'Bancs du vestiaire'), une('Option', 'Miroirs')], ecartee: false, libres: true }, source } }
+  const [point] = pointsAVerifier(champs as Parameters<typeof pointsAVerifier>[0], null, [])
+  assert.deepEqual([point.id, point.libelle, point.valeur, point.precision], ['options', 'Options', 'À chiffrer à part\u00a0: Option 2 (Bancs du vestiaire), Miroirs.',
+    'D’après le règlement, une offre qui n’y répond pas reste valable.'])
+  assert.deepEqual(pointsAVerifier({ options: { value: null, source: null } } as Parameters<typeof pointsAVerifier>[0], null, []), [])
+})

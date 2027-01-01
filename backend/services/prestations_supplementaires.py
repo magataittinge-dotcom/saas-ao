@@ -47,10 +47,18 @@ _PAS_AU_MEMOIRE = re.compile(r"\b(?:ne|pas|sans|hors|aucune?)\b")
 _AU_CAHIER = re.compile(r"^[^\w\n]{0,4}(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?\s*[-–—]?\s*)?(?P<mot>options?|p\.?s\.?e\.?|prestations?\s+supplementaires?(?:\s+eventuelles?)?)\s*(?:n\s?[°o]?\s?)?(?P<n>\d{1,2})\s*[:–—-]\s*(?=[^\W\d_])", re.M)
 _SA_PAGE = re.compile(r"\D\s\d{1,3}\s*$")             # un sommaire sans points de suite : ce titre et le suivant finissent par leur page
 _NUMEROTEE = re.compile(r"\s*(?:\d|$)")                    # le titre suivant, ou une ligne vide : le nom s'arrête avant
+# « Des options sont prévues : », puis une ligne par option : « 2. Lot 6 : Bancs », « Option n° 1 – Lot 3 : Portail ».
+_OPTIONS = re.compile(r"\boptions?\b[^.:\n]{0,40}\b(?:prevue?s?|demandee?s?|suivantes?|ci-(?:dessous|apres))\b[^.:\n]{0,40}:[^\S\n]*$", re.M)
+_OPTION = re.compile(r"^[^\w\n]{0,4}(?:(?P<rang>\d{1,2})\s?[.)]\s*)?(?:option\s*(?:n\s?[°o]?\s?)?(?P<n>\d{1,2})\s*[:–—-]\s*)?"
+                     r"(?:lot\s*(?:n\s?[°o]\s?)?0?(?P<lot>\d{1,2})\s*[:–—-]\s*)?(?=[^\W\d_])")
+# Les « options » au sens de la publicité : ce que l'acheteur peut décider plus tard, rien à chiffrer.
+_PLUS_TARD = re.compile(r"\b(?:reconduction|tranche|marches?\s+(?:similaires?|complementaires?)|avenant|avance)")
+_VALABLE_SANS = re.compile(r"\b(?:absence|defaut)\b[^.]{0,100}?\b(?:n.\s?(?:invalid|elimin|entrain)|ne\s+(?:rend|sera|constitue)\w*\s+pas)")
 _CAHIERS = ("cctp", "dpgf")
 _SECTION = 6000
 _A_COTE = 100
 _NOM = 110
+_EXTRAIT = 300
 _TROP = 20
 _REGARDEES = 200         # au-delà, le texte n'est plus un règlement
 
@@ -81,6 +89,22 @@ def du_dossier(pieces: Iterable, citees: re.Pattern = _CITEES) -> tuple[Optional
             lues = _variantes(t, debut, fin) if citees is _VARIANTES else _prestations(t, debut, fin) or _des_cahiers(pieces)
             return ({"prestations": lues, "ecartee": bool(_ECARTE.search(t.plie, debut, fin))},
                     {"document": piece.file_name, "page": None, "excerpt": _sans_la_liste(phrase, citees)})
+    return None, None
+
+
+def options_prevues(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
+    """De même forme, pour les options que le règlement liste sans les imposer ; `libres` : il dit que l'offre vaut sans elles."""
+    for piece in pieces:
+        texte = getattr(piece, "extracted_text", None)
+        if (getattr(piece, "type", "") or "") not in types_portant("rc") or not texte:
+            continue
+        t = Texte(texte)
+        for m in islice(_OPTIONS.finditer(t.plie), _REGARDEES):
+            lues, fin = _options(t, m.end() + 1)
+            if lues:
+                debut = t.brut.rfind("\n", 0, m.start()) + 1
+                return ({"prestations": lues, "ecartee": False, "libres": bool(_VALABLE_SANS.search(t.plie, fin, fin + 3 * _A_COTE))},
+                        {"document": piece.file_name, "page": None, "excerpt": " ".join(t.brut[debut:fin].split())[:_EXTRAIT]})
     return None, None
 
 
@@ -179,6 +203,21 @@ def _variantes(t: Texte, debut: int, fin: int) -> list[dict]:
             if nom and une not in trouvees and len(trouvees) < _TROP:
                 trouvees.append(une)
     return trouvees
+
+
+def _options(t: Texte, debut: int) -> tuple[list[dict], int]:
+    """Les lignes qui se suivent, chacune à son lot ou à son numéro d'option, et où elles finissent."""
+    lues: list[dict] = []
+    fin = debut
+    for ligne in t.lignes(debut, _SECTION):
+        une = _OPTION.match(ligne.plie)
+        if len(lues) >= _TROP or not une or not (une["lot"] or une["n"]) or _PLUS_TARD.search(ligne.plie):
+            break
+        numero = une["n"] or une["rang"]
+        lues.append({"code": f"Option {int(numero)}" if numero else "Option", "nom": _nom(ligne.brut[une.end():], [], libre=True),
+                     "lot": f"lot{int(une['lot'])}" if une["lot"] else None})
+        fin = ligne.fin
+    return [une for une in lues if une["nom"]], fin
 
 
 def _numero_seul(lignes: list, i: int) -> Optional[re.Match]:

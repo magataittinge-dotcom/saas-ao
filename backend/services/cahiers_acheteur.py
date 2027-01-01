@@ -23,8 +23,10 @@ _PARTIES = (("ccap", re.compile(r"\bc ?c ?a ?p\b|\badministrati")), ("cctp", re.
 _ACTE = r"\b(?:vaut|valant|tenant lieu d|faisant office d)\b\W*(?:comme |d\W*|l\W*)*(?:acte d\W*engagement|ae)\b"
 _VAUT_ACTE = re.compile(_ACTE)
 # « Le présent document qui, signé par les représentants de l'acheteur et du titulaire, vaut acte d'engagement » : à son premier article.
-_CE_DOCUMENT_VAUT_ACTE = re.compile(r"\b(?:le present (?:document|cahier|c ?c ?a? ?p)|ce document)\b[^.;]{0,200}?" + _ACTE)
+_CE_DOCUMENT_VAUT_ACTE = re.compile(r"\b(?:le present (?:document|contrat|marche|cahier|c ?c ?a? ?p)|ce document)\b(?P<avant>[^.;]{0,200}?)" + _ACTE + r"(?P<apres>[^.;]{0,160})")
 _LE_CCAP_VAUT_ACTE = re.compile(r"(?:\bc ?c ?a? ?p\b|\bcahier des clauses (?:administratives )?particulieres\b)\W{0,3}(?:c ?c ?a? ?p\b\W{0,3})?" + _ACTE)
+_AUTRE_PIECE = re.compile(r"\n\s*(?=[^\W\d_a-zà-ÿ]|[•*–-])")          # la ligne suivante d'une liste, pas la suite de la phrase
+_PARTICULIERES = re.compile(r"\bclauses particulieres\b|\bc ?c ?p\b")
 SOUS_LE_TITRE, PREMIER_ARTICLE = 1500, 15_000
 _VISER = re.compile(r"\b(?:sign(?:e|ee|es|ees|er|ature|atures|era|eront)|paraph\w+|approuv\w+)\b")
 
@@ -59,6 +61,16 @@ def vaut_acte(nom: Optional[str], texte: Optional[str]) -> bool:
         return True
     norme = _normer((texte or "")[:PREMIER_ARTICLE])
     return bool(_VAUT_ACTE.search(_normer((texte or "")[:SOUS_LE_TITRE])) or _CE_DOCUMENT_VAUT_ACTE.search(norme))
+
+
+def se_dit_acte(texte: Optional[str]) -> Optional[str]:
+    """Le type que cette pièce se donne à son premier article, quand ni son nom ni son titre ne le disent : « Le présent contrat (valant acte
+    d'engagement et cahier des clauses administratives particulières) » est un CCAP, que l'entreprise complète et rend."""
+    dit = _CE_DOCUMENT_VAUT_ACTE.search(_normer(_AUTRE_PIECE.sub(" ; ", (texte or "")[:PREMIER_ARTICLE])))
+    if dit is None:
+        return None
+    parties = [type_ for type_, motif in _PARTIES if motif.search(f"{dit['avant']} {dit['apres']}")]
+    return parties[0] if parties == ["ccap"] else "ccp" if parties or _PARTICULIERES.search(dit["apres"]) else TYPE_AE
 
 
 def ccap_vaut_acte_au_reglement(texte: Optional[str]) -> bool:

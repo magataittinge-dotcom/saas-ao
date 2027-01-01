@@ -29,6 +29,7 @@ export interface CriticalFieldsPayload {
     signature_offre?: Field<'electronique' | 'signee'>
     forme_marche?: ChampFormeMarche
     prestations_supplementaires?: ChampPrestations
+    options?: ChampPrestations
     variantes_exigees?: ChampPrestations
     variantes?: Field<{ autorisees: boolean; sur: string[] }>
     insertion?: ChampInsertion

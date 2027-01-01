@@ -19,6 +19,7 @@ from schemas.export import LongueurMemoire
 from services.ai.dtu_autorises import regle_dtu
 from services.ai.memoire_entreprise import chantier_dit, entreprise_dite
 from services.checklist_builder import lignes_du_dossier
+from services.document_tagger import ids_des_lots
 from services.engagements_memoire import a_confirmer
 from services.exigences import exigences_pour_memoire
 from services.exigences_du_lot import criteres_du_projet
@@ -82,7 +83,7 @@ def relire_mon_memoire(
         raise HTTPException(status_code=404, detail="Aucun mémoire à relire pour ce dossier.")
 
     docs = pieces_recues(db, project.id).all()
-    ids_lots = [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
+    ids_lots = ids_des_lots(project)
     regle = regle_dtu(docs, project.selected_lot, project.selected_lot_name, project.lots_detectes or [], ids_lots)
 
     pieces = [{"type": i.document_type_required, "source": _source_exigence(i)} for i in lignes_du_dossier(db, project.id)]

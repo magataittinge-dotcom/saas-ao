@@ -425,7 +425,7 @@ export default function StepPlan({ project }: { project: Project }) {
           </SectionEtape>
         )))}
 
-        <PartiesHabituelles parties={habituelles} onAjouter={(cle) => changer(basculerRetrait(parties, cle))} />
+        <PartiesHabituelles parties={habituelles} chapitres={vue.chapitres} onAjouter={(cle) => changer(basculerRetrait(parties, cle))} />
 
         <AjouterPartie
           chapitres={parChapitres} complet={complet} onAjouter={ajouterEtOuvrir}

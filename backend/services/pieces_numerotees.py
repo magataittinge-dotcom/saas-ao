@@ -9,8 +9,8 @@ from collections import Counter, defaultdict
 from typing import Iterable, Optional
 
 from models.project import types_portant
-from services.document_tagger import LOT_ZERO, PIECES_D_UN_LOT, est_commune, lots_de_la_piece
-from services.lots_cites import dit_tous_les_lots, lots_cites, lots_ecrits
+from services.document_tagger import LOT_ZERO, PIECES_D_UN_LOT, est_commune, lots_de_la_piece, rattache_au_lot
+from services.lots_cites import dit_tous_les_lots, lots_cites, lots_ecrits, lots_exclus
 from services.sans_accents import sans_accents
 
 _MOTS_DE_PIECE = frozenset("cctp ccp cctc dpgf cdpgf bpu dqe bordereau devis".split())
@@ -24,12 +24,15 @@ _GENERALES = frozenset("generalite generalites generales commun communs commune 
 
 def attacher(pieces: Iterable, lots: Optional[list]) -> dict:
     """{id: lots} des pièces d'un seul lot dont l'étiquette doit changer : ce que leur nom ou leur titre dit, à défaut le lot de leur série."""
-    pieces = [p for p in pieces if p.type in PIECES_D_UN_LOT]
+    toutes = list(pieces)
+    pieces = [p for p in toutes if p.type in PIECES_D_UN_LOT]
     dits = {p.id: lots_de_la_piece(p) for p in pieces}
     dits.update({p.id: sans_intervalle(p, pieces, dits[p.id]) for p in pieces})
     dits.update(_numerotees(pieces, dits, lots or []))
     dits.update(_du_lot_zero(pieces, dits, lots or []))
-    return {p.id: dits[p.id] for p in pieces if list(p.related_lots or []) != dits[p.id]}
+    dits.update(_tous_sauf(pieces, lots or []))
+    dits.update(_ccap_par_lot([p for p in toutes if p.type == "ccap"], lots or []))
+    return {p.id: dits[p.id] for p in toutes if p.id in dits and list(p.related_lots or []) != dits[p.id]}
 
 
 def dans_sa_serie(piece, voisines: Iterable, lots: Optional[list]) -> list[str]:
@@ -40,7 +43,32 @@ def dans_sa_serie(piece, voisines: Iterable, lots: Optional[list]) -> list[str]:
     if not est_commune(piece.related_lots):
         return sans_intervalle(piece, pieces, piece.related_lots)
     dits = {p.id: p.related_lots for p in pieces}
-    return {**_numerotees(pieces, dits, lots or []), **_du_lot_zero([piece], dits, lots or [])}.get(piece.id, piece.related_lots)
+    return {**_numerotees(pieces, dits, lots or []), **_du_lot_zero([piece], dits, lots or []), **_tous_sauf([piece], lots or [])}.get(
+        piece.id, piece.related_lots)
+
+
+def _etiquettes(lots: list) -> list[str]:
+    """« lot01 », « lot2a » → « 1 », « 2a »"""
+    ids = [str(lot.get("id") or "") for lot in lots]
+    return [LOT_ZERO if re.fullmatch(r"lot0+", id_) else re.sub(r"^lot0*", "", id_) for id_ in ids if id_]
+
+
+def _tous_sauf(pieces: list, lots: list) -> dict:
+    """{id: les autres lots} des pièces qui les disent tous sauf quelques-uns : « Contrat Tout lot sauf 4 et 6.doc »."""
+    connus = _etiquettes(lots)
+    return {p.id: [lot for lot in connus if lot not in exclus] for p in pieces
+            if (exclus := set(lots_exclus(p.file_name or ""))) and exclus < set(connus)}
+
+
+def _ccap_par_lot(ccaps: list, lots: list) -> dict:
+    """{id: lots} des CCAP que l'acheteur a écrits lot par lot (« Contrat Lot 4.doc », et un autre pour le reste) : celui du lot 4 dit ses
+    options et ses délais. Seulement si chaque lot a le sien ; sinon ils valent pour tous."""
+    connus, sauf = _etiquettes(lots), _tous_sauf(ccaps, lots)
+    dits = {p.id: sauf.get(p.id) or lots_cites(p.file_name or "") or ["all"] for p in ccaps}
+    ids = [lot.get("id") for lot in lots]
+    chacun_le_sien = len(connus) > 1 and all(
+        any(est_commune(siens) or any(rattache_au_lot(s, lot.removeprefix("lot"), ids) for s in siens) for siens in dits.values()) for lot in connus)
+    return {id_: siens if chacun_le_sien and not est_commune(siens) else ["all"] for id_, siens in dits.items()}
 
 
 def _du_lot_zero(pieces: list, dits: dict, lots: list) -> dict:

@@ -165,6 +165,13 @@ def test_les_questions_a_poser_viennent_de_ses_trois_parties(ao):  # noqa: F811
     assert [nom for nom, _texte in selectionner_extraits(ordre)] == ["d", "c", "b"]
 
 
+def test_les_questions_ne_lisent_ni_le_contrat_d_un_autre_lot_ni_ne_perdent_l_annexe_du_lot():
+    """« Contrat Lot 4.doc » vaut CCAP pour le lot 4 seul ; « Lot n°06.1 Annexe tableau des portes » est du lot 6, que le règlement ne divise pas."""
+    docs = [_doc("Contrat Lot 4.doc", "ccap", ADMINISTRATIF, ["4"]), _doc("Contrat Lot 6.doc", "ccap", ADMINISTRATIF, ["6"]),
+            _doc("CCTP Lot n°06.1 Annexe.pdf", "cctp", ADMINISTRATIF, ["6a"])]
+    assert [nom for nom, *_ in _pieces_du_projet(docs, "lot6", ["lot4", "lot6"])] == ["Contrat Lot 6.doc", "CCTP Lot n°06.1 Annexe.pdf"]
+
+
 @pytest.mark.parametrize("presentation", PRESENTATIONS)
 def test_la_date_limite_des_questions(ao, presentation):  # noqa: F811
     _deposer(ao, *(_piece(p.file_name, p.extracted_text, p.type) for p in PRESENTATIONS[presentation]))

@@ -326,3 +326,8 @@ def test_la_question_a_l_acheteur_est_prete():
     du_modele = [{"question": "Pourriez-vous confirmer le jour de la remise des offres, un mardi ou un lundi ?", "pourquoi": "", "extrait": "x"},
                  {"question": "Quel est le délai de livraison ?", "pourquoi": "", "extrait": "y"}]
     assert [p["question"] for p in pe.precedes(du_modele, [question])] == [question["question"], "Quel est le délai de livraison ?"]
+
+
+@pytest.mark.parametrize("numero", ["06.11.14.18.78", "06-11-14-18-79", "02.98.14.02.27", "02.98.06.11.27"])
+def test_un_numero_de_telephone_n_est_pas_une_date(numero):
+    assert [m[0] for m in remise._JOUR.finditer(f"renseignements au {numero}, offres avant le 14.02.27")] == ["14.02.27"]

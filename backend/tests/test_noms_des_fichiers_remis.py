@@ -94,6 +94,7 @@ def test_deux_pieces_ne_portent_jamais_le_meme_nom(remettre):
     ("attestation_travaux", "Références de travaux (5 dernières années)", "Nos chantiers 2021-2026", None),
     ("autre", "Titres d'études et professionnels des cadres et responsables de travaux", "Titres du conducteur", None),
     ("effectifs", "Déclaration des effectifs", "Effectif moyen 2026", None),
+    ("acte_engagement_template", "Acte d'engagement (AE)", "B05 Contrat Lot 6 rempli", None),        # le nom que l'acheteur donne au sien
     # il ne la dit pas : elle prend le sien, court quand elle en a un
     ("rib", "RIB", "scan_0012", "RIB"), ("dc1_template", "Lettre de candidature (DC1), déclaration sur l’honneur comprise", "document(3)", "DC1"),
     ("rc_civile", "Attestation d'assurance RC professionnelle", "Attestation d'assurance 2026", "Attestation d'assurance RC professionnelle"),

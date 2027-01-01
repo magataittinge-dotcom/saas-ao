@@ -10,9 +10,9 @@ function etiquette(partie: PartiePlan): string {
 /**
  * Une partie habituelle du mémoire que le plan ne retient pas par défaut (aucun sous-critère du règlement ne la sert, le
  * dossier ne la demande pas) : une rangée à filet. Un seul geste, nommé, l'ajoute au plan ; elle redevient une partie comme
- * les autres, qu'on peut retirer de nouveau.
+ * les autres, qu'on peut retirer de nouveau. `condition` : les mots de l'acheteur, quand il ne la veut que d'une variante.
  */
-export default function PartieHabituelle({ partie, onAjouter }: { partie: PartiePlan; onAjouter: () => void }) {
+export default function PartieHabituelle({ partie, condition, onAjouter }: { partie: PartiePlan; condition?: string; onAjouter: () => void }) {
   const nom = partie.titre || partie.titre_modele || 'cette partie'
   return (
     <li
@@ -22,7 +22,7 @@ export default function PartieHabituelle({ partie, onAjouter }: { partie: Partie
     >
       <p className="min-w-0 flex-1 break-words text-sm text-fg">
         <span className="font-medium">{nom}</span>
-        <span className="text-fg-3"> · {etiquette(partie)}</span>
+        <span className="text-fg-3"> · {condition ? `l’acheteur écrit «\u00a0${condition}\u00a0»` : etiquette(partie)}</span>
       </p>
       <Bouton variante="discret" onClick={onAjouter} aria-label={`Ajouter au plan : ${nom}`}>
         <Plus aria-hidden /> Ajouter

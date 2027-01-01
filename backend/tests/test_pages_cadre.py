@@ -7,6 +7,7 @@ import pytest
 from docx.enum.table import WD_ROW_HEIGHT_RULE
 from docx.enum.text import WD_BREAK
 from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Pt
 from pypdfium2 import PdfDocument
 
@@ -39,6 +40,12 @@ def _page_apres(rang: int):
     return lambda doc: doc.paragraphs[rang].add_run().add_break(WD_BREAK.PAGE)
 
 
+def _etroite(doc) -> None:
+    """La case de droite du premier tableau ne fait que quatre centimètres."""
+    for colonne, largeur in zip(doc.tables[0]._tbl.tblGrid.findall(qn("w:gridCol")), ("8046", "2298")):
+        colonne.set(qn("w:w"), largeur)
+
+
 def _en_colonnes(critere: tuple) -> tuple[bytes, dict, dict]:
     """(un cadre à deux colonnes, ses chapitres, le mémoire qui le suit)."""
     octets = cadre_par_critere(*critere)
@@ -57,7 +64,10 @@ def test_ce_sont_celles_du_fichier_rempli_et_converti():
         memoire[partie] = {cle: " ".join(["chantier"] * 300) for cle in memoire[partie]}
     points = "………… " * 900
     a_la_main = cadre(TITRES[0], "Décrire l'équipe.", points, "", "VALEUR ENVIRONNEMENTALE", TITRES[1], points, points, "", preparer=_page_apres(3))
-    essais = [(a_la_main, LIBELLES, _long(30)), (page, LIBELLES, _long(30)), (page, LIBELLES, _long(700)), (cases, LIBELLES, _long(700)), (octets, libelles, memoire)]
+    encadres = cadre(TITRES[0], "1.1 Équipe dédiée", [("Nombre de personnes", "")], "1.2 Matériel du chantier", [("Décrire le matériel",), ("¶¶¶¶¶",)], TITRES[1],
+                     [("Décrire les phases",), ("¶¶¶¶¶",)], "3. Offre variante", [("",)], preparer=_etroite)
+    avec_variante = {**LIBELLES, "variante": "Offre variante"}
+    essais = [(encadres, avec_variante, _long(30)), (encadres, avec_variante, _long(500)), (a_la_main, LIBELLES, _long(30)), (page, LIBELLES, _long(30)), (page, LIBELLES, _long(700)), (cases, LIBELLES, _long(700)), (octets, libelles, memoire)]
 
     def reelles(essai) -> int:
         octets, libelles, contenu = essai
@@ -65,6 +75,14 @@ def test_ce_sont_celles_du_fichier_rempli_et_converti():
 
     with ThreadPoolExecutor(3) as fils:
         assert [_compter(octets, contenu, libelles).total for octets, libelles, contenu in essais] == list(fils.map(reelles, essais))
+
+
+def test_l_air_laisse_sous_une_case_etroite_compte(monkeypatch):
+    def pages() -> float:
+        return _compter(cadre(TITRES[0], [("Nombre de personnes", "")], TITRES[1], [("",)], preparer=_etroite), _long(30)).occupees
+    avant = pages()
+    monkeypatch.setattr(cr, "SOUS_LA_CASE", cr.SOUS_LA_CASE + 200)
+    assert pages() > avant + 0.2
 
 
 def test_la_page_de_garde_de_l_acheteur_est_a_part():

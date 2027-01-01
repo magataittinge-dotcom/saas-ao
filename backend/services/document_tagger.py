@@ -130,6 +130,11 @@ def _normalize_lot_num(s: str) -> str:
     return re.sub(r'^0+(?=\d)', '', s)   # zéros de tête retirés, sous-lots compris
 
 
+def ids_des_lots(project) -> list[str]:
+    """Les lots que le règlement définit (« lot1 »…), pour `rattache_au_lot`."""
+    return [lot["id"] for lot in project.lots_detectes or [] if isinstance(lot, dict) and lot.get("id")]
+
+
 def rattache_au_lot(etiquette: str, cible: str, lots_du_rc=None) -> bool:
     """L'étiquette d'une pièce désigne-t-elle le lot `cible` (normalisé) ?
 
@@ -190,6 +195,13 @@ def get_documents_for_lot(documents, selected_lot: Optional[str], lots_du_rc=Non
             result.append(doc)
 
     return result
+
+
+def d_autres_lots(documents, lots, lots_du_rc) -> list:
+    """Celles de ces pièces qui ne concernent aucun de ces lots : « Contrat Lot 4.doc » pour le lot 6."""
+    documents = list(documents)
+    concernees = {d.id for lot in lots for d in get_documents_for_lot(documents, lot, lots_du_rc)}
+    return [d for d in documents if d.id not in concernees]
 
 
 def _is_info_only(doc) -> bool:

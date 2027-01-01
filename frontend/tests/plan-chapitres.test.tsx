@@ -439,9 +439,20 @@ test('avant de changer de plan : ce que l’offre risque, et ce qui est gardé',
 })
 
 test('les parties habituelles disent où elles iront : leur chapitre, sinon leur lettre', () => {
-  const rendre = (partie: PartiePlan) => texte(renderToStaticMarkup(<PartiesHabituelles parties={[partie]} onAjouter={() => {}} />))
+  const rendre = (partie: PartiePlan) => texte(renderToStaticMarkup(<PartiesHabituelles parties={[partie]} chapitres={[]} onAjouter={() => {}} />))
   assert.match(rendre(p('partie_a.historique', 'Historique', MOYENS)), /Historique · dans «\s*Moyens humains et matériels\s*»/)
   assert.match(rendre(p('partie_a.historique', 'Historique', null)), /Historique · Partie A/)
+})
+
+test('une rubrique que l’acheteur ne veut que d’une variante : hors du plan, sans remarque, avec ses mots', () => {
+  const condition = 'À remplir uniquement si une offre variante est proposée'
+  const demande = { id: 'att_9', libelle: 'Présentation d’une offre variante', numero: 'F', source: DU_CADRE, condition }
+  const chapitres = [...CHAPITRES, { id: 'att_9', titre: 'Présentation d’une offre variante', demande }]
+  const variante = { ...p('partie_a.ajout_4', 'Présentation d’une offre variante', { id: 'att_9', titre: 'Présentation d’une offre variante' }), retiree: true, attendue: 'att_9', attendues: [demande] }
+  assert.deepEqual(demandesEcartees([...PLAN, variante], chapitres), [])
+  assert.deepEqual(demandesEcartees([...PLAN, { ...variante, attendues: [] }], chapitres), [], 'le chapitre seul porte la demande')
+  const rendu = texte(renderToStaticMarkup(<PartiesHabituelles parties={[variante]} chapitres={chapitres} onAjouter={() => {}} />))
+  assert.match(rendu, /Présentation d’une offre variante · l’acheteur écrit «\s*À remplir uniquement si une offre variante est proposée\s*»/)
 })
 
 test('un titre long passe à la ligne, il n’est jamais coupé ni défilé', () => {

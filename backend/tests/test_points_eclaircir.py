@@ -85,7 +85,10 @@ def test_la_meme_question_en_d_autres_mots_ne_se_pose_qu_une_fois_meme_tiree_d_u
     ("Pourriez-vous préciser si le délai de 2 mois pour lever les réserves est ferme ?",
      "Pourriez-vous préciser si le délai de 2 mois pour remettre les plans court dès la réception ?", 2),
     ("Pourriez-vous préciser si un délai d'exécution plus court que 8 mois peut être proposé ?",
-     "Pourriez-vous préciser si la durée de 21 mois s'ajoute au délai d'exécution des travaux ?", 2)])
+     "Pourriez-vous préciser si la durée de 21 mois s'ajoute au délai d'exécution des travaux ?", 2),
+    ("Pourriez-vous préciser si les 7 mois estimatifs incluent la période de préparation de 6 semaines, et quel calendrier suivre ?",
+     "Pourriez-vous préciser si la durée de 7 mois inclut la période de préparation de chantier, et quelle est sa durée ?", 1),
+    ("Pourriez-vous préciser si les 7 mois comprennent la préparation ?", "Pourriez-vous préciser si la préparation du lot 2 dure 4 semaines ?", 2)])
 def test_deux_questions_sur_le_meme_delai_n_en_font_qu_une(un, deux, combien):
     """Vu sur deux vrais dossiers : le délai demandé sur le règlement, puis sur le CCAP."""
     assert len(pe.fusionner([{"question": un}], [{"question": deux}])) == combien

@@ -198,6 +198,15 @@ def test_signature_a_paris_le_seule_sous_un_en_tete_de_lots():
     assert LD._detect_lots_from_rc_text(rc, "rc") == []
 
 
+def test_un_numero_coupe_en_fin_de_ligne_n_est_pas_un_lot_n():
+    """La page de garde d'une annexe, en colonnes : « CCTP Lot N ⏎ ° 06.1 »."""
+    rc = "REGLEMENT DE LA CONSULTATION\nLot 1 : Gros œuvre\nLot 6 : Menuiseries\n"
+    annexe = "Annexe Lot N°06 –\nTableau des portes\nCommune de Valfleury\nBureau d'études - Tél : 02 00 00 00 00 CCTP Lot N\n° 06.1\nLot N \n"
+    trouves = LD.detect_all_lots([SimpleNamespace(file_name="RC.pdf", type="rc", file_url=None, extracted_text=rc),
+                                  SimpleNamespace(file_name="CCTP Lot n°06.1 Annexe portes.pdf", type="cctp", file_url=None, extracted_text=annexe)], None)
+    assert {lot["id"] for lot in trouves} == {"lot1", "lot6"}
+
+
 def test_lots_par_lettres_en_tableau_restent_detectes():
     rc = "REGLEMENT DE LA CONSULTATION\nListe des lots\nA Terrassements\nB Maçonnerie\nC Couverture\n"
     assert [x.nom for x in LD._detect_lots_from_rc_text(rc, "rc")] == [

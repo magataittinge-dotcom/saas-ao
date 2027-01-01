@@ -93,6 +93,8 @@ def _dite(texte: str, id_: str, **infos) -> dict:
      "dont le montant est supérieur à 50 000 € HT et dont le délai d'exécution est supérieur à deux mois. Le titulaire qui souhaite le versement de "
      "l'avance doit constituer une garantie à première demande d'un montant égal à l'avance consentie.",
      ["50\u00a0000\u00a0€ HT et de deux mois", "garantie à première demande"], []),
+    ("Une avance de 5 % ne peut être versée que si le montant est supérieur à 50 000 € HT et que le contrat dure plus de deux mois.",
+     ["50\u00a0000\u00a0€ HT et de deux mois de travaux."], []),
     ("Une avance de 5 % est accordée lorsque le montant initial est supérieur à 50.000 € HT.", ["au-dessus de 50\u00a0000\u00a0€ HT."], ["deux mois", "garantie"]),
     ("Une avance de 5 % est versée. Le titulaire justifie d'une garantie à première demande à concurrence de 100,00 % du montant de l'avance.",
      ["garantie à première demande"], ["au-dessus"]),

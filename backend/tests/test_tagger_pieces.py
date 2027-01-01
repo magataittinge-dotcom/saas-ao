@@ -8,6 +8,9 @@ commence par « coupe »… Sur le DCE de Gueux, le CCTP et la DPGF du lot 10
 
 Noms de fichiers inventés, de même forme que les vrais.
 """
+import ast
+from pathlib import Path
+
 import pytest
 
 from models.project import TYPE_AE, TYPE_DPGF
@@ -67,3 +70,12 @@ def test_la_notice_de_securite_reste_dans_le_contexte_du_memoire(nom, type_):
     """Décision du 26/10 : une notice de sécurité incendie sert au chapitre
     « sécurité » du mémoire ; la ranger en « info » la retirerait sans bruit."""
     assert assign_document_lots(nom, type_) == ["all"]
+
+
+def test_chaque_tri_des_pieces_d_un_lot_connait_les_lots_du_reglement():
+    """Sans eux, « CCTP Lot n°06.1 Annexe » (rangée « 6a ») n'est d'aucun lot : lue par l'IA, elle manquait aux sources et aux questions."""
+    backend = Path(__file__).resolve().parents[1]
+    oublis = [f"{chemin.name}:{appel.lineno}" for chemin in [*backend.glob("services/**/*.py"), *backend.glob("routers/*.py")]
+              for appel in ast.walk(ast.parse(chemin.read_text(encoding="utf-8")))
+              if isinstance(appel, ast.Call) and getattr(appel.func, "id", "") == "get_documents_for_lot" and len(appel.args) < 3]
+    assert oublis == []

@@ -507,11 +507,11 @@ def test_un_additif_qui_deplace_la_visite_n_en_laisse_qu_un_jour():
 
 
 def test_l_exigence_d_un_cahier_se_montre_avec_ce_que_dit_le_reglement():
-    """Même quand l'IA n'a retenu que « Visite conseillée » ; sans désaccord, rien de plus."""
+    """Même quand l'IA n'a retenu que « Visite conseillée » ; sans désaccord, le conseil du règlement seul."""
     for dite in (None, {"obligatoire": False, "details": "Visite conseillée ; contact : la mairie"}, {"obligatoire": True}):
         champ = build_critical_fields({"visite_site": dite}, None, [CONSEILLEE, CCTP])["visite_site"]
         assert champ["value"] == {"statut": "obligatoire", "date": None, "reglement": "conseillée"} and champ["source"]["document"] == "CCTP.pdf"
-    assert build_critical_fields({}, None, [CONSEILLEE, CCAP])["visite_site"]["value"] == {"statut": "facultative", "date": None}
+    assert build_critical_fields({}, None, [CONSEILLEE, CCAP])["visite_site"]["value"] == {"statut": "facultative", "date": None, "conseillee": True}
 
 
 @pytest.mark.parametrize("fait,montre", [("visite_site.obligatoire", False), ("visite_site.date", True)])
@@ -616,6 +616,20 @@ def test_la_reponse_de_l_acheteur_dit_ce_que_vaut_la_visite_pour_chaque_lot():
             "La visite est facultative mais sera prise en compte dans l'analyse des offres pour les autres lots.")
     assert [_visite_dite(deux, lot)[1] for lot in ("lot3", "lot6")] == [[], ["compte"]]                              # « les autres » ne le comprennent pas
     assert _visite_dite("La visite reste obligatoire pour tous les lots.", "lot2", infos={}) == ("obligatoire", [], "Réponse 1.pdf")
+
+
+AU_TELEPHONE = ("1.7 Visite du site\nIl est conseillé de faire une visite des lieux. Pour cela, prendre contact avec les services techniques "
+              "(06.11.14.18.78, 06-11-14-18-79 ou 02.98.14.02.27).\n1.8 Questions")
+
+
+def test_la_visite_que_le_reglement_conseille_se_dit_recommandee_et_un_telephone_n_est_pas_un_jour():
+    dossier = visite.du_dossier([_piece("RC.pdf", "rc", AU_TELEPHONE)], REMISE)
+    assert (dossier.lue.statut, dossier.jour, visite.conseillee(dossier.lue)) == ("facultative", None, True)
+    champ = build_critical_fields({"visite_site": {"obligatoire": False, "details": "Visite conseillée, contacter le 06.11.14.18.78."}}, None,
+                                  [_piece("RC.pdf", "rc", AU_TELEPHONE)], "lot6")["visite_site"]
+    assert champ["value"] == {"statut": "facultative", "date": None, "conseillee": True} and "conseillé de faire une visite" in champ["source"]["excerpt"]
+    for texte in ("La visite est facultative.", "La visite du site est obligatoire."):
+        assert "conseillee" not in build_critical_fields({}, None, [_piece("RC.pdf", "rc", texte)], "lot6")["visite_site"]["value"]
 
 
 def test_une_reponse_ne_leve_pas_ce_qu_une_piece_ecrit_obligatoire():

@@ -49,6 +49,12 @@ function periode({ debut, fin, numeros, mois, du_lot }: PlanningLu, lot: string 
 
 const semaines = (n: number) => `${n} semaine${n > 1 ? 's' : ''}`
 
+/** « , dont 3 de travaux » : les passages du lot laissent des semaines vides entre eux. */
+function dontTravaux({ du_lot, phases, semaines: total }: PlanningLu): string {
+  const occupees = new Set(phases.flatMap((p) => Array.from({ length: p.duree_semaines ?? 0 }, (_, k) => (p.debut_semaine ?? 0) + k))).size
+  return du_lot && occupees > 0 && total !== null && occupees < total ? `, dont ${occupees} de travaux` : ''
+}
+
 /** À côté du délai que l'entreprise annonce : ce que l'acheteur prévoit, ou qu'il faut ouvrir son planning avant de répondre. */
 export default function PlanningAcheteur({ projectId, delai, onDelai, onVoirSource }: Props) {
   const { data, isError, refetch } = usePreflight(projectId)
@@ -73,7 +79,7 @@ export default function PlanningAcheteur({ projectId, delai, onDelai, onVoirSour
   return (
     <p data-planning-acheteur="" className="flex flex-wrap items-center gap-x-4 text-sm text-fg-2">
       <span className="min-w-0 break-words">
-        Planning de l’acheteur&nbsp;: {quand}, soit {duree}.
+        Planning de l’acheteur&nbsp;: {quand}, soit {duree}{dontTravaux(planning)}.
         {taches.length > 0 && ` Il y place ${enumerer(taches.map(tache))}.`}
       </span>
       <Bouton variante="lien" onClick={voir}>Voir dans le dossier</Bouton>

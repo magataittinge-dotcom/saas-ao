@@ -12,7 +12,7 @@ from models.project import TYPE_AE, TYPE_CCP, TYPE_DPGF
 from routers import analysis
 from services import lot_detector as LD
 from services.document_tagger import assign_document_lots, concerne_tous_les_lots
-from services.lots_cites import intitule, lots_cites
+from services.lots_cites import intitule, lots_cites, lots_exclus
 from services.pieces_lues import pour_tous_les_lots, pour_un_lot
 from tests.test_b2_passes_dpgf import _liste, _xlsx
 from tests.test_pieces_par_lot import _plan
@@ -145,6 +145,15 @@ def test_un_tableau_de_plusieurs_lots_est_a_remplir_pour_chacun():
     assert _plan(trois, demande=False, lot="lot4", lots=("lot4",)) == []
     d_un = ("DPGF lot 1.xlsx", ["1"])
     assert [lot for lot, _, _ in _plan(d_un, lot=None, lots=(), lots_du_rc=("lot1a", "lot1b"))] == ["lot1a", "lot1b"], "le règlement n'a pas de lot 1"
+
+
+@pytest.mark.parametrize("nom,exclus", [
+    ("B03 Contrat Tout lot sauf 4 et 6.doc", ["4", "6"]), ("CCTP commun hors lot 02.pdf", ["2"]), ("AE tous lots sauf lots 1, 3 et 5.docx", ["1", "3", "5"]),
+    ("Contrat tous les lots excepté les lots 2 à 4.doc", ["2", "3", "4"]),
+    ("DPGF tous lots sauf VRD.xlsx", []), ("CCTP hors site 2.pdf", []), ("CCTP Lot 3 hors d'eau 4.pdf", []), ("CCTP Lot 2 hors 3 classes.pdf", []), ("Lots 4 et 6.pdf", []),
+])
+def test_les_lots_qu_un_nom_exclut(nom, exclus):
+    assert lots_exclus(nom) == exclus and (not exclus or lots_cites(nom) == [])
 
 
 # ─── Les lots du dossier, quand seuls les noms les disent ────────────────────

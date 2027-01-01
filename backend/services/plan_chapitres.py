@@ -215,6 +215,7 @@ class _Chapitre:
     sujets: list[Sujet]                     # de quoi parle son titre
     sous: list[dict]                        # les sous-rubriques qui deviennent des parties
     parties: list[dict] = field(default_factory=list)
+    si_variante: bool = False
 
     def cite(self, cle: str) -> bool:
         """Son titre, ou celui d'une sous-rubrique, parle du sujet de cette partie du modèle, ou d'un sujet voisin."""
@@ -238,7 +239,7 @@ class _Rangement:
             titre = titre_court(p["libelle"], self.exact)
             if any(c.titre == titre for c in self.chapitres):
                 titre = p["libelle"]
-            self.chapitres.append(_Chapitre(p["id"], titre, sujets(p["libelle"]), sous.get(p["id"], [])))
+            self.chapitres.append(_Chapitre(p["id"], titre, sujets(p["libelle"]), sous.get(p["id"], []), si_variante="condition" in p))
         # Le sujet d'un chapitre lui revient : la sous-rubrique « Analyse du planning » d'un autre ne le prend pas. De deux chapitres, à celui
         # qui en parle le mieux : les déchets à « Gérer les déchets », pas à « La propreté du chantier » qui le précède.
         self.reservees: dict[str, _Chapitre] = {}
@@ -285,6 +286,9 @@ class _Rangement:
                 self._remplir(c)
             if not c.parties:
                 self._ajouter(c, c.titre, c.id)
+            des_variantes = {r["id"] for r in c.sous if "condition" in r}           # hors du plan, à ajouter par qui en propose une
+            for p in c.parties:
+                p["retiree"] = c.si_variante or p["attendue"] in des_variantes
 
     def _remplir(self, c: _Chapitre) -> None:
         """Un chapitre sans sous-rubrique : les parties du modèle qui traitent ses sujets ; quand un autre les a prises, leur jumelle."""

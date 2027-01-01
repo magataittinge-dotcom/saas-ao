@@ -53,7 +53,7 @@ from services.longueur_redaction import Compter, Longueur, dessins_de_trop, esqu
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
 from services.notifications import emettre, nom_court, prevenir_arret
 from services.moyens_declares import MATERIEL, VEHICULES, dits, du_profil, repartir
-from services.document_tagger import get_documents_for_lot
+from services.document_tagger import get_documents_for_lot, ids_des_lots
 from services.pages_memoire import Pages, pages_des_chapitres, pages_du_memoire, part_de_page
 from services.pieces_recues import pieces_recues
 from services.plan_dossier import caracteres_du_memoire, choix_du_plan, limites_du_memoire, plan_de_la_redaction
@@ -61,9 +61,6 @@ from services.structure_memoire import MODELE, chapitre_de, cle_entiere, parties
 from services.visuels.assemblage import DEJA_DIT
 
 
-def _ids_des_lots(project) -> list:
-    """Ids des lots du RC (« lot1 »…) : les sous-lots « 01a » s'y rattachent."""
-    return [l.get("id") for l in (project.lots_detectes or []) if l.get("id")]
 from services import activite_ao, pipeline_tracker, quota
 from services.audit_logger import log_action
 from services.lots_suivis import (
@@ -258,7 +255,7 @@ def generate_memoire(
     # Les textes du DCE (plusieurs Mo) ne sont pas lus ici : le job les recharge ;
     # seul compte qu'il y ait des pièces pour le lot.
     all_docs = pieces_recues(db, project_id).options(defer(ProjectDocument.extracted_text)).all()
-    docs = get_documents_for_lot(all_docs, project.selected_lot, _ids_des_lots(project))
+    docs = get_documents_for_lot(all_docs, project.selected_lot, ids_des_lots(project))
     if not docs:
         raise HTTPException(status_code=400, detail="Aucun document du DCE déposé")
 
@@ -359,7 +356,7 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
     memoire_cfg = db.query(MemoireConfig).filter(
         MemoireConfig.organization_id == org_id).first()
     all_docs = pieces_recues(db, project_id).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()    # le même préfixe à chaque appel
-    docs = get_documents_for_lot(all_docs, lot, _ids_des_lots(project), avec_info=True)
+    docs = get_documents_for_lot(all_docs, lot, ids_des_lots(project), avec_info=True)
     refs = db.query(Reference).filter(
         Reference.organization_id == org_id,
         Reference.is_reference == True,
@@ -415,7 +412,7 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
             "selected_lot_name": nom_du_lot(project, lot) or "",
             "criteres_jugement": criteres_du_projet(project) or [],
             "lots_detectes": project.lots_detectes or [],
-            "ids_des_lots": _ids_des_lots(project),
+            "ids_des_lots": ids_des_lots(project),
             # lue avant la fermeture de la session : le générateur ne reçoit jamais le nom du compte
             "raison_sociale": raison_sociale_de(org, db),
         },
@@ -829,8 +826,6 @@ def refaire_section_memoire(
 
 MSG_REFAIRE_ECHEC = "Cette partie n'a pas pu être refaite. Le mémoire est resté tel quel : réessayez dans un instant."
 
-
-
 def _run_refaire_job(*args, **kwargs) -> None:
     """S-01 — le travail ci-dessous, et ses jetons facturés (lignes « jetons » du journal) inscrits dans `couts_ia`
     à la fin, réussite ou échec, et la réservation du budget d'IA réglée (services/budget_ia.py)."""
@@ -960,7 +955,7 @@ async def rewrite_passage_endpoint(
         # la consigne, garde-fou déterministe sur la sortie. Lue ici, hors du thread SDK.
         docs = pieces_recues(db, project_id).all()
         regle = await asyncio.to_thread(
-            regle_dtu, docs, lot, nom_du_lot(project, lot), project.lots_detectes or [], _ids_des_lots(project))
+            regle_dtu, docs, lot, nom_du_lot(project, lot), project.lots_detectes or [], ids_des_lots(project))
     except BaseException:
         F.rendre(db, ligne)                    # échec avant l'appel au modèle : la place est rendue
         raise
