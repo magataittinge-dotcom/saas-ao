@@ -52,8 +52,22 @@ def test_un_carre_trop_petit_ou_trop_grand_n_est_pas_une_case(cote):
 
 
 def test_un_numero_dans_son_carre_n_est_pas_une_case():
-    lues = _lignes(pdf_formulaire([("3", 74, 120), ("Porte coupe-feu", 110, 120), ("Retenu", 110, 160)], [(72, 120, 10, False), (92, 160, 9, True)]))
-    assert lues == ["3 Porte coupe-feu", "☒ Retenu"] or lues == ["3", "Porte coupe-feu", "☒ Retenu"]
+    lues = _lignes(pdf_formulaire([("3", 74, 120), ("Porte coupe-feu", 90, 120), ("Retenu", 90, 160)], [(72, 120, 10, False), (72, 160, 9, True)]))
+    assert lues == ["3 Porte coupe-feu", "☒ Retenu"]
+
+
+def test_une_case_tracee_deux_fois_au_meme_endroit_se_lit_une_fois():
+    lues = _lignes(pdf_formulaire([("Il est prévu une visite", 90, 120)], [(72, 120, 9, True), (72.5, 120, 9, False)]))
+    assert lues == ["☒ Il est prévu une visite"]
+
+
+def test_une_poussiere_dans_le_carre_ne_coche_pas():
+    """Un point de trame, un bout de filet : moins de la moitié de la case. Et trop de cases sur la page, ce n'est plus un formulaire."""
+    def dites(x, y, rangs=1):
+        cases = [cd.Trace(10, 100 + 20 * k, 20, 110 + 20 * k, True) for k in range(rangs)]
+        return cd.marques([*cases, cd.Trace(12, 102, 12 + x, 102 + y, False)], [cd.Lettre(0, 25, 101, 30, 109, "O")], {}).devant
+    assert dites(7, 7) == {0: cd.COCHEE} and dites(3, 7) == dites(7, 3) == {}
+    assert dites(7, 7, cd._CASES_MAX) == {0: cd.COCHEE} and dites(7, 7, cd._CASES_MAX + 1) == {}
 
 
 def test_un_plan_couvert_de_carres_ne_se_lit_pas_comme_un_formulaire():

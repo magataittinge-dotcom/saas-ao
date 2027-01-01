@@ -706,7 +706,7 @@ def _cases_par_groupe(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
     numerotees = [r for r in lues if r.numero and r.niveau <= 1]
     fins = [*(r.debut for r in numerotees[1:]), len(t.brut)]
     a_repondre = [bool(places_a_remplir(t.brut[r.debut:fin])) for r, fin in zip(numerotees, fins) if r.niveau == 1]
-    if sum(r.niveau == 0 for r in numerotees) < 2 or 3 * sum(a_repondre) < 2 * len(a_repondre):
+    if 3 * sum(a_repondre) < 2 * len(a_repondre):
         return []
     return [replace(r, niveau=r.niveau - 1) for r in lues if r.niveau]
 

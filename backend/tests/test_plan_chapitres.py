@@ -278,6 +278,16 @@ def test_un_tres_grand_cadre_garde_un_plan_lisible():
     assert len(_chapitres(plan)) == 20 and len(plan) <= 50
 
 
+def test_dix_chapitres_et_leurs_puces_restent_des_parties():
+    """Vu sur un vrai cadre : dix chapitres et vingt-cinq puces, dans les quarante pages permises."""
+    themes = ("Moyens humains", "Moyens matériels", "Méthodologie", "Planning", "Sécurité", "Déchets", "Nuisances", "Qualité", "Réception", "Garantie")
+    cadre = "\n".join(f"{i}. {theme}\n" + "\n".join(f"- {theme} de la zone {lettre}" for lettre in ("nord", "sud") + ("est",) * (i < 5))
+                      for i, theme in enumerate(themes, 1))
+    parties = _listes(cadre, cadre=True)[0]["parties"]
+    assert len(parties) + sum(len(p["sous"]) for p in parties) == 34
+    assert len(pc._sous_rubriques(parties)) == 10
+
+
 def test_un_cadre_et_un_cahier_des_charges_bavards_laissent_de_la_place_a_l_entreprise():
     """Sans plafond, la proposition dépassait les 60 parties d'un plan et la page ne s'affichait plus."""
     zorglubs = ("quantique", "astral", "inversé", "liquide", "sonore", "optique", "polaire", "nomade", "lunaire", "tellurique", "discret",

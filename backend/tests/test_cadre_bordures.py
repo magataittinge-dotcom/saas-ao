@@ -7,7 +7,7 @@ from docx.enum.text import WD_BREAK
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
 
-from services import cadre_rempli as cr
+from services import cadre_bordures, cadre_rempli as cr
 from tests.cadre_fabrique import CANDIDAT, EFFECTIF, HUMAINS, LOT, MATERIEL, METHODE, NOM, cadre, contenu, lu
 
 LIBELLES = {HUMAINS: "Moyens humains et matériels", METHODE: "Méthodologie d'exécution"}
@@ -77,6 +77,8 @@ def test_une_liste_en_lettres_n_est_pas_un_groupe():
     assert next(i for i, l in enumerate(lignes) if EFFECTIF in l) > lignes.index("A) L'équipe")
     lignes = lu(remplir(cadre("A) Annonce", "1. Moyens humains et matériels", "A) L'équipe", "B) Le matériel", "2. Méthodologie d'exécution", "Phases.")))
     assert next(i for i, l in enumerate(lignes) if EFFECTIF in l) > lignes.index("B) Le matériel")
+    lignes = lu(remplir(cadre("A) Annonce", "1. Moyens humains et matériels", "L'équipe.", "C) Le matériel", "2. Méthodologie d'exécution", "Phases.")))
+    assert next(i for i, l in enumerate(lignes) if EFFECTIF in l) > lignes.index("C) Le matériel")                       # « A) », puis « C) »
 
 
 @pytest.mark.parametrize("phases, dit", [
@@ -97,6 +99,16 @@ def test_les_blancs_de_l_acheteur_prennent_ce_que_le_memoire_en_dit(phases, dit)
 def test_un_blanc_a_signer_ou_celui_du_titre_ne_se_dit_pas():
     fichier = cadre("1. Moyens humains et matériels : ……………", "2. Méthodologie d'exécution", "Réponse : ………………", "Date : ……………", "Signature : …………")
     assert verifier(fichier) == []
+    fichier = cadre("1. Moyens humains et matériels", "Date et signature : ……………", "Effectif : ……………", "2. Méthodologie d'exécution", "Décrire les phases.")
+    assert verifier(fichier) == ["Effectif"]
+
+
+def test_un_tableau_de_la_reponse_n_y_repete_pas_son_en_tete():
+    """Dans une case, LibreOffice le répétait, et le PDF perdait parfois les rangées d'après (`tests/test_tableaux_dans_le_pdf.py`)."""
+    memoire = contenu(partie_c={"materiels": MATERIEL, "methodologie": "Nous suivons.\n\n| Phase | Durée |\n|---|---|\n| Dépose | 2 semaines |"})
+    corps = Document(io.BytesIO(remplir(cadre(*LIGNES, preparer=ENCADRES), memoire))).element.body
+    assert [len(t.findall(qn("w:tr"))) for case in corps.iter(qn("w:tc")) for t in case.findall(qn("w:tbl"))] == [2]
+    assert not list(corps.iter(qn("w:tblHeader")))
 
 
 def test_un_champ_entre_crochets_n_est_pas_la_place_de_la_reponse():
@@ -122,9 +134,12 @@ def test_le_saut_de_page_reste_sous_l_encadre():
     octets = remplir(cadre("1. Moyens humains et matériels", CADRE, "", "", "", "2. Méthodologie d'exécution", preparer=preparer))
     corps = Document(io.BytesIO(octets)).element.body
     (tableau,) = corps.findall(qn("w:tbl"))
-    assert not list(tableau.iter(qn("w:br"))) and len(tableau.findall(qn("w:tr"))) == 1
+    assert not list(tableau.iter(qn("w:br"))) and len(tableau.findall(qn("w:tr"))) == 1 and not list(corps.iter(qn("w:pBdr")))
     suivant = next(p for p in tableau.itersiblings(qn("w:p")) if cr._texte(p).startswith("2. "))
     assert suivant.pPr.pageBreakBefore_val or any(br.get(qn("w:type")) == "page" for p in tableau.itersiblings(qn("w:p")) for br in p.iter(qn("w:br")))
+    doc = Document(io.BytesIO(cadre("Réponse :", CADRE, "", "", "", preparer=preparer)))
+    cadre_bordures.en_cases(doc.element.body, lambda _p: 9_000)
+    assert not list(doc.element.body.iter(qn("w:pBdr")))                                       # il y traînerait un filet vide
 
 
 def test_deux_encadres_qui_se_touchent_restent_deux_tableaux():
@@ -142,6 +157,6 @@ def test_deux_encadres_qui_se_touchent_restent_deux_tableaux():
 
 @pytest.mark.parametrize("ecrit, rempli", [
     ("LOT N° ________", "LOT N° 2"), ("Lot n°………", "Lot n° 2"), ("LOT N° ____ - ________", "LOT N° 2 - Maçonnerie"), ("Entreprise ……………", f"Entreprise {NOM}"),
-    ("LOT N° ____ du marché", "LOT N° ____ du marché")])
+    ("LOT N° ____ du marché", "LOT N° ____ du marché"), ("LOT N° ____ -", "LOT N° 2 -")])
 def test_un_champ_sans_deux_points_se_remplit_aussi(ecrit, rempli):
     assert lu(remplir(cadre(ecrit, "1. Moyens humains et matériels", "2. Méthodologie d'exécution")))[0] == rempli

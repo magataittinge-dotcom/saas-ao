@@ -248,7 +248,7 @@ REVISION_PAR_LOT = (
     "03 PLOMBERIE\nBT38 plomberie\n(y compris 12 mois de garantie)\nP = P0 x (0,50 + 0,50 x (BT38n / BT38o))\n5.4 Paiement\nÀ 30 jours.\n")
 
 
-def test_chaque_lot_a_sa_formule_de_revision():
+def test_chaque_lot_a_sa_formule_dans_un_tableau_dont_chaque_case_va_a_la_ligne():
     """Vu sur un vrai CCAP de treize lots : le menuisier lisait la formule du lot 1."""
     def formule(texte, lot):
         return prix_du_marche.du_dossier([_piece(texte)], lot).formule
@@ -257,7 +257,9 @@ def test_chaque_lot_a_sa_formule_de_revision():
     assert formule(REVISION_PAR_LOT, "lot4") is None                                # un lot que le tableau ne dit pas ne reçoit pas celle d'un autre
     assert formule(REVISION_PAR_LOT.replace("des lots", "des prix").replace("LOT", "PRIX"), "lot4").endswith("BT46o))")     # des rangées, mais de quoi ?
     deux = REVISION_PAR_LOT.replace("03 PLOMBERIE", "PLOMBERIE")
-    assert formule(deux, "lot3") == formule(deux, "lot2")                          # la suite se rompt : comme avant
+    sans_numero = REVISION_PAR_LOT.replace("03 PLOMBERIE", "ETANCHEITE\nBT53\nP = P0 x (0,50 + 0,50 x (BT53n / BT53o))\n03 PLOMBERIE")
+    for rompue in (deux, sans_numero):                                             # la suite se rompt : comme avant
+        assert formule(rompue, "lot3") == formule(rompue, "lot2")
 
 
 def test_le_ccap_parle_avant_le_reglement():

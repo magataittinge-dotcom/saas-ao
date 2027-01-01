@@ -849,7 +849,7 @@ def _remplir_le_blanc(p, valeur: str, ensuite: str) -> bool:
     """« LOT N° _____ », sans deux-points ; « LOT N° _____ - ______________ » attend le numéro, puis l'intitulé."""
     texte = _texte(p)
     blancs = [m.span() for m in re.finditer(r"[._…]{3,}", texte)]
-    if not blancs or len(blancs) > (2 if ensuite else 1) or texte[blancs[-1][1]:].strip():
+    if not blancs or len(blancs) > (2 if ensuite else 1):
         return False
     for (debut, fin), dit in reversed(list(zip(blancs, (valeur, ensuite)))):
         _remplacer(p, debut, fin, f"{'' if texte[debut - 1:debut].isspace() else ' '}{dit}{' ' if texte[fin:fin + 1] in tuple('-–—') else ''}")

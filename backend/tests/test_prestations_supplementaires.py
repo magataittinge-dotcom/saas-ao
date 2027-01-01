@@ -210,6 +210,15 @@ def test_celles_qu_un_article_du_cahier_reunit_sont_nommees_une_par_une():
     assert _au_cahier(sans_titre, "all")[-2:] == [("lot4", "PSE", "Fourniture et la pose de douches 90x90"), ("lot4", "PSE", "Robinetterie à détection")]
 
 
+def test_le_sommaire_et_les_autres_pieces_n_en_donnent_pas():
+    """Le titre du sommaire compterait pour un second article, et un cahier commun n'en nommerait plus aucune ; un rapport n'est pas un cahier."""
+    article = "6.6 PSE : Plinthes en bois\nHêtre verni.\n7.1 NETTOYAGE\n"
+    sommaire = "6.6 PSE : Plinthes en bois ........ 12\n7.1 NETTOYAGE ........ 13\n"
+    assert _au_cahier(sommaire + article, "all") == [(None, "PSE 6.6", "Plinthes en bois")]
+    rapport = SimpleNamespace(**{**vars(_piece(article, "autre", "Rapport.pdf")), "related_lots": ["6"]})
+    assert pse.du_dossier([_piece(AU_CAHIER), rapport])[0]["prestations"] == []
+
+
 def test_sans_page_qui_dise_son_lot_seul_un_cahier_d_un_lot_ou_une_prestation_unique_se_lit():
     article = "6.6 PRESTATIONS SUPPLEMENTAIRES EVENTUELLES\n6.6.1 PLINTHES BOIS\n6.6.2 PORTE PALIERE\n7.1 NETTOYAGE\n7.1.1 BENNES\n"
     autre = article.replace("6.", "8.").replace("PLINTHES BOIS", "FAIENCES")

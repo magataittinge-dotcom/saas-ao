@@ -95,7 +95,7 @@ def lots_par_page(texte: str) -> list[Optional[str]]:
     """Le lot de chaque page d'un cahier de tous les lots, parmi ceux que le bord de ses pages nomme ; None pour une page commune, ou partout si
     les pages ne disent pas leur lot."""
     pages = texte.split(PAGE)
-    numeros = {cites[0] for page in pages for ligne in _lignes_du_bord(page) if len(ligne) <= _LIGNE_MAX and len(cites := lots_cites(ligne)) == 1}
+    numeros = {cites[0] for page in pages for ligne in _lignes_du_bord(page) if len(cites := lots_cites(ligne)) == 1}
     return _lots_des_pages(pages, sorted(numeros, key=_rang))
 
 

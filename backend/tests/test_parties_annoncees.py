@@ -477,6 +477,7 @@ def test_la_case_sous_chaque_numero_fait_le_chapitre_meme_quand_les_numeros_reco
          ["Procédés d'exécution envisagés"]),
         ("II.1", "Politique environnementale de l'entreprise", ["Formation du personnel"]),
         ("II.2", "Dispositions arrêtées par l'entreprise pour diminuer les nuisances", ["Bruit"]), ("II.3", "Prévention et élimination des déchets", [])]
+    assert [numero for numero, *_ in lues(PAR_CRITERE[:PAR_CRITERE.index("II/")])] == ["1", "2"]      # un seul groupe : rien ne recommence
     sans_case = PAR_CRITERE.replace("[Cadre à remplir par l'entreprise", "[Voir la notice")
     assert [numero for numero, *_ in lues(sans_case)][:2] != ["I.1", "I.2"]
 
@@ -487,6 +488,13 @@ def test_toutes_les_precisions_necessaires_n_est_pas_une_partie():
               "compréhension de la prestation à réaliser et ses contraintes.")
     assert _lus(phrase) and not any("précisions" in dit for dit in _lus(phrase))
     assert pa._hors_memoire("Informations utiles") and not pa._hors_memoire("Informations utiles sur la sécurité du chantier")
+
+
+@pytest.mark.parametrize("ecrit, place", [
+    ("Moyens : [Cadre à remplir par l'entreprise)", "[Cadre à remplir par l'entreprise)"), ("Délai (à compléter] en jours", "(à compléter]"),
+    ("Délai (en jours, à compléter)", None), ("[À compléter par l'entreprise", None)])
+def test_la_place_a_remplir_se_lit_meme_fermee_de_travers(ecrit, place):
+    assert [ecrit[debut:fin] for debut, fin in places_a_remplir(ecrit)] == ([place] if place else [])
 
 
 @pytest.mark.parametrize("dit, titre", [
