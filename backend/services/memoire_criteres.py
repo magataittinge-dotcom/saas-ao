@@ -317,10 +317,11 @@ def _cadre_du_critere(nom: str, documents: Iterable[str]) -> str | None:
 
 def qui_servent(gardees: list[dict], attendues: Iterable[dict] = ()) -> Callable[[str, str, frozenset[str]], list[str]]:
     """Pour un sous-critère, les parties gardées qui lui répondent : celles du chapitre qui porte son nom, ou dont le titre le redit (un
-    cadre de l'acheteur découpé comme sa grille de notation), à défaut la partie dont la rubrique demandée le redit ; à défaut toutes celles
-    du cadre qu'il note, quand l'acheteur en donne plusieurs ; à défaut celles qui traitent son sujet, d'abord dans le chapitre qui porte le
-    nom du critère ; à défaut celles qui emploient ses mots, ou la première du chapitre dont le titre les emploie. Une partie sur le même sujet vu autrement (« Matériel » de l'entreprise, « Matériels dédiés ») ne compte que si l'autre n'est
-    pas là. ``attendues`` : ce que le dossier demande (`parties_annoncees`), dont les chapitres des cadres et leur document."""
+    cadre de l'acheteur découpé comme sa grille de notation) ; à défaut toutes celles du cadre qu'il note, quand l'acheteur en donne
+    plusieurs ; à défaut la partie dont la rubrique demandée le redit ; à défaut celles qui traitent son sujet, d'abord dans le chapitre qui
+    porte le nom du critère ; à défaut celles qui emploient ses mots, ou la première du chapitre dont le titre les emploie. Une partie sur
+    le même sujet vu autrement (« Matériel » de l'entreprise, « Matériels dédiés ») ne compte que si l'autre n'est pas là.
+    ``attendues`` : ce que le dossier demande (`parties_annoncees`), dont les chapitres des cadres et leur document."""
     cles = {p["cle"] for p in gardees}
     themes = {p["cle"]: theme_de(p["cle"], p["titre"]) for p in gardees}
     titres = {p["cle"]: {s.principale for s in sujets(p["titre"])} for p in gardees if p["titre"] != _TITRES.get(p["cle"])}
@@ -344,10 +345,10 @@ def qui_servent(gardees: list[dict], attendues: Iterable[dict] = ()) -> Callable
             return siennes
         if redit := _chapitre_du_critere(nom, {chapitre: mots for chapitre, (_cle, mots) in tetes.items()}):
             return chapitres[redit]
-        if sienne := _chapitre_du_critere(nom, rubriques):
-            return [sienne]
         if len(cadres) > 1 and (note := _cadre_du_critere(nom, cadres)):
             return cadres[note]
+        if sienne := _chapitre_du_critere(nom, rubriques):
+            return [sienne]
         voulues: set[str] = set()
         for s in sujets(nom):
             directes = cles & {s.principale, *s.gardees} | {cle for cle, dits in titres.items() if s.principale in dits}
