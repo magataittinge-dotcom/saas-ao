@@ -69,6 +69,12 @@ def _sans_numero(cle: str) -> str:
     return m[1] + m[2] if m else cle
 
 
+def _lettres(cle: str) -> str:
+    """Le nom en lettres et chiffres seuls : l'acheteur redonne le même fichier à un accent ou à un tiret près (« CCTP LOT 06 - MENUISERIES
+    EXTÉRIEURES.pdf », « RC - Salle de sports.pdf »). Ne sert qu'à deux fichiers dont les octets seront comparés."""
+    return " ".join(re.findall(r"[^\W_]+", "".join(c for c in unicodedata.normalize("NFD", cle) if not unicodedata.combining(c))))
+
+
 def _famille(cle: str) -> str:
     """Le nom sans aucun de ses numéros : « rc (1) (2).pdf » et « rc.pdf » sont de la même famille."""
     while (court := _sans_numero(cle)) != cle:
@@ -89,7 +95,7 @@ class Dossier:
         self._noms: set[str] = set()
         self._anciennes: dict[str, list[Piece]] = defaultdict(list)     # celles d'avant ce dépôt, par leur nom sans numéro ni lot
         self._a_peser: list[Piece] = []
-        self._par_taille: dict[int, list[tuple[str, Piece]]] = defaultdict(list)        # octets : (famille, pièce)
+        self._par_taille: dict[int, list[tuple[str, str, Piece]]] = defaultdict(list)   # octets : (famille, ses lettres, pièce)
         self._numeros: dict[str, int] = defaultdict(lambda: 1)
         self._a_relire = RELUS_MAX
         self.deja_la: list[tuple[str, Piece]] = []                  # (nom reçu, pièce identique)
@@ -119,15 +125,17 @@ class Dossier:
         return piece
 
     def _semblables(self, nom: str, octets: int, lots: Set[str]) -> Iterator[Piece]:
-        """Les pièces de cette taille que ce fichier peut être : son nom à un numéro près, ou une ancienne dont le nom ajoute au sien
-        celui d'un dossier (« CCTP - Lot 2.pdf »), si elle est lue pour les lots où l'archive le range."""
+        """Les pièces de cette taille que ce fichier peut être : son nom à un numéro, un accent ou un tiret près, ou une ancienne dont
+        le nom ajoute au sien celui d'un dossier (« CCTP - Lot 2.pdf »), si elle est lue pour les lots où l'archive le range."""
         for piece in self._a_peser:
-            self._par_taille[piece.octets()].append((_famille(_cle(piece.nom)), piece))
+            autre = _famille(_cle(piece.nom))
+            self._par_taille[piece.octets()].append((autre, _lettres(autre), piece))
         self._a_peser = []
         famille = _famille(_cle(nom))
+        lettres = _lettres(famille)
         corps, extension = os.path.splitext(famille)
-        for autre, piece in self._par_taille.get(octets, ()):
-            if autre == famille or (piece.id and autre.startswith(f"{corps} - ") and autre.endswith(extension)
+        for autre, ses_lettres, piece in self._par_taille.get(octets, ()):
+            if ses_lettres == lettres or (piece.id and autre.startswith(f"{corps} - ") and autre.endswith(extension)
                                     and (not piece.lots or lots <= piece.lots)):
                 yield piece
 
@@ -137,7 +145,7 @@ class Dossier:
 
     def identique(self, nom: str, octets: int, ouvrir: Callable[[], AbstractContextManager[IO[bytes]]],
                   lots: Set[str] = frozenset()) -> Piece | None:
-        """La pièce du dossier de même nom et de même contenu, ou None. `lots` : ceux pour qui ce fichier est rangé."""
+        """La pièce du dossier de même nom (à un accent ou un tiret près) et de même contenu, ou None. `lots` : ceux pour qui ce fichier est rangé."""
         for piece in self._semblables(nom, octets, lots):
             if self._a_relire > 0:
                 with ouvrir() as flux:

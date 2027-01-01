@@ -14,8 +14,10 @@ export interface LimitePages {
   precision: string
   /** null : l'entreprise l'a fixée elle-même, dans le plan. */
   source: SourcePlan | null
-  /** L'acheteur ne limite que ces chapitres ; `pages` en fait alors le total. Vide : la limite vaut pour tout le mémoire. */
+  /** L'acheteur limite ces chapitres ; `pages` en fait alors le total, ou redit celle de `en_tout`. Vide : la limite vaut pour tout le mémoire. */
   chapitres?: ChapitreLimite[]
+  /** Celle qu'il fixe aussi à tout le mémoire, à côté de celles des chapitres. */
+  en_tout?: Omit<LimitePages, 'chapitres' | 'en_tout'> | null
 }
 
 export interface ChapitreLimite { id: string; nom: string; pages: number }
@@ -72,10 +74,12 @@ function parChapitre({ chapitres = [] }: LimitePages): { combien: string; pages:
   if (chapitres.length === 1) return { combien: '1 chapitre', pages: nbPages(maxi) }
   return { combien: `${chapitres.length} chapitres`, pages: `${mini === maxi ? nbPages(maxi) : `de ${mini} à ${nbPages(maxi)}`} chacun` }
 }
-/** « 20 pages, hors page de garde », « 4 chapitres, de 1 à 2 pages chacun ». */
+/** « 25 pages en tout, hors annexes », quand l'acheteur limite aussi des chapitres ; vide sinon. */
+const enTout = ({ en_tout }: LimitePages): string => (en_tout ? liste(`${nbPages(en_tout.pages)} en tout`, en_tout.precision) : '')
+/** « 20 pages, hors page de garde », « 4 chapitres, de 1 à 2 pages chacun », « 3 chapitres, de 5 à 10 pages chacun, et 25 pages en tout ». */
 const etendue = (limite: LimitePages): string => {
   const siens = parChapitre(limite)
-  return siens ? liste(siens.combien, siens.pages) : liste(nbPages(limite.pages), limite.precision)
+  return siens ? [liste(siens.combien, siens.pages), enTout(limite)].filter(Boolean).join(', et ') : liste(nbPages(limite.pages), limite.precision)
 }
 /** « le dossier en admet 20 ». */
 const admis = ({ pages, conseil }: LimitePages): string => `le dossier en ${conseil ? 'conseille' : 'admet'} ${pages}`
@@ -88,7 +92,10 @@ export function phraseLongueur({ pages, pages_comptees, limite_pages, limite_dos
   if (depassement) return `${depassement}.`
   if (!limite_pages) return limite_dossier ? nonRetenue(limite_dossier) : SANS_LIMITE
   const limites = limite_pages.chapitres?.length ?? 0
-  if (limites > 0) return limites > 1 ? `Les ${limites} chapitres que l’acheteur limite tiennent dans leurs pages.` : 'Le chapitre que l’acheteur limite tient dans ses pages.'
+  if (limites > 0) {
+    const tout = limite_pages.en_tout ? `, et le mémoire dans ${liste(`les ${nbPages(limite_pages.en_tout.pages)} admises`, limite_pages.en_tout.precision)}` : ''
+    return `${limites > 1 ? `Les ${limites} chapitres que l’acheteur limite tiennent dans leurs pages` : 'Le chapitre que l’acheteur limite tient dans ses pages'}${tout}.`
+  }
   const { conseil, precision, pages: admises, source } = limite_pages
   const debut = pages_comptees !== pages
     ? `${nbPages(pages_comptees)} pour ${admises} ${conseil ? 'conseillées' : 'au plus'}${source ? '' : ' dans votre plan'}`
@@ -114,7 +121,7 @@ export function carteLimite({ limite_pages, limite_dossier }: Limites, voir?: (s
   const { pages, conseil, precision, source } = limite_pages
   const libelle = conseil ? 'Longueur conseillée' : 'Limite de pages'
   const siens = parChapitre(limite_pages)
-  if (siens) return { libelle, valeur: siens.combien, detail: enTete(siens.pages), source: sourceDeCarte(source, voir) }
+  if (siens) return { libelle, valeur: siens.combien, detail: enTete([siens.pages, enTout(limite_pages)].filter(Boolean).join(', et ')), source: sourceDeCarte(source, voir) }
   const rappel = !source && limite_dossier && pages > limite_dossier.pages ? `\u00a0; ${admis(limite_dossier)}` : ''
   const detail = liste(source ? '' : 'fixée dans votre plan', precision) + rappel
   return {
@@ -132,7 +139,10 @@ export function choisirLongueur(pages: number | null, dossier: LimitePages | nul
 export function direLongueur(dossier: LimitePages | null, choix: ChoixLongueur | null): string {
   if (!dossier) return choix ? `Vous demandez ${nbPages(choix.pages)} au plus. ${SANS_LIMITE}` : `${SANS_LIMITE} Vous pouvez en fixer une\u00a0: la rédaction la suivra.`
   if (choix && !choix.pages) return nonRetenue(dossier)
-  if (dossier.chapitres?.length) return `Le dossier ${dossier.conseil ? 'conseille la longueur de' : 'limite'} ${etendue(dossier)}.`
+  if (dossier.chapitres?.length) {
+    const tout = dossier.en_tout && `tout le mémoire à ${liste(nbPages(dossier.en_tout.pages), dossier.en_tout.precision)}`
+    return `Le dossier ${dossier.conseil ? 'conseille la longueur de' : 'limite'} ${[etendue({ ...dossier, en_tout: null }), tout].filter(Boolean).join(', et ')}.`
+  }
   const texte = choix ? `Vous demandez ${nbPages(choix.pages)} au plus\u00a0; ${liste(admis(dossier), dossier.precision)}.`
     : `Le dossier ${dossier.conseil ? 'conseille' : 'limite le mémoire à'} ${etendue(dossier)}.`
   // les annexes que l'acheteur compte ne sont pas dans le compte de Synorix : à savoir avant de choisir

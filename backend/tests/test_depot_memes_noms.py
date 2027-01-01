@@ -123,6 +123,19 @@ def test_un_numero_ou_une_casse_ne_font_pas_une_autre_piece(client, db_session, 
     assert sorted(_pieces(db_session)) == ["CCTP (1).pdf", "CCTP.pdf"]
 
 
+def test_un_accent_ou_un_tiret_ne_font_pas_une_autre_piece(client, db_session, ao):
+    """Salle de sports, janvier 2027 : le même cahier et le même tableau de prix deux fois dans l'archive, à un accent près. Le lot comptait
+    quinze pièces au lieu de douze, et deux tableaux de prix à remplir."""
+    recu = _archive(client, ("CCTP LOT 06 - MENUISERIES EXTERIEURES.pdf", CCTP), ("CCTP LOT 06 - MENUISERIES EXTÉRIEURES.pdf", CCTP),
+                    ("SALLE - RC entreprises.pdf", RC), ("CCTP LOT 07 - MENUISERIES EXTERIEURES.pdf", CCTP))
+    assert sorted(_pieces(db_session)) == ["CCTP LOT 06 - MENUISERIES EXTERIEURES.pdf", "CCTP LOT 07 - MENUISERIES EXTERIEURES.pdf",
+                                           "SALLE - RC entreprises.pdf"]
+    assert recu["deja_presentes"] == ["CCTP LOT 06 - MENUISERIES EXTÉRIEURES.pdf"]
+    assert _seule(client, "SALLE RC entreprises.pdf", RC)["deja_presentes"] == ["SALLE RC entreprises.pdf"]
+    assert _seule(client, "SALLE RC entreprises.pdf", CCTP_MODIFIE)["deja_presentes"] == []      # un autre contenu entre toujours
+    assert len(_pieces(db_session)) == 4
+
+
 def test_chaque_lot_a_son_cctp(client, db_session, ao):
     """Deux fichiers de même nom dans une archive : deux pièces, sans question ; le même fichier rangé deux fois : une."""
     r = _archive(client, ("LOT 1/CCTP.pdf", CCTP), ("LOT 2/CCTP.pdf", CCTP_LOT2), ("LOT 1/RC.pdf", RC), ("LOT 2/RC.pdf", RC))

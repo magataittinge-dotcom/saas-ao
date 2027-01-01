@@ -293,7 +293,31 @@ def test_les_puces_ecrites_dans_la_case_du_titre_n_ont_qu_une_reponse():
     assert "1.1 Équipe dédiée" in "\n".join(lignes[equipe]) and "1.2 Matériel du chantier" in "\n".join(lignes[equipe])
 
 
+def test_la_puce_vide_qui_finissait_la_liste_de_l_acheteur_ne_reste_pas_sous_la_reponse():
+    puce = f'<w:p {nsdecls("w")}><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>%s</w:p>'
+    doc = Document(io.BytesIO(cadre("1. Moyens humains et matériels", "2. Méthodologie d'exécution")))
+    un = next(p for p in doc.paragraphs if p.text.startswith("1."))._p
+    for texte in ("", "<w:r><w:t>Propositions</w:t></w:r>", "<w:r><w:t>Encadrement</w:t></w:r>"):           # posées à l'envers
+        un.addnext(parse_xml(puce % texte))
+    sortie = io.BytesIO()
+    doc.save(sortie)
+    ecrit = Document(io.BytesIO(remplir(sortie.getvalue())))
+    textes = [p.text for p in ecrit.paragraphs]
+    assert textes.index("Encadrement") < textes.index("Propositions") < next(i for i, t in enumerate(textes) if EFFECTIF in t)
+    assert [p.text for p in ecrit.paragraphs if p._p.pPr is not None and p._p.pPr.numPr is not None and not p.text.strip()] == []
+
+
 # ── Se nommer ─────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("libelle, dit", [
+    ("REPRESENTANT", True), ("Représentant légal", True), ("Nom du représentant", True), ("Nom et qualité du représentant de l'entreprise", True),
+    ("Représentant du maître d'ouvrage", False), ("Représentant du personnel", False), ("Nom du représentant de la commune", False)])
+def test_le_representant_de_l_entreprise_se_nomme_en_tete(libelle, dit):
+    fichier = cadre("Nom du candidat : ………", f"{libelle} : ", *TITRES)
+    lignes = lu(remplir(fichier, candidat=[*CANDIDAT, ("representant", "Alix Exemple, gérante")]))
+    assert (f"{libelle} : Alix Exemple, gérante" in [" ".join(x.split()) for x in lignes if isinstance(x, str)]) is dit
+    assert not any("Alix" in str(x) for x in lu(remplir(fichier, candidat=[*CANDIDAT, ("representant", "")])))      # inconnu : à la main
+
 
 def test_l_entreprise_se_nomme_la_ou_le_cadre_le_demande():
     lignes = lu(remplir(cadre("Nom du candidat : ………………", [("Lot n°", ""), ("Intitulé du lot", ""), ("N° SIRET", "")],

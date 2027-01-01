@@ -86,6 +86,26 @@ def test_ce_que_le_reglement_n_impose_pas_ne_se_dit_pas(texte):
     assert pse.du_dossier([_piece(texte)]) == (None, None)
 
 
+EN_TITRE = ("1.6. PSE IMPOSEES ........ 3\n\n1.5. Décomposition en lots\nLes candidats répondent par lot.\n1.6. PSE imposées \nPSE 01-01 : LOT 01 - DECONSTRUCTION\n"
+            "Solution de retrait de la résine par encapsulage.\n1.7. Variante entreprise\nSans objet.\n6.1. Critère prix\n"
+            "- Si plusieurs variantes imposées sont retenues, le prix sera analysé suivant l'offre de base et les PSE retenues\n")
+
+
+def test_un_titre_qui_les_impose_suffit_et_le_cahier_d_un_autre_lot_garde_les_siennes():
+    """Salle de sports, janvier 2027 : « 1.6. PSE imposées », puis celle du lot 1. Synorix annonçait à tous les lots « Votre offre doit les
+    chiffrer », d'après la phrase de la notation."""
+    cahier = _piece("PSE 1 : Ouvrant motorisé\nFourniture et pose.", "cctp", "CCTP LOT 10.pdf")
+    cahier.related_lots = ["10"]
+    champ, source = pse.du_dossier([_piece(EN_TITRE), cahier])
+    assert [(p["lot"], p["code"]) for p in champ["prestations"]] == [("lot1", "PSE 01-01"), ("lot10", "PSE 1")]
+    assert source["excerpt"] == "PSE 01-01 : LOT 01 - DECONSTRUCTION"
+    assert pse.du_lot({"value": champ, "source": source}, "lot2")["value"] is None
+    sans_objet = EN_TITRE.replace("PSE 01-01 : LOT 01 - DECONSTRUCTION\nSolution de retrait de la résine par encapsulage.", "Sans objet.")
+    assert pse.du_dossier([_piece(sans_objet)]) == (None, None)
+    coupee = "Les candidats devront faire une proposition pour chacune des\nprestations supplémentaires imposées\nPSE 1 : Portail\n"
+    assert pse.du_dossier([_piece(coupee)])[1]["excerpt"].startswith("Les candidats devront")
+
+
 AU_CAHIER = "Les candidats doivent impérativement répondre à l'ensemble des prestations supplémentaires éventuelles (PSE) définies dans les C.C.T.P du lot."
 
 

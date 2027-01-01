@@ -37,13 +37,13 @@ LIBELLES = {
     "siret": "SIRET", "rcs": "registre du commerce", "ape": "code APE", "tva": "numéro de TVA",
     "signataire": "nom du signataire", "qualite": "qualité du signataire", "ca": "chiffre d’affaires",
 }
-_PAR_LE_SIGNATAIRE = frozenset({"signataire", "prenom", "nom_de_famille", "qualite"})
+_PAR_LE_SIGNATAIRE = frozenset({"signataire", "signataire_en_garde", "prenom", "nom_de_famille", "qualite"})
 # Un renseignement de « Mon entreprise », sous le nom de son champ, et ce qu'il permet d'écrire. Le code APE vient du répertoire avec le
 # SIRET, le numéro de TVA se calcule : aucun champ à remplir pour eux.
 _CHAMPS = (
     ("nom", "nom de l’entreprise", {"nom", "nom_dans_la_phrase", "nom_si_societe"}), ("siret", "SIRET", {"siret", "siren", "rcs", "ape", "tva"}),
     ("forme", "forme juridique", {"forme", "nom_si_societe"}), ("adresse", "adresse du siège", {"adresse", "cp", "ville", "cp_ville"}),
-    ("signataire", "nom du dirigeant", {"signataire", "prenom", "nom_de_famille"}), ("qualite", "fonction du dirigeant", {"qualite"}),
+    ("signataire", "nom du dirigeant", {"signataire", "signataire_en_garde", "prenom", "nom_de_famille"}), ("qualite", "fonction du dirigeant", {"qualite"}),
     ("courriel", "e-mail", {"courriel"}), ("telephone", "téléphone", {"telephone"}), ("greffe", "ville du greffe", {"rcs", "greffe"}),
     ("capital", "capital social", {"capital"}), ("ca", "chiffre d’affaires", {"ca"}),
 )
@@ -81,7 +81,7 @@ def encore_vides(rempli: bytes, vierge: bytes, *, attestation: bool = False) -> 
     demandes, restants = (Counter(cle for ligne in lignes for champ in ligne.champs for cle in champ.cles) for lignes in (modele, depose))
     vides: set[str] = set()
     for i, champ, valeurs in _a_ecrire(modele, _UNE_ENTREPRISE, attestation)[0]:
-        if champ.signature or champ.phrase:
+        if champ.signature or champ.phrase or _D_UN_AUTRE.match(modele[i].cle):       # qui agit pour son propre compte n'y écrit rien
             continue
         place = (modele[i].cle, champ.cles, champ.precis)
         if any(suite == s or (s and suite.startswith(s)) for suite in apres.get(place, ()) for s in avant[place]):
@@ -100,7 +100,7 @@ def _places(lignes: list[_Ligne]) -> dict[tuple, list[str]]:
 
 def _dire(cles: Iterable[str]) -> list[str]:
     ranges = {"cp": "adresse", "ville": "adresse", "cp_ville": "adresse", "siren": "siret", "greffe": "rcs", "prenom": "signataire",
-              "nom_de_famille": "signataire", "nom_dans_la_phrase": "nom", "nom_si_societe": "nom"}
+              "nom_de_famille": "signataire", "signataire_en_garde": "signataire", "nom_dans_la_phrase": "nom", "nom_si_societe": "nom"}
     dites = {ranges.get(cle, cle) for cle in cles}
     return [libelle for cle, libelle in LIBELLES.items() if cle in dites]
 
@@ -110,7 +110,7 @@ def _dire(cles: Iterable[str]) -> list[str]:
 _AUTRE = re.compile(r"\b(?:acheteur|pouvoir adjudicateur|entite adjudicatrice|maitre d (?:ouvrage|oeuvre)|maitrise d (?:ouvrage|oeuvre)|comptable|"
                     r"co ?traitante?s?|co ?contractante?s?|sous ?traitante?s?|sous ?traitance|mandataires?|groupements?|membres?|"
                     r"contractant n? ?0?[2-9]|a contacter|interlocuteurs?|personne publique|personne morale de droit public|organisme|"
-                    r"banque|bancaire|comptes?(?! de la societe| propre)|crediter)\b")
+                    r"banque|bancaire|(?<!pour mon )(?<!pour le )comptes?(?! de la societe| propre)|crediter)\b")
 _CANDIDAT = re.compile(r"\b(?:candidats?|titulaires?|soumissionnaires?|(?<!co )contractants?|entreprise|societe|soussignee?s?|signataire)\b")
 # « Nom du candidat individuel ou membre du groupement » : c'est lui, seul ou non.
 _LUI_SEUL_OU_NON = re.compile(r"(?:candidat|titulaire) individuel ou (?:du |le |un )?membre du groupement")
@@ -127,6 +127,8 @@ _AU_CANDIDAT = re.compile(rf"{_PARTIE}(?:prestataire|candidat|titulaire|entrepri
 # « Agissant pour mon propre compte ou pour le compte de … / Mandataire du groupement solidaire / Dont le siège est : » : il parle encore de lui
 _A_QUEL_TITRE = re.compile(r"^(?:agissant )?(?:(?:en )?(?:tant que|qualite de) )?mandataire (?:du|d un|solidaire)\b")
 _L_UN_OU_L_AUTRE = re.compile(r"\bpropre compte ou (?:au nom et )?pour (?:le )?compte de(?: la societe| l entreprise)?$")
+# « Agissant ☐ pour mon compte », puis « ☐ pour le compte de : …… » : la même question, sur deux lignes
+_D_UN_AUTRE = re.compile(r"^(?:agissant )?pour le compte de$")
 _PERSONNE = re.compile(r"\b(?:propre compte|nom personnel|(?:operateur|entrepreneur) individuel)\b")
 _SOCIETE = re.compile(r"\b(?:engage la societe|(?:pour le )?compte de la societe|au nom de la societe)\b")
 
@@ -161,7 +163,9 @@ _LIAISON = frozenset("""de du des d la le les l et ou a au aux en n no numero nu
     pour compte unite etablissement qui executera prestation prestations candidat individuel membre groupement titulaire contractant soumissionnaire
     entreprise societe operateur activite economique code principal e s je nous immatricule immatriculee immatriculation inscrit inscrite inscription sur un
     renseignements civilite engage personne marche legal representant est concernant identite sous dont""".split())
-_NOMMEE = re.compile(r"^(?:(?:l |la |je |j )?(?:atteste|certifie) que )?(?:representant(?:e)? (?:legale? )?(?:de )?)?(?:l |la |de |m )?(?:entreprise|societe)$")
+_NOMMEE = re.compile(r"^(?:(?:l |la |je |j )?(?:atteste|certifie) que )?(?:representant(?:e)? (?:legale? )?(?:de )?)?(?:de )?(?:l |la |m )?(?:entreprise|societe)$")
+# « Désignation du signataire du marché : …… » sur la page de garde : l'engagement, plus loin, attend le sien
+_EN_GARDE = re.compile(r"^(?:designation|identite) du signataire(?: du marche| du contrat)?$")
 _LA_SOCIETE = re.compile(r"(?:^|(?<=,))[^,]*\b(?:soci[ée]t[ée]|entreprise)\s*$", re.IGNORECASE)
 _DES_MOTS = re.compile(r"[^\W\d_]{2}")
 _SON_POUVOIR = re.compile(r"\bhabilitee?s?(?: e)? a engager (?:le candidat|la societe|l entreprise|le groupement)\b|(?<=signataire) de l acte d engagement\b")
@@ -174,7 +178,7 @@ def _demandees(libelle: str) -> tuple[str, ...]:
     libelle = re.split(r",? à défaut\b", libelle)[0]
     dehors = cr.cle_de(re.sub(r"\([^)]*\)?|\[[^\]]*\]?", " ", libelle))
     dedans = cr.cle_de(" ".join(re.findall(r"\(([^)]*)", libelle)))
-    if _L_UN_OU_L_AUTRE.search(dehors):
+    if _L_UN_OU_L_AUTRE.search(dehors) or _D_UN_AUTRE.match(dehors):
         return ("nom_si_societe",)
     if not dehors or len(dehors) > 260 or _PERSONNE.search(dehors) or _SI_DIFFERENTE.search(dedans) and "siege" in dehors and "postale" not in dehors:
         return ()
@@ -183,6 +187,8 @@ def _demandees(libelle: str) -> tuple[str, ...]:
     dehors = re.sub(r"^(?:\d+|[a-z]\d?) (?=\w{2})(?!mme|ou )", "", dehors)               # « C1 - », « 2. »
     if re.search(r"\bengage la societe$|\b(?:au nom et pour|pour le nom et) le compte de(?: la societe| l entreprise)?$", dehors):
         return ("nom_dans_la_phrase",)
+    if _EN_GARDE.match(dehors):
+        return ("signataire_en_garde",)
     if _NOMMEE.match(dehors):
         return ("nom",)
     if re.search(r"\b(?:rcs|commerce|societes) (?:de|a)$", dehors):
@@ -439,11 +445,11 @@ _LE_LOT = re.compile(r"(?i)\bpour le lot n[°o]\s*(?=[.…_]++\s*ou les lots\b)|
 # « applicable au lot n° …… – ……… » : la seconde place est celle de l'intitulé.
 _TIRET = re.compile(r"\s*[-–—:]\s*")
 # « Lot concerné : ……… », « LOT : », « Intitulé et n° du lot : ……… », seul sur sa ligne : le numéro et l'intitulé, ou celui des deux qu'elle nomme.
-_LIGNE_DU_LOT = re.compile(r"(?i)^\s*(?:(?P<dit>(?:intitulé|désignation|nom|numéro|n[°o])(?: (?:et|ou) (?:l['’]|le )?(?:intitulé|désignation|nom|numéro|n[°o]))?) du )?"
+_LIGNE_DU_LOT = re.compile(r"(?i)^\s*(?:(?P<dit>(?:intitulé|désignation|nom|objet|numéro|n[°o])(?: (?:et|ou) (?:l['’]|le )?(?:intitulé|désignation|nom|objet|numéro|n[°o]))?) du )?"
                            r"lot(?: concern[ée])?\s*:\s*")
 # « Lot n° ………… », seul sur sa ligne : la page de garde. L'engagement, plus loin, attend le sien.
 _LOT_EN_GARDE, _GARDE = re.compile(r"(?i)^\s*lot n[°o]\s*:?\s*(?=[.…_]{4})"), "lot de la page de garde"
-_NUMERO_DU_LOT, _NOM_DU_LOT = re.compile(r"(?i)\b(?:numéro|n[°o](?!m))"), re.compile(r"(?i)\b(?:intitulé|désignation|nom)\b")
+_NUMERO_DU_LOT, _NOM_DU_LOT = re.compile(r"(?i)\b(?:numéro|n[°o](?!m))"), re.compile(r"(?i)\b(?:intitulé|désignation|nom|objet)\b")
 _INTITULE_DU_LOT = re.compile(r"^indiquer l intitule du (?:ou des )?lots?\b")
 _TOUS_LES_LOTS = re.compile(r"^(?:(?:a|pour) )?tous les lots(?: (?:du|de la) (?:marche|procedure|consultation).*)?$")
 _UN_LOT, _DES_LOTS_EN_GENERAL = re.compile(r"\blots?\b"), re.compile(r"\b(?:alloti\w*|lots (?:distincts|separes)|chaque lot)\b")
@@ -582,6 +588,8 @@ def _valeur(cle: str, champ: _Champ, lignes: list[_Ligne], i: int, identite: Map
         return identite.get("nom", "")
     if cle == "nom_si_societe":                                              # sans la forme juridique, on ne sait pas pour le compte de qui
         return identite.get("nom", "") if identite.get("personne_physique") == "" else ""
+    if cle == "signataire_en_garde":
+        return identite.get("signataire", "")
     voisins = {c for l in lignes[max(i - 1, 0):i + 6] for autre in l.champs for c in autre.cles}
     if cle == "adresse":
         separee = voisins & {"cp", "cp_ville"} and identite.get("voie")

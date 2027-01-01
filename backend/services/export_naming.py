@@ -167,7 +167,52 @@ def detect_naming_convention(rc_text: str) -> Optional[dict]:
             mapped = [_SEGMENT_MAP.get(_norm(seg).replace("°", "")) for seg in segments]
             if all(mapped) and "{piece}" in mapped and len(set(mapped)) >= 2:
                 return {"template": "_".join(mapped), "raw": m.group(1)}
+    return _convention_en_liste(norm)
+
+
+# « Par dossier la présentation sera la suivante : • Numérotation du document • Désignation du document • Nom de la société. A titre
+# d'exemple : 1.1_ DC1_SOCIETE » : la règle est dite en liste, et l'exemple montre qu'elle nomme des fichiers.
+_DU_DOCUMENT = r"(?: (?:du|de la|des|de chaque) (?:documents?|pieces?|fichiers?))"
+_EN_LISTE = (
+    ("", re.compile(rf"(?:numerotation|numero|n[°o])(?: d.ordre)?{_DU_DOCUMENT}?")),
+    ("{piece}", re.compile(rf"(?:designation|nom|nature|intitule|libelle|titre|type){_DU_DOCUMENT}")),
+    ("{entreprise}", re.compile(r"(?:(?:nom|raison sociale|denomination)(?: sociale)? (?:de la |de l.|du )(?:societe|entreprise|candidat|soumissionnaire)|raison sociale)")),
+    ("{lot}", re.compile(r"(?:numero|n[°o]) (?:du |de )lot")),
+)
+_EXEMPLE = re.compile(r"(?m)^\W*(?:ex\w*\W+)?(\d{1,2}(?:\.\d{1,2})?)[_ -]+[a-z0-9 .'’-]{2,40}(?:_ ?[a-z0-9][a-z0-9 -]{0,40}){1,3}(?:\.\w{3,4})?\W*$")
+
+
+def _convention_en_liste(norme: str) -> Optional[dict]:
+    """La même règle, un élément par ligne. Il faut la pièce, l'entreprise ou le lot, et un exemple de nom juste dessous : sans lui, la
+    liste peut être celle d'une page de garde."""
+    brutes = norme.split("\n")
+    lignes = [re.sub(r"^\W+|\W+$", "", ligne) if len(ligne) <= 80 else "" for ligne in brutes]          # un élément de la liste est court
+    i = 0
+    while i < len(lignes):
+        suite: list[str] = []
+        while i + len(suite) < len(lignes) and len(suite) < 5 and (
+                trouve := next((nom for nom, motif in _EN_LISTE if motif.fullmatch(lignes[i + len(suite)])), None)) is not None:
+            suite.append(trouve)
+        dits = [nom for nom in suite if nom]
+        if "{piece}" in dits and len(set(dits)) == len(dits) >= 2:
+            exemple = _EXEMPLE.search("\n".join(ligne[:200] for ligne in brutes[i + len(suite):i + len(suite) + 5]))
+            if exemple:
+                return {"template": "_".join(dits), "raw": exemple[0].strip(), "pointe": "." in exemple[1]}
+        i += max(len(suite), 1)
     return None
+
+
+_ARCHIVE_AU_SIREN = re.compile(r"\bnommee?s?\W{1,4}(x{3}([-_. ]?)x{3}\2x{3}[a-z_-]{0,20})\.zip\b.{0,80}\bsiren\b")
+
+
+def nom_de_l_archive(texte: Optional[str], siret: Optional[str]) -> Optional[str]:
+    """« … compressé au format .zip et nommé « xxx-xxx-xxx-offre.zip », xxx correspondant au numéro de siren » : ce nom, avec celui de
+    l'entreprise. None si le règlement n'en fixe pas, ou sans SIRET."""
+    chiffres = re.sub(r"\D", "", siret or "")
+    m = _ARCHIVE_AU_SIREN.search(" ".join(re.sub(r"-\s*\n\s*", "-", _norm(texte or "")).split()))
+    if not m or len(chiffres) != 14:
+        return None
+    return m[2].join((chiffres[:3], chiffres[3:6], chiffres[6:9])) + m[1][9 + 2 * len(m[2]):]
 
 
 _LONGUEUR = re.compile(r"\b(\d{2,3}) caracteres\b")
@@ -212,6 +257,7 @@ class Nommage(NamedTuple):
     longueur: Optional[int] = None
     sans_word: Optional[str] = None         # la phrase dont la liste de formats n'a pas Word
     lot: bool = False                       # le numéro du lot, dans le nom de chaque fichier
+    archive: Optional[str] = None           # le nom du fichier .zip, fait du SIREN de l'entreprise
 
     @property
     def maximum(self) -> int:
@@ -219,7 +265,7 @@ class Nommage(NamedTuple):
         return min(FICHIER_MAX, self.longueur - _EXTENSION - 1) if self.longueur else FICHIER_MAX
 
 
-def nommage_du_reglement(pieces) -> Nommage:
+def nommage_du_reglement(pieces, siret: Optional[str] = None) -> Nommage:
     """Les règles de nommage du règlement, seul dans son fichier ou réuni à d'autres pièces."""
     lisibles = (p for type_ in types_portant("rc") for p in pieces
                 if p.type == type_ and p.extracted_text and not p.extracted_text.startswith(TEXTE_PROVISOIRE))
@@ -227,7 +273,8 @@ def nommage_du_reglement(pieces) -> Nommage:
     if not reglement:
         return Nommage()
     texte = reglement.extracted_text
-    return Nommage(detect_naming_convention(texte), longueur_des_noms(texte), sans_word(texte), lot_dans_les_noms(texte))
+    return Nommage(detect_naming_convention(texte), longueur_des_noms(texte), sans_word(texte), lot_dans_les_noms(texte),
+                   nom_de_l_archive(texte, siret))
 
 
 def apply_convention(template: str, *, lot: str, entreprise: str, piece: str, maximum: int = FICHIER_MAX) -> str:
@@ -235,8 +282,9 @@ def apply_convention(template: str, *, lot: str, entreprise: str, piece: str, ma
     def nom() -> str:
         return template.replace("{lot}", lot).replace("{entreprise}", entreprise).replace("{piece}", piece)
 
-    lot, entreprise, piece = _sanitize_segment(lot), _sanitize_segment(entreprise), _sanitize_segment(piece)
+    # le nom de l'entreprise est le même sur toutes ses pièces : il ne se coupe pas selon la longueur de chacune
+    lot, entreprise, piece = _sanitize_segment(lot), nom_propre(_sanitize_segment(entreprise), min(25, maximum // 2)), _sanitize_segment(piece)
     if len(nom()) > maximum:
-        entier, lot, entreprise, piece = piece, nom_propre(lot, min(12, maximum // 4)), nom_propre(entreprise, min(25, maximum // 2)), ""
+        entier, lot, piece = piece, nom_propre(lot, min(12, maximum // 4)), ""
         piece = nom_propre(entier, max(maximum - len(nom()), 3))
     return nom()

@@ -140,7 +140,7 @@ def test_les_ecrans_du_memoire_suivent_le_choix(client, db_session, test_org):
         assert rediger == relecture == export and rediger["limite_dossier"]["pages"] == 30
         return rediger["limite_pages"], rediger["depassement"]
     client.put(URL, json=_corps(client, longueur={"pages": n - 1, "dossier": 30}))
-    assert suivie() == ({"pages": n - 1, "conseil": False, "precision": "hors page de garde", "source": None, "chapitres": []},
+    assert suivie() == ({"pages": n - 1, "conseil": False, "precision": "hors page de garde", "source": None, "chapitres": [], "en_tout": None},
                         f"{n} pages pour {n - 1} au plus dans votre plan, hors page de garde")
     ligne = next(l for l in client.get(f"/api/projects/{PID}/memoire/relecture").json()["lignes"] if l["type"] == "longueur")
     assert ligne["source"] is None

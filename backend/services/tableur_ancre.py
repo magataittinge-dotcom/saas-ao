@@ -40,6 +40,7 @@ from typing import Any, Iterator, NamedTuple, Optional, Sequence
 
 from services.garde_archives import controler_tableur
 from services.lecture_xls import feuilles_xls, ouvrir_xls
+from services.lecture_xlsx import ouvrir_xlsx
 from services.lecture_ods import texte_cellule
 from services.pdf_ancre import MIN_FLUX_MOT, MIN_FLUX_PASSAGE
 from services.pdf_positions import forme_flux
@@ -127,11 +128,9 @@ def _lignes_bornees(brutes: Iterator[Sequence], bilan: _Bilan) -> Iterator[tuple
 
 
 def _ouvrir_xlsx(chemin: Path, formules: bool, seule: Optional[str], bilan: _Bilan):
-    import openpyxl
-
     # un objet fichier, jamais un nom : openpyxl refuse un nom en .xls (un .xlsx renommé)
     with open(chemin, "rb") as fichier:
-        classeur = openpyxl.load_workbook(fichier, read_only=True, data_only=not formules)
+        classeur = ouvrir_xlsx(fichier, data_only=not formules)
         try:
             for feuille in classeur.worksheets:
                 if seule is not None and feuille.title != seule:

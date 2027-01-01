@@ -93,6 +93,8 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
     pointsAVerifier({ variantes: { value: { autorisees, sur }, source: null } }, { variantes_autorisees: true }, []).map((p) => p.valeur)
   assert.deepEqual(variantes(false), ['Les variantes ne sont pas autorisées pour ce lot.'], 'le règlement les permet à un autre lot')
   assert.deepEqual(variantes(true, ['Structures de chaussée', 'Bordures']), ['Les variantes sont autorisées pour ce lot\u00a0: Structures de chaussée, Bordures.'])
+  const [ailleurs] = pointsAVerifier({ variantes: { value: { autorisees: null, sur: [], pour: ['1', '3'] }, source: null } }, { variantes_autorisees: true }, [])
+  assert.deepEqual([ailleurs.valeur, ailleurs.precision], ['Le règlement n’en parle que pour les lots 1 et 3.', 'Avant d’en proposer une pour ce lot, demandez à l’acheteur s’il l’accepte.'])
   const duTableau = pointsAVerifier({ variantes: { value: { autorisees: true, sur: [], condition: 'Une seule variante par candidat.', base: true }, source: null } }, {}, [])[0]
   assert.deepEqual([duTableau.valeur, duTableau.precision], ['Les variantes sont autorisées pour ce lot.', 'Une seule variante par candidat. L’offre de base reste obligatoire.'])
   const negociation = (value: NonNullable<ChampNegociation['value']>) => pointsAVerifier({ negociation: { value, source: null } }, {}, []).map((p) => [p.libelle, p.valeur, p.precision])[0]
@@ -302,6 +304,11 @@ test('Une question dont l’acheteur a déjà parlé passe en dernier et renvoie
   assert.match(derniere, /Source\s: Réponse 1\.pdf/)
   assert.doesNotMatch(derniere, /Le règlement ne le dit pas|RC-demo/)
   assert.equal(html.match(/déjà répondu/g)?.length, 1)
+  assert.match(derniere, /voyez si sa réponse suffit avant/)
+  // Ses mots, quand ils se détachent de la question : la réponse se lit sans ouvrir la pièce.
+  const dite = renderToStaticMarkup(<PointsAEclaircirVue points={[visite]} date={null} onVoir={() => undefined} preparation={PREP}
+    repondues={[{ question: visite.question, document: 'Réponse 1.pdf', page: 1, extrait: 'Visite obligatoire ?', reponse: 'La visite reste facultative.' }]} />)
+  assert.match(dite.replace(/<[^>]+>/g, ''), /question proche\s: «\sLa visite reste facultative\.\s» Voyez si cela suffit avant/)
 })
 
 // ── Mission finale (10/11) : les cartes de Décider sont celles du système ──

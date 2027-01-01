@@ -6,7 +6,7 @@ import pytest
 from services import parties_annoncees
 from services.exigences_memoire import est_contenu_technique, relier_exigences
 from services.limite_pages import (
-    MAX_EXTRAIT, depassement, limite_de_pages, limite_par_chapitre, limite_retenue, pour_ces_chapitres, presentation, sans_fichiers,
+    MAX_EXTRAIT, avec_celle_du_tout, depassement, limite_de_pages, limite_par_chapitre, limite_retenue, pour_ces_chapitres, presentation, sans_fichiers,
 )
 
 GARDE, SOMMAIRE, ANNEXES = "garde", "sommaire", "annexes"
@@ -389,6 +389,45 @@ def test_les_chapitres_limites_se_disent_un_par_un():
     assert pour_ces_chapitres(lue, ()) is None and pour_ces_chapitres(None, ()) is None
     entiere = _lue("Le mémoire technique est limité à 20 pages.")
     assert pour_ces_chapitres(entiere, ()) is entiere
+
+
+CADRE_EN_DOCUMENTS = ("CADRE DE MEMOIRE TECHNIQUE\n\n1 – Méthodologie de réalisation\nLe document (10 pages A4 max) présentera la méthodologie : préparation, exécution… (20 points maximum)\n"
+                      "- Analyse des contraintes\n- Autocontrôle\n\n2 – Moyens humains et matériels\nLe document synthétique (8 pages A4 max) présentera les moyens. (20 points maximum)\n"
+                      "- Encadrement\n- Délais\n\n3 – Environnement\nLe document (5 pages A4 max) présentera les mesures envisagées.\n- Déchets\n- Bruit\n\n4 – Matériaux\n- Fiches techniques\n")
+
+
+def test_le_document_de_chaque_chapitre_n_est_pas_le_memoire():
+    """Salle de sports, janvier 2027 : « Le document (5 pages A4 max) », sous le troisième titre du cadre, limitait à 5 pages un mémoire que le
+    règlement admet à 25 ; et les deux autres ne se disaient pas."""
+    cadre = {"texte": CADRE_EN_DOCUMENTS, "source": {"type": "cadre", "document": "Cadre.docx"}, "cadre": True}
+    reglement = {"texte": "Le candidat produira un mémoire technique de 25 pages maximum (hors fiches techniques).", "source": {"type": "champ", "document": "RC.pdf"}}
+    assert limite_de_pages([cadre]) is None
+    du_tout = limite_de_pages([cadre, reglement])
+    assert (du_tout["pages"], du_tout["precision"], du_tout["source"]["document"]) == (25, "hors annexes", "RC.pdf")
+    chapitres = limite_par_chapitre(parties_annoncees.listes_du_memoire([cadre])[0]["parties"])
+    assert [c["pages"] for c in chapitres["chapitres"]] == [10, 8, 5] and chapitres["source"]["extrait"].startswith("Le document (10 pages A4 max)")
+    les_deux = avec_celle_du_tout(chapitres, du_tout)
+    assert (les_deux["pages"], les_deux["en_tout"], len(les_deux["fichiers"])) == (25, du_tout, 3)
+    assert avec_celle_du_tout(None, du_tout) is du_tout and avec_celle_du_tout(chapitres, None) is chapitres and avec_celle_du_tout(None, None) is None
+    # un plan sans ces chapitres garde celle du tout ; l'entreprise qui choisit la sienne la choisit pour le tout
+    assert pour_ces_chapitres(les_deux, ()) == du_tout
+    assert pour_ces_chapitres(les_deux, [chapitres["chapitres"][2]["id"]])["en_tout"] == du_tout
+    choisie = limite_retenue(les_deux, {"pages": 18, "dossier": 25})
+    assert (choisie["pages"], choisie["precision"], choisie["source"], choisie.get("chapitres")) == (18, "hors annexes", None, None)
+
+
+def test_un_seul_document_sous_un_titre_reste_le_memoire():
+    seul = {"texte": "CADRE DE MEMOIRE TECHNIQUE\n\n1 – Présentation\nLe document (20 pages max) présentera l'entreprise et le chantier.\n- Moyens\n- Méthodes\n",
+            "source": {"type": "cadre", "document": "Cadre.docx"}, "cadre": True}
+    assert limite_de_pages([seul])["pages"] == 20
+    assert all(limite_par_chapitre(l["parties"]) is None for l in parties_annoncees.listes_du_memoire([seul]))
+
+
+def test_celle_d_un_chapitre_mal_lue_pour_le_tout_s_efface():
+    """« Cadre de mémoire technique », puis « Moyens (3 pages maximum) » : trois pages ne sont pas le mémoire quand ses chapitres en ont onze."""
+    chapitres = {**_chapitres("Moyens : 3 pages maximum", "Méthodologie : 4 pages maximum"), "source": {"document": "Cadre.docx"}}
+    assert avec_celle_du_tout(chapitres, {"pages": 3, "source": {"document": "Cadre.docx"}}) is chapitres
+    assert avec_celle_du_tout(chapitres, {"pages": 5, "source": {"document": "RC.pdf"}})["en_tout"]["pages"] == 5     # une autre pièce : les deux valent
 
 
 def _chapitres(*titres):

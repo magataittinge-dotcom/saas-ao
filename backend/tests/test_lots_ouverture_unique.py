@@ -28,13 +28,13 @@ def test_un_classeur_dpgf_est_ouvert_une_seule_fois(tmp_path, monkeypatch):
     chemin = tmp_path / "DPGF lot 05.xlsx"
     _classeur(chemin)
     ouvertures = []
-    vrai = openpyxl.load_workbook
+    vrai = openpyxl.reader.excel.ExcelReader
 
     def compter(*a, **k):
-        ouvertures.append(a[0] if a else k.get("filename"))
+        ouvertures.append(a[0])
         return vrai(*a, **k)
 
-    monkeypatch.setattr(openpyxl, "load_workbook", compter)
+    monkeypatch.setattr("openpyxl.reader.excel.ExcelReader", compter)
     lots = lt.detect_lots_from_excel(str(chemin))
 
     assert len(ouvertures) == 1

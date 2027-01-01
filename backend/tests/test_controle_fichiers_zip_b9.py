@@ -84,7 +84,7 @@ def test_les_passages_a_completer_restants_sont_signales_avec_leur_page():
     par_fichier = {l["fichier"]: l for l in lignes if l["type"] == "a_completer"}
     pdf = par_fichier["R/02_Offre/Memoire_technique.pdf"]
     assert pdf["nombre"] == 3 and pdf["pages"] == [2, 3]
-    assert "3 passages « [À COMPLÉTER » " in pdf["texte"] and "pages 2, 3" in pdf["texte"]
+    assert "3 passages « À compléter » " in pdf["texte"] and "pages 2, 3" in pdf["texte"]
     assert par_fichier["R/01_Candidature/01_DC2.docx"]["nombre"] == 1
     assert pdf["source"] == {"type": "fichier", "fichier": "R/02_Offre/Memoire_technique.pdf"}
 

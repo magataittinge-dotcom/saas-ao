@@ -72,6 +72,15 @@ def test_une_variante_reservee_a_un_lot_est_refusee_aux_autres():
     assert vp.du_lot({"value": champ, "source": source}, "lot4")["value"] == {"autorisees": False, "sur": []}
 
 
+def test_autorisees_a_un_lot_et_rien_des_autres():
+    """Salle de sports, janvier 2027 : le lot 2 lisait « Les variantes sont autorisées », d'après une phrase qui ne parle que du lot 1."""
+    champ, source = vp.du_dossier([_piece("1.7. Variante entreprise\nLes variantes proposées par les entreprises répondant au lot 01 – Désamiantage, sont "
+                                       "autorisées pour d’autres solutions que celles indiquées au CCTP.\n")])
+    assert vp.du_lot({"value": champ, "source": source}, "lot2") == {"value": {"autorisees": None, "sur": [], "pour": ["1"]}, "source": source}
+    assert vp.du_lot({"value": champ, "source": source}, "lot1")["value"]["autorisees"] is True
+    assert vp.du_lot({"value": champ, "source": source}, None)["value"] is None
+
+
 @pytest.mark.parametrize("texte, lots", [
     ("Les variantes sont autorisées uniquement pour les lots 2 et 5.", ["lot2", "lot5"]),
     ("Les variantes sont autorisées pour le lot 3 uniquement.", ["lot3"]),

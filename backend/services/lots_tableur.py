@@ -12,6 +12,7 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tupl
 
 from services.journaux import fichier_sans_nom, motif
 from services.lecture_xls import feuilles_xls, ouvrir_xls
+from services.lecture_xlsx import ouvrir_xlsx
 from services.sans_accents import sans_accents
 from services.texte_libre import abreger
 
@@ -267,9 +268,8 @@ def _onglets_utiles(file_path: str, sheet_names: List[str], wb=None) -> Iterator
     elif path.suffix.lower() == ".xls":
         yield from ((ws.row_values(r) for r in range(ws.nrows)) for ws in feuilles_xls(wb or ouvrir_xls(path)) if ws.name in noms)
     else:                     # .xlsx, .xlsm : le même format
-        import openpyxl
         ouvert_ici = wb is None
-        wb = wb or openpyxl.load_workbook(str(path), read_only=True, data_only=True)
+        wb = wb or ouvrir_xlsx(str(path), data_only=True)
         try:
             yield from (ws.iter_rows(values_only=True) for ws in wb.worksheets if ws.title in noms)
         finally:
@@ -384,9 +384,8 @@ def detect_lots_from_excel(file_path: str) -> List[Dict]:
                 raise
 
         elif suffix == ".xlsx":
-            import openpyxl
             try:
-                wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
+                wb = ouvrir_xlsx(str(path), data_only=True)
                 sheet_names = wb.sheetnames
             except Exception as e:
                 err_str = str(e).lower()

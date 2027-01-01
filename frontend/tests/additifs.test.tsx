@@ -54,6 +54,16 @@ test('chaque fait changé, dans l’ordre où il compte : sa valeur, celle du do
   assert.deepEqual(pointsChanges({ infos_marche: { additifs: { duree_marche: par('6 mois') } }, criteres_jugement: undefined }), [], 'un fait effacé depuis ne se dit pas')
 })
 
+test('une visite de plus ne remplace pas les jours du règlement : les deux se lisent', () => {
+  const infos = { visite_site: { obligatoire: true, date: '2026-12-14' }, additifs: { 'visite_site.date': par(null, 'Une visite complémentaire est possible le lundi 14 décembre.') } } as unknown as InfosMarche
+  const champs = { visite_site: { value: { statut: 'obligatoire' as const, date: '2026-12-03', jours: ['2026-12-03', '2026-12-08', '2026-12-14'], periode: false, ajoute: '2026-12-14' }, source: null } }
+  const [point] = pointsChanges({ infos_marche: infos, criteres_jugement: undefined }, champs)
+  assert.deepEqual([point.libelle, point.valeur, point.avant], ['Date de visite ajoutée', 'lundi 14 décembre 2026', 'jeudi 3 décembre 2026, mardi 8 décembre 2026'])
+  const html = texte(renderToStaticMarkup(<ChangementsAcheteur points={[point]} exigences={[]} onVoir={() => undefined} onVoirExigences={() => undefined} />))
+  assert.match(html, /Déjà proposés\u00a0: jeudi 3 décembre 2026, mardi 8 décembre 2026/)
+  assert.doesNotMatch(html, /Avant|ne le disait pas/)
+})
+
 test('le jour et l’heure de la remise : une ligne quand un additif change les deux, l’heure seule quand le jour n’a pas bougé', () => {
   const [un, deux] = ['Additif n°1.pdf', 'Additif n°2.pdf']
   const lignes = (additifs: InfosMarche['additifs']) => pointsChanges(

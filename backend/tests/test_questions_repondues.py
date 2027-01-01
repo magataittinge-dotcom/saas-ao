@@ -52,11 +52,39 @@ def test_la_reponse_la_plus_recente_l_emporte():
     assert qr.deja_repondues([VISITE], [("Réponse 5.docx", REPONSE), ("Réponse 1.pdf", REPONSE)])[VISITE][:2] == ("Réponse 5.docx", None)
 
 
-@pytest.mark.parametrize("motif", ["a", "a ", "a?", "question ? ", "« ", "\n"])
+@pytest.mark.parametrize("motif", ["a", "a ", "a?", "question ? ", "« ", "\n", "Visite obligatoire, inscription préalable ?\nRéponse : ", "à ", "."])
 def test_un_recueil_demesure_se_lit_vite(motif):
     debut = time.perf_counter()
     qr.deja_repondues([VISITE], [("Réponses.pdf", motif * (400_000 // len(motif)))])
     assert time.perf_counter() - debut < 3
+
+
+RECUEIL = ("LOT 07 : SERRURERIE\nQuestion N°25 - 09/12/2026 :\nEst-il obligatoire de signer l'acte d'engagement au moment de la remise des offres ?\n"
+           "Réponse 14/12/2026 : \nà L’acte d’engagement doit être signé au moment de la remise des offres.\nà Le CCAP reste à l’acheteur.\nTCE \n"
+           "Question N°26 - 11/12/2026 :\nPeut-on signer l'acte à la main ?\nRéponse 14/12/2026 :\nOui\n")
+SIGNER = "Pourriez-vous préciser si l'acte d'engagement et le CCAP doivent être signés dès le dépôt de l'offre, ou seulement par le candidat retenu à la notification ?"
+
+
+def test_signer_au_depot_et_signer_a_la_remise_sont_une_meme_question():
+    """Salle de sports, janvier 2027 : l'acheteur l'avait tranché dans sa réponse 25, et Synorix proposait encore de le demander."""
+    dite = qr.deja_repondues([SIGNER], [("Questions.pdf", RECUEIL)])[SIGNER]
+    assert dite.reponse == "L’acte d’engagement doit être signé au moment de la remise des offres. Le CCAP reste à l’acheteur."
+
+
+@pytest.mark.parametrize("apres, lue", [
+    ("\nRéponse CEREMA \nLe plan montre\nles accès à conserver.\n\n\nPage 2", "Le plan montre les accès à conserver."),     # sans deux-points, jusqu'au bas de la page
+    (" Merci.\n\uf046Réponse : \n Il faut un PVC.\n- Question 3 – Bennes : combien ?", "Il faut un PVC."),                 # la case à cocher d'un formulaire Word
+    ("\nRéponse : oui\nLot 02 : VRD\nAutre chose", "oui"),
+    ("\nRéponse : " + "Les modules restent en place. " * 30, "Les modules restent en place. " * 30),                         # longue : coupée, et elle le montre
+    ("\nQuestion 2 : et le sable ?\nRéponse : du lavé.", None),                                                            # la réponse est celle d'une autre
+    ("\nRéponse : Bonjour, pouvez-vous transmettre les plans ?", None),                                                    # la question suivante, pas une réponse
+    ("\nRéponse 1 à une demande de renseignements", None),
+    ("\nLe plan montre les accès.", None),
+])
+def test_la_reponse_telle_que_l_acheteur_l_ecrit(apres, lue):
+    question = "Visite obligatoire ou recommandée ? Inscription préalable sur l'un des créneaux ?"
+    dite = qr.deja_repondues([VISITE], [("Réponse.docx", question + apres)])[VISITE].reponse
+    assert dite == lue or (len(lue) > qr.MAX_REPONSE >= len(dite) and dite.endswith("…") and lue.startswith(dite[:-1]))
 
 
 def _projet(db, org_id, pid=PID, points=(DELAI, VISITE)):
@@ -77,7 +105,8 @@ def test_la_route_les_dit_des_que_la_reponse_est_deposee(client, db_session, tes
     _depose(db_session, "Réponse au lot 5.pdf", REPONSE, lots=["lot5"])
     assert lire() == []                                                  # ni le règlement, ni ce qui répond sur un autre lot
     _depose(db_session, "Réponse 1.pdf", REPONSE)
-    assert [(r["question"], r["document"], r["page"]) for r in lire()] == [(VISITE, "Réponse 1.pdf", 1)]
+    assert [(r["question"], r["document"], r["page"], r["reponse"]) for r in lire()] == [
+        (VISITE, "Réponse 1.pdf", 1, "La visite est très fortement recommandée pour le lot 1.")]
 
 
 def test_sans_question_preparee_rien(client, db_session, test_org):

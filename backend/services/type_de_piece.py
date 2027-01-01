@@ -157,7 +157,8 @@ _INFORMATIONS = _regles(
                    r"| etudes? (?:hydro ?)?geo\w* | itv | inspections? (?:tele(?:visuelles?|visees?)|video) "
                    r"| (?:reperages?|rapports?|dossiers?|constats?) (?:\w+ ){0,3}(?:amiante|plomb) | (?:reperages?|amiante|plomb) avant "),
     ("cctp", r" notices? (?:descriptives?|techniques?) (?:des? |du )?(?:travaux|ouvrages?|lots?) "),
-    ("notice", r" notices? | etudes? (?:thermiques?|energetiques?|acoustiques?|hydrauliques?|d eclairement|(?:de )?(?:stabilite|desenfumage)) "),
+    ("notice", r" notices? | etudes? (?:thermiques?|energetiques?|acoustiques?|hydrauliques?|d eclairement|(?:de )?(?:stabilite|desenfumage)) "
+               r"| rt (?:thermiques?|existante?|20\d\d) | re ?20\d\d | reglementation (?:thermique|environnementale) "),
     # « 2649082380.264901RDT02-20261207.pdf », « RE_DT.58112903.1.envoi.pdf », « RDT.pdf », « GRDF.pdf » : les récépissés des concessionnaires
     ("dt", r"^ (?:\d+ )*dt (?:[a-z]{3}|$)|^ (?:\d+ )*rdt |^ (?:grdf|enedis|erdf) $| \d+r(?:dt|dict)\d\d |^ re (?:dt|dict) \d"),
     ("planning", r" plannings? "),
@@ -184,7 +185,7 @@ _PLANS = _regles(("plan", r" plans? | (?:pieces?|documents?|dossiers?|carnets?) 
                           r"| arch ?\d| el\d| r \d |zoom| rez.{0,4}de.{0,4}chaussee | profils? "))
 _DESSINS = _regles(
     ("plan", r" (?:coupes?(?! feu )|facades?|niveaux?|etages?|elevations?|implantations?|localisations?) "
-             r"| synoptiques? | schemas? (?!directeurs? |(?:d )?organisation )"
+             r"| (?:propositions?|projets?|principes?|exemples?) (?:de |du )?pic | synoptiques? | schemas? (?!directeurs? |(?:d )?organisation )"
              r"| details? (?!(?:financier|(?:de l |des |du |de |d )?(?:prix|couts?|quantites?|calculs?|offres?|notes?|notation)))"),
     ("rc", r" rdc "))                                                     # « RDC.pdf » ; un rez-de-chaussée porte un mot de plan
 # « Répartition CCTP - Niv 1.pdf » : un plan d'étage qui dit quel cahier traite chaque pièce, pas un cahier.
@@ -195,6 +196,9 @@ _DOSSIER = re.compile(
 # Les prescriptions d'un ouvrage du lot, que son titulaire doit suivre comme son CCTP : « Cahier des charges fonctionnel SSI - Lot 7.pdf ». Sans
 # lot, rien ne dit à qui il s'adresse.
 _CAHIER_D_UN_LOT = re.compile(r" cahiers? (?:des? )?charges? (?!(?:\w+ ){0,2}(?:cession|lotissement|bim|doe|dao|cao|dwg) )")
+# Celle d'un chantier propre, vert ou à faibles nuisances fixe des obligations à chaque entreprise (tri des déchets, horaires, pénalités) : elle se
+# lit avec les clauses techniques de tous les lots. À signer ou à compléter, c'est une pièce à rendre : le client le dit.
+_CHARTE_DE_CHANTIER = re.compile(r" chartes? (?:\w+ ){0,3}chantiers? (?!(?:.* )?(?:a|pour) (?:completer|remplir|renseigner|signer) )")
 _CDC = re.compile(r"^ (?:\d+ )*cdc(?: (?:lots? ?)?\d+| v\d+)* $")
 
 
@@ -215,7 +219,8 @@ def d_apres_le_nom(nom: str, dossiers: Sequence[str] = ()) -> str:
     trouve, mots = _d_apres_ses_mots(nom), en_mots(nom)
     if dossiers and (trouve == "autre" or trouve == "cadre_reponse" and _SIGLE_DU_CADRE.search(mots) and "information" in map(d_apres_un_dossier, dossiers)):
         trouve = _d_apres_ses_dossiers(nom, dossiers)
-    if trouve == "autre" and not est_tableur(nom) and _CAHIER_D_UN_LOT.search(mots) and any(map(lots_cites, (nom, *dossiers))):
+    if trouve == "autre" and not est_tableur(nom) and (_CHARTE_DE_CHANTIER.search(mots) or (
+            _CAHIER_D_UN_LOT.search(mots) and any(map(lots_cites, (nom, *dossiers))))):
         trouve = "cctp"
     if trouve == "autre" and not est_tableur(nom) and not _DES_TRAVAUX.search(mots):
         trouve = _premier(mots, _DESSINS) or "autre"
@@ -304,8 +309,8 @@ def _d_apres_ses_dossiers(nom: str, dossiers: Sequence[str]) -> str:
     """Le type que dit le plus proche qui en dit un. Des clauses et des prix, seulement juste dessous, ou dans le dossier d'un lot :
     « CCTP/Fiches techniques/Pompe.pdf » n'est pas un CCTP."""
     mots = en_mots(nom)
-    # Une charte graphique, BIM ou DOE range ses gabarits et ses nomenclatures dans « Annexes » ; celle d'un chantier propre oblige l'entreprise,
-    # comme une fiche qu'elle remplit.
+    # Une charte graphique, BIM ou DOE range ses gabarits et ses nomenclatures dans « Annexes » ; un suivi de chantier ou une fiche à remplir
+    # obligent l'entreprise.
     if "information" in map(d_apres_un_dossier, dossiers):
         return "autre" if _OBLIGE.search(mots) else "information"
     dessous = not cite_une_annexe(mots)

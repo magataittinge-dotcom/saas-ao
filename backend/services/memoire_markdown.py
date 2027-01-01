@@ -271,6 +271,16 @@ def _titre(ligne: str) -> tuple[int, str] | None:
     return niveau, brut[niveau:].strip().rstrip("#").strip()
 
 
+_TITRE_EN_FIN_DE_LIGNE = re.compile(r"(?<=[.:;!?…»)\]]) +(#{2,6} +[^#|\n]{2,120})$")
+
+
+def titres_a_la_ligne(texte: str) -> str:
+    """« … est vérifiée. ### Eau potable » : l'IA a oublié d'aller à la ligne, et les dièses s'imprimaient. L'intertitre prend la sienne."""
+    if "#" not in texte:
+        return texte
+    return "\n".join(ligne if ligne.lstrip().startswith(("|", "#")) else _TITRE_EN_FIN_DE_LIGNE.sub(r"\n\n\1", ligne) for ligne in texte.split("\n"))
+
+
 def en_clair(ligne: str) -> str:
     """Une ligne du mémoire telle qu'elle se lit dans le Word : sans ses signes de titre, de liste, de tableau ni d'emphase."""
     titre, liste = _titre(ligne), _PUCE.match(ligne) or _NUM.match(ligne)

@@ -236,6 +236,27 @@ def test_pour_le_compte_de_qui_on_ne_le_devine_pas(forme, ecrit, champs):
     assert lues.a_renseigner == champs
 
 
+@pytest.mark.parametrize("forme, ecrit", [("SARL", "SARL Menuiserie Dupont"), ("Entrepreneur individuel", POINTS), ("", POINTS)])
+def test_les_deux_statuts_sur_deux_lignes_puis_ce_qui_suit(forme, ecrit):
+    """« Agissant ☐ Pour mon compte ☐ Pour le compte de : » n'est pas un compte bancaire : l'adresse et le SIRET, dessous, sont les siens."""
+    blocs = (f"Nom de l'entreprise : {POINTS}", f"Désignation du signataire du marché : {POINTS}", "CONTRACTANT UNIQUE", f"Je soussigné (nom, prénoms) : {POINTS}",
+             "Agissant\t☐ Pour mon compte", f"☐ Pour le compte de : {POINTS}", f"Adresse du siège social et téléphone : {POINTS}", f"SIRET : {POINTS}",
+             "CO-CONTRACTANTS GROUPÉS", "Nous, co-traitants soussignés :", f"☐ Agissant pour le compte de : {POINTS}", f"SIRET : {POINTS}")
+    lues = _lignes(*blocs, qui={**SOCIETE, "forme": forme})
+    assert lues[1] == "Désignation du signataire du marché : Camille Martin" and lues[3] == "Je soussigné (nom, prénoms) : Camille Martin"
+    assert lues[5] == f"☐ Pour le compte de : {ecrit}"
+    assert lues[6].startswith("Adresse du siège social et téléphone : 12 rue des Tilleuls 56100 Lorient") and POINTS not in lues[7]
+    assert lues[10:] == [f"☐ Agissant pour le compte de : {POINTS}", f"SIRET : {POINTS}"]
+    vides = fp.encore_vides(_word(*lues[:5], f"☐ Pour le compte de : {POINTS}", *lues[6:]), _word(*blocs))
+    assert vides == []                                              # qui agit pour son propre compte laisse cette ligne
+
+
+def test_l_attestation_de_visite_nomme_l_entreprise_pas_le_visiteur():
+    phrase = f"Monsieur / Madame {POINTS} de l’entreprise %s a pris connaissance sur place des spécificités du site."
+    assert _lignes(phrase % POINTS, f"Visite effectuée avec {POINTS}", attestation=True) == [
+        phrase % "SARL Menuiserie Dupont", f"Visite effectuée avec {POINTS}"]
+
+
 def test_une_seule_ligne_pour_les_deux_statuts_ne_ferme_pas_les_suivantes():
     assert _lignes("Je soussigné,\t\tFonction : ", "Agissant pour mon propre compte ou pour le compte de ___________", f"Adresse du siège : {POINTS}",
                    f"Engage la société {POINTS} sur la base de son offre")[1:] == [

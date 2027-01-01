@@ -11,10 +11,10 @@ import { lire, sansCommentaires } from './outils/sources'
 const REGLE = { type: 'regle' as const, texte: 'Prérequis techniques de la plateforme e-marchespublics.com (version du 25/09/2014), point 9', url: 'https://e-marchespublics.com/prerequis' }
 const LIGNES: LigneControle[] = [
   { type: 'a_completer', libelle: 'À relire', fichier: 'Reponse_AO_essai/02_Offre/Memoire_technique.pdf',
-    texte: '12 passages « [À COMPLÉTER » restent dans le mémoire : complétez-les à l’étape Rédiger avant le dépôt.',
+    texte: '12 passages « À compléter » restent dans le mémoire : complétez-les à l’étape Rédiger avant le dépôt.',
     source: { type: 'memoire', fichier: 'Reponse_AO_essai/02_Offre/Memoire_technique.pdf' }, nombre: 12, pages: [] },
   { type: 'a_completer', libelle: 'À relire', fichier: 'Reponse_AO_essai/01_Candidature/DC1_essai.pdf',
-    texte: '2 passages « [À COMPLÉTER » restent (pages 1, 3) : complétez-les avant le dépôt.',
+    texte: '2 passages « À compléter » restent (pages 1, 3) : complétez-les avant le dépôt.',
     source: { type: 'fichier', fichier: 'Reponse_AO_essai/01_Candidature/DC1_essai.pdf' }, nombre: 2, pages: [1, 3] },
   { type: 'chemin', libelle: 'À relire', fichier: 'Reponse_AO_essai/01_Candidature/Un_nom_tres_long.pdf',
     texte: 'Chemin de 162 caractères : certaines plateformes n’acceptent pas plus de 150 caractères.', source: REGLE },

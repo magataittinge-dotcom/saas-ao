@@ -295,7 +295,7 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
     """La visite du site : obligatoire si l'analyse, un additif ou une pièce du dossier le dit ; la manquer fait écarter l'offre. Elle a toujours une
     valeur (« non mentionnée » en est une), et une source quand une pièce en parle. `jours` : le règlement en propose plusieurs ; `sans` : les
     périodes où il n'en organise aucune ; `exigee_pour` : les seuls lots pour qui il l'exige, quand celui-ci n'en est pas ;
-    `heures` : celle de chaque jour, quand le règlement l'écrit ; `limites` : jusqu'à quand elle se demande, s'annonce (sans délai : « sur
+    `heures` : celle de chaque jour, quand le règlement l'écrit ; `ajoute` : celui de plus qu'un additif ouvre ; `limites` : jusqu'à quand elle se demande, s'annonce (sans délai : « sur
     inscription »), et se fait. `conseillee`, `compte` : ce que l'acheteur en a répondu à un candidat, pour ce lot, quand aucune pièce n'écrit qu'elle est obligatoire."""
     from services import additifs, date_questions, visite
     dite = infos.get("visite_site") or {}
@@ -333,6 +333,9 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
             valeur |= {"date": proposes.dates[0].isoformat(), "jours": [j.isoformat() for j in proposes.dates], "periode": proposes.periode}
         if heures := visite.heures_au_reglement(docs, jour, proposes.dates or (jour_dit,)):
             valeur["heures"] = {j.isoformat(): dite for j, dite in sorted(heures.items())}
+    elif jour_dit and (autres_jours := [j for j in visite.s_ajoutent(deplacee["excerpt"], docs, jour) if j != jour_dit]):
+        tous = [j.isoformat() for j in sorted({*autres_jours, jour_dit})]
+        valeur |= {"date": tous[0], "jours": tous, "periode": False, "ajoute": jour_dit.isoformat()}
     if sans and statut in ("obligatoire", "facultative"):
         valeur["sans"] = [[a.isoformat(), b.isoformat()] for a, b in sans]
     if statut in ("obligatoire", "facultative"):

@@ -41,6 +41,13 @@ test('le règlement veut le numéro du lot dans les noms : le contenu du dossier
   assert.doesNotMatch(ecran(undefined, { pieces_zip }), /numéro du lot est dans/)
 })
 
+test('le règlement nomme les pièces et l’archive : le contenu du dossier dit les deux', () => {
+  const pieces_zip = [{ dossier: '02_Offre', nom: '2.1_Acte_d_engagement_MACONS.pdf', genre: 'rempli', document_projet_id: null }]
+  const html = ecran(undefined, { pieces_zip, naming_convention: '{piece}_{entreprise}', naming_archive: true }).replace(/<[^>]+>/g, '')
+  assert.match(html, /Pièces nommées selon le .*RC.*: Pièce_Entreprise\. L’archive porte votre numéro SIREN, comme le règlement le demande\./)
+  assert.doesNotMatch(ecran(undefined, { pieces_zip }), /SIREN|nommées selon/)
+})
+
 test('le règlement n’admet pas Word : le contenu du dossier dit que ces pièces partent en PDF, avec sa phrase', () => {
   const html = ecran(undefined, { sans_word: 'Les formats admis sont les suivants : .pdf et .xls.' })
   assert.match(html, />Word n’est pas dans les formats admis\s: vos pièces Word partent en PDF\. Règlement\s: «\sLes formats admis sont les suivants\s: \.pdf et \.xls\.\s»</)

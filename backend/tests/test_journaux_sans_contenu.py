@@ -276,7 +276,6 @@ def test_un_tableur_casse_ne_donne_pas_son_nom(journal, depot, extension):
 
 
 def test_un_tableur_protege_ou_disparu_ne_donne_pas_son_nom(journal, depot, monkeypatch):
-    import openpyxl
     from services.lots_tableur import detect_lots_from_excel
     chemin = depot(b"", ".xlsx")
     with zipfile.ZipFile(chemin, "w") as archive:
@@ -284,7 +283,7 @@ def test_un_tableur_protege_ou_disparu_ne_donne_pas_son_nom(journal, depot, monk
 
     def _protege(*a, **k):
         raise ValueError(f"{SECRET} : password required")
-    monkeypatch.setattr(openpyxl, "load_workbook", _protege)
+    monkeypatch.setattr("openpyxl.reader.excel.ExcelReader", _protege)
     assert detect_lots_from_excel(str(chemin))[0]["id"] == "!!"
     chemin.unlink()
     assert detect_lots_from_excel(str(chemin)) == []

@@ -256,7 +256,8 @@ def consigne_de_longueur(longueur: Longueur) -> str:
         return (f"{notes}. L'acheteur fixe {'ces limites' if len(longueur.notes) > 1 else 'cette limite'}. La consigne de l'appel donne à chaque partie "
                 "son nombre de mots : il remplace toute autre taille écrite dans les consignes générales et les référentiels.")
     chapitres = " ; ".join(f"{accord(c['pages'], 'page', 'pages')} au plus pour le chapitre « {c['nom']} »" for c in limite.get("chapitres") or ())
-    dite = chapitres or f"{limite['pages']} pages au plus pour tout le mémoire{', ' + limite['precision'] if limite['precision'] else ''}"
+    tout = limite.get("en_tout") or (None if chapitres else limite)
+    dite = " ; ".join(filter(None, (chapitres, tout and f"{tout['pages']} pages au plus pour tout le mémoire{', ' + tout['precision'] if tout['precision'] else ''}")))
     dite += f" ; {notes}" if notes else ""
     qui = ("L'entreprise a choisi cette longueur." if not limite["source"] else
            f"L'acheteur conseille {'ces longueurs' if chapitres else 'cette longueur'}." if limite["conseil"] else

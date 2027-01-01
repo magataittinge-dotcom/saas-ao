@@ -136,6 +136,19 @@ async def test_les_unites_s_ecrivent_pareil_dans_toutes_les_parties(monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_un_intertitre_au_bout_d_une_phrase_prend_sa_ligne(monkeypatch):
+    """« … est vérifiée. ### Eau potable » s'imprimait avec ses dièses dans le document remis."""
+    gen = MemoireGenerator()
+
+    def colle(**kwargs):
+        corps = json.loads(corps_reponse(kwargs["messages"][0]["content"][-1]["text"]))
+        return _FakeStream(json.dumps({cle: "La nature du déchet est vérifiée. ### Eau potable\n\nUn compteur." for cle in corps}))
+    monkeypatch.setattr(gen.client.messages, "stream", colle)
+    redige = await _run(gen)
+    assert set(redige["partie_a"].values()) == {"La nature du déchet est vérifiée.\n\n### Eau potable\n\nUn compteur."}
+
+
+@pytest.mark.asyncio
 async def test_caching_preserved_dynamic_block_cached(monkeypatch):
     gen = MemoireGenerator()
     side_effect, calls = _build_side_effect()

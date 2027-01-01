@@ -528,7 +528,7 @@ def _cle(lue: Classification) -> Optional[str]:
     if lue.canonical_type not in ("autre", EXTRAIT):
         return lue.canonical_type
     nom = _nom_seul(lue.label)
-    commun = next((dit for motif, dit in _LES_MEMES if motif.fullmatch(nom)), nom)
+    commun = "ses modifications" if demandees.ses_modifications(lue.label) else next((dit for motif, dit in _LES_MEMES if motif.fullmatch(nom)), nom)
     return f"autre:{_sans_accord(commun)}" if lue.quand else None
 
 
@@ -544,7 +544,7 @@ _CV = re.compile(r"(?:c ?v|curriculums?(?: vitaes?)?)(?: (?:intervenants?|equipe
 # « … des salariés étrangers » au règlement, « … soumis à autorisation de travail » au CCAP : la liste de l'article D. 8254-2 du code du travail.
 _SALARIES_ETRANGERS = re.compile(r"listes? (?:nominatives? )?(?:salaries|travailleurs|personnels?|employes) etrangers?(?: (?:qu il emploie|employes|soumis|autorisation|a|travail|prevue?s?|article|code|\d+|r))*")
 _LES_MEMES = ((_FICHES_TECHNIQUES, "fiches techniques"), (_TRADUCTION, "traduction"), (_CV, "cv"), (_SALARIES_ETRANGERS, "salaries etrangers"))
-_PETITS_MOTS = re.compile(r"\b(?:l|d|le|la|les|de|du|des|un|une|et|ou|en|au|aux|sur)\b|[^a-z0-9]+")
+_PETITS_MOTS = re.compile(r"\b(?:l|d|le|la|les|de|du|des|un|une|et|ou|en|au|aux|sur|ses|son|sa|leurs?)\b|[^a-z0-9]+")
 
 
 def _annexes(nom: str) -> set[str]:

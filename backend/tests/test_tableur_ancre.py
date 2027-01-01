@@ -205,7 +205,7 @@ def test_bombe_de_decompression_refusee_avant_ouverture(fichier, monkeypatch):
 
     def pas_ouvert(*a, **k):
         raise AssertionError("openpyxl ne doit pas être appelé")
-    monkeypatch.setattr(openpyxl, "load_workbook", pas_ouvert)
+    monkeypatch.setattr("openpyxl.reader.excel.ExcelReader", pas_ouvert)
     with pytest.raises(ArchiveDemesuree):
         _ancre(fichier(_bombe_xlsx()), "Mur de soutènement en béton")
 

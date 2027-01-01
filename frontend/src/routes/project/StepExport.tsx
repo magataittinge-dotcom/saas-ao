@@ -89,6 +89,7 @@ interface ExportDetail {
   naming_convention: string | null
   /** Le nombre de caractères que le règlement accorde au nom d'un fichier. */
   naming_longueur?: number | null
+  naming_archive?: boolean
   naming_lot?: boolean
   sans_word?: string | null
 }
@@ -268,6 +269,11 @@ export default function StepExport({ project }: Props) {
   }
 
   // ── Viewable documents for the DocumentViewer ────────────────────────────
+  const reglesDeNom = detail && [
+    !detail.naming_convention && detail.naming_lot && 'Le numéro du lot est dans chaque nom, comme le règlement le demande.',
+    !detail.naming_convention && detail.naming_longueur && `Noms de ${detail.naming_longueur} caractères au plus, comme le règlement le demande.`,
+    detail.naming_archive && 'L’archive porte votre numéro SIREN, comme le règlement le demande.',
+  ].filter(Boolean).join(' ')
   const viewableDocs: ViewableDocument[] = useMemo(() => {
     if (!detail) return []
     // Documents remplis du ZIP : la visionneuse montre les PDF et les images (un Word, un tableur se téléchargent sur leur ligne)
@@ -530,10 +536,10 @@ export default function StepExport({ project }: Props) {
         {/* ── Contenu du dossier : exactement ce qui part ── */}
         <SectionEtape
           titre="Contenu du dossier"
-          description={detail.naming_convention
-            ? <>Pièces nommées selon le <Sigle code="RC" />&nbsp;: {detail.naming_convention.replace('{lot}', 'Lot').replace('{entreprise}', 'Entreprise').replace('{piece}', 'Pièce')}</>
-            : [detail.naming_lot && 'Le numéro du lot est dans chaque nom, comme le règlement le demande.',
-               detail.naming_longueur && `Noms de ${detail.naming_longueur} caractères au plus, comme le règlement le demande.`].filter(Boolean).join(' ') || undefined}
+          description={(detail.naming_convention || reglesDeNom) && <>
+            {detail.naming_convention && <>Pièces nommées selon le <Sigle code="RC" />&nbsp;: {detail.naming_convention.replace('{lot}', 'Lot').replace('{entreprise}', 'Entreprise').replace('{piece}', 'Pièce')}. </>}
+            {reglesDeNom}
+          </>}
         >
           {detail.sans_word && <p className="mb-3 text-sm text-fg-2">Word n’est pas dans les formats admis&nbsp;: vos pièces Word partent en PDF. Règlement&nbsp;: «&nbsp;{espacesFr(detail.sans_word)}&nbsp;»</p>}
           {/* B9 — les fichiers à relire avant le dépôt (jamais bloquant ; rien à relire : rien à l'écran) */}

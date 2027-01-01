@@ -202,7 +202,7 @@ def _ligne_a_completer(chemin: str, comptes: tuple[int, ...]) -> Optional[dict]:
     if not total:
         return None
     numeros = [i + 1 for i, n in enumerate(comptes) if n] if chemin.lower().endswith(".pdf") else []
-    texte = f"{total} passage{'s' if total > 1 else ''} « [À COMPLÉTER » "
+    texte = f"{total} passage{'s' if total > 1 else ''} « À compléter » "
     texte += "reste" if total == 1 else "restent"
     if numeros:
         texte += f" (page{'s' if len(numeros) > 1 else ''} {', '.join(str(n) for n in numeros)})"
@@ -273,7 +273,7 @@ def ligne_memoire(chemin: str, passages: int) -> Optional[dict]:
     de l'export Word (``docx_exporter.compter_passages_a_completer``)."""
     if passages <= 0:
         return None
-    texte = (f"{passages} passage{'s' if passages > 1 else ''} « [À COMPLÉTER » "
+    texte = (f"{passages} passage{'s' if passages > 1 else ''} « À compléter » "
              f"{'reste' if passages == 1 else 'restent'} dans le mémoire : complétez-les à l’étape Rédiger "
              "avant le dépôt.")
     return _ligne("a_completer", chemin, texte, {"type": "memoire", "fichier": chemin}, nombre=passages, pages=[])

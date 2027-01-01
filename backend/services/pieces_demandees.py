@@ -42,7 +42,19 @@ def piece_lue(valeur: Any) -> dict:
         code = "autre"                              # une ISO 9001 n'est pas une Qualibat : chacune a sa ligne
     return {"type": code if code in CODES else "autre", "nom": nom or None,
             "quand": ATTRIBUTION if _mot(valeur.get("quand")) == ATTRIBUTION else DEPOT,
-            "si": condition if condition in CONDITIONS else None}
+            "si": condition if condition in CONDITIONS else AUTRE_CONDITION if ses_modifications(nom) else None}
+
+
+# « Note explicative des modifications ou compléments au dossier », « Modifications proposées, avec leurs justifications » : à joindre par la seule
+# entreprise qui en propose.
+_LIENS = r"(?:\W|\b(?:ou|et|au|aux|du|de|d|des|la|le|les|ses|leurs?|avec|eventuel(?:le)?s?|justifi\w+|explica\w+|propose\w*|juge\w*|utiles?|necessaires?|apporte\w*|souhaite\w*|dossier|dce|cctp|projet|marche)\b)*"
+_MODIFICATIONS = r"(?:modifications?|complements?|adaptations?|derogations?)"
+_SES_MODIFICATIONS = re.compile(rf"\W*(?:(?:une?|la|les?) )?(?:(?:notes?|notices?|listes?|descriptifs?|justificatifs?)\b(?: (?:explicatives?|justificatives?|detaillees?))*)?{_LIENS}"
+                                rf"{_MODIFICATIONS}(?:{_LIENS}{_MODIFICATIONS})*{_LIENS}")
+
+
+def ses_modifications(nom: str) -> bool:
+    return bool(re.search(r"modification|adaptation|derogation", dit := fond(nom)) and _SES_MODIFICATIONS.fullmatch(dit))
 
 
 # « Note de phasage de la reprise en sous-œuvre, avec ses croquis » : le texte du mémoire n'a pas ces croquis.

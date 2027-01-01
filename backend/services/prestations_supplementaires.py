@@ -28,10 +28,15 @@ _OBLIGE = r"(?:obligat\w+|imperati\w+|doi(?:t|vent)|devr(?:a|ont)|tenue?s?\s+de|
 _IMPOSE = re.compile(rf"\b{_OBLIGE}\b")
 _REPONDRE = re.compile(r"\b(?:obligatoires?|candidats?|soumissionnaires?|entreprises?|concurrents?|offres?|propos\w+|repon\w+|chiffr\w+)\b")
 _NIE = re.compile(rf"\b(?:pas|aucune?|ni|nullement|non|sans)\b[^,;]{{0,80}}?\b{_OBLIGE}\b|\b{_OBLIGE}\s+(?:pas|en\s+aucun)\b|\ba l.\s?initiative\b|\bfacultati|\blibre")
+_SI_RETENUES = re.compile(r"\bsi\b[^.;]{0,80}\bretenue?s?\b")         # comment le prix se note, « si plusieurs variantes imposées sont retenues » : rien d'imposé
 _ECARTE = re.compile(r"\b(?:elimin|irregul|irrecev|rejet|ecarte|non conforme)")
 # Le titre de l'article suivant : « 1-8. Visites », « 2.5 - Développement durable », « ARTICLE 6. ». Une ligne du tableau des lots
 # (« 04 - 913 26 99 PSE 1 », « 04 PSE 6 Serrurerie ») n'en est pas un.
 _TITRE = re.compile(r"^[ \t]{0,8}(?:article\s+[\divx]+\b|\d{1,2}(?:[.-]\d{1,2})+\.?\s*[-–—:]?\s*[a-z]|\d{1,2}\s?[.)]\s?[-–]?\s*[a-z])(?![^\n]*\bpse\b)", re.M)
+# « 1.6. PSE imposées », seul sur sa ligne : les prestations listées dessous le sont, sans autre phrase.
+_TITRE_QUI_IMPOSE = re.compile(r"[^\w\n]{0,8}(?:(?:article\s+)?\d{1,2}(?:[.-]\d{1,2})*\.?\s*[-–—:)]?\s*)?(?:les\s+)?(?:prestations?\s+supplementaires?(?:\s+eventuelles?)?"
+                               r"(?:\s*\(?pse\)?)?|p\.?s\.?e\.?|variantes?)\s+(?:imposee?s?|exigee?s?|obligatoires?)\s*:?\s*")
+_FIN_D_AVANT = re.compile(r"^\s*$|[.:;!?)]\s*$|\n[^\S\n]*\n\s*$")           # sinon, la fin d'une phrase coupée : « pour chacune des / variantes exigées »
 _NUMERO = r"\d{1,2}(?:[-.]\d{1,2})?\b(?![-.]\d)"                                      # « 2 », « 10-1 » : la première du lot 10
 _CODE = re.compile(rf"\bp\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?({_NUMERO})")
 _VARIANTE_NOMMEE = re.compile(r"^\W{0,4}variantes?(?:\s+(?:exigee?|imposee?|obligatoire))?\s*(?:n\s?[°o]?\s?)?(\d{1,2})?\s*[:–—-]\s*(?=[^\W\d_])")
@@ -91,18 +96,22 @@ def du_dossier(pieces: Iterable, citees: re.Pattern = _CITEES) -> tuple[Optional
             continue
         t = Texte(texte)
         for m in islice(citees.finditer(t.plie), _REGARDEES):
-            if ligne_de_sommaire(t.lignes(t.brut.rfind("\n", 0, m.start()) + 1, 1)[0]):
+            ligne = t.lignes(t.brut.rfind("\n", 0, m.start()) + 1, 1)[0]
+            if ligne_de_sommaire(ligne):
                 continue
-            if not _IMPOSE.search(t.plie, max(0, m.start() - 3 * _A_COTE), m.end() + 3 * _A_COTE):      # sans reconstituer sa phrase
+            premiere = _sous_un_titre(t, ligne)
+            if not premiere and not _IMPOSE.search(t.plie, max(0, m.start() - 3 * _A_COTE), m.end() + 3 * _A_COTE):      # sans reconstituer sa phrase
                 continue
             phrase = phrase_entiere(t, m.start(), m.end())[0]
-            if not _imposee(phrase, citees):
+            if not premiere and not _imposee(phrase, citees):
                 continue
             titre = _TITRE.search(t.plie, m.end(), m.end() + _SECTION)
             debut, fin = t.plie.rfind("\n", 0, m.start()) + 1, titre.start() if titre else m.end() + _SECTION
-            lues = _variantes(t, debut, fin) if citees is _VARIANTES else _prestations(t, debut, fin) or _des_cahiers(pieces)
+            lues = _variantes(t, debut, fin) if citees is _VARIANTES else _prestations(t, debut, fin)
+            if citees is not _VARIANTES and (not lues or premiere):         # la liste d'un titre n'empêche pas le cahier d'un autre lot d'en avoir
+                lues += [une for une in _des_cahiers(pieces) if not lues or une["lot"] not in {None, *(dite["lot"] for dite in lues)}]
             return ({"prestations": lues, "ecartee": bool(_ECARTE.search(t.plie, debut, fin))},
-                    {"document": piece.file_name, "page": None, "excerpt": _sans_la_liste(phrase, citees)})
+                    {"document": piece.file_name, "page": None, "excerpt": premiere or _sans_la_liste(phrase, citees)})
     return None, None
 
 
@@ -142,10 +151,18 @@ def noms(champ: Optional[dict], lot: Optional[str]) -> Optional[list[str]]:
     return [" : ".join(dit for dit in (p.get("code"), p.get("nom")) if dit) for p in (siennes or {}).get("prestations") or []]
 
 
+def _sous_un_titre(t: Texte, ligne) -> Optional[str]:
+    """« PSE 01-01 : LOT 01 - Déconstruction », première ligne sous « 1.6. PSE imposées » ; None si ce n'est pas un titre, ou s'il ne liste rien."""
+    if not _TITRE_QUI_IMPOSE.fullmatch(ligne.plie) or not _FIN_D_AVANT.search(t.plie, max(0, ligne.debut - _A_COTE), ligne.debut):
+        return None
+    dessous = next((l for l in t.lignes(ligne.fin + 1, _EXTRAIT) if l.plie.strip()), None)
+    return dessous.brut.strip() if dessous and (_CODE.search(dessous.plie) or _VARIANTE_NOMMEE.match(dessous.plie)) else None
+
+
 def _imposee(phrase: str, citees: re.Pattern) -> bool:
     """L'obligation est écrite à côté d'elles ; un tableau de garde (« PSE : définies par lot… Visite : obligatoire ») ne la dit pas."""
     dite = fond(phrase)
-    if not _REPONDRE.search(dite) or _NIE.search(dite):
+    if not _REPONDRE.search(dite) or _NIE.search(dite) or _SI_RETENUES.search(dite):
         return False
     citations = [m.span() for m in citees.finditer(dite)]
     obligations = [(a, b) for a, b in (m.span() for m in _IMPOSE.finditer(dite)) if not any(d <= a and b <= f for d, f in citations)]    # « exigées »

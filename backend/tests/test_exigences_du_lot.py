@@ -11,7 +11,7 @@ from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
 from models.memoire import MemoireTechnique
 from models.notification import Notification
-from models.project import Project
+from models.project import Project, ProjectDocument
 from services.exigences import exigences_pour_memoire
 from services.exigences_du_lot import criteres_du_lot, du_lot, question_du_lot, texte_du_lot
 from services.lots_cites import EnTete, en_tete
@@ -214,3 +214,17 @@ def test_ce_que_dit_le_cahier_du_lot_n_est_pas_ecarte_par_la_demande_d_un_autre(
     _remplacer(ao, "CCTP lot 1.pdf", f"CCTP du lot 1.\nArticle 11 : {demande}")
     _analyser(client, "lot1")
     assert [e.lot for e in ao.query(ComplianceItem).filter(ComplianceItem.source_excerpt.like("Article 11%"))] == ["_commun", "lot1"]
+
+
+def test_les_reponses_de_l_acheteur_aux_autres_lots_ne_s_y_melent_pas(db_session, test_org):
+    """Salle de sports, janvier 2027 : trente-six réponses de l'acheteur, lues aussi pour le lot 2, y mettaient quarante exigences des dix autres."""
+    lots = [{"id": f"lot{n}", "nom": f"Lot {n} — {nom}"} for n, nom in ((1, "Désamiantage"), (2, "Terrassements"), (9, "Chauffage"))]
+    db_session.add(Project(id="ao-rep", organization_id=test_org.id, name="AO", selected_lot="lot2", lots_detectes=lots))
+    db_session.add_all(ProjectDocument(id=f"p{n}", project_id="ao-rep", type=type_, file_url="x", file_name=nom, related_lots=siens) for n, (type_, nom, siens) in enumerate((
+        ("additif", "Questions.pdf", ["all"]), ("cctp", "CCTP LOT 02.pdf", ["2"]))))
+    db_session.add_all(ComplianceItem(project_id="ao-rep", lot=lot, category="technique", exigence_text=texte, source_document=piece) for lot, texte, piece in (
+        ("lot2", "Lot 09 : fixer le caisson sur la paroi", "Questions.pdf"), ("lot2", "Lot 02 : planéité de 6 mm sous la règle de 3 m", "Questions.pdf"),
+        ("lot2", "Les lots 01 et 02 sont exclus du compte prorata", "Questions.pdf"), ("lot2", "Lot 09 : laisser libre la tranchée du réseau de chaleur", "CCTP LOT 02.pdf")))
+    db_session.commit()
+    dites = {e.exigence_text[:12] for e in exigences_pour_memoire(db_session, db_session.get(Project, "ao-rep"))}
+    assert dites == {"Lot 02 : pla", "Les lots 01 ", "Lot 09 : lai"}

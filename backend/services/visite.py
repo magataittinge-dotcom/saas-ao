@@ -211,6 +211,19 @@ def proposes_au_reglement(pieces: Collection, remise: Optional[date] = None, jou
     return Jours()
 
 
+_EN_PLUS = re.compile(r"\bvisites?\s+(?:\w+\s+){0,2}(?:complementaire|supplementaire|additionnelle)s?\b|\b(?:date|jour|creneau|creneaux)s?\s+(?:de\s+visites?\s+)?(?:complementaire|supplementaire)s?\b")
+
+
+def s_ajoutent(passage: str, pieces: Collection, remise: Optional[date] = None) -> tuple[date, ...]:
+    """Les jours du règlement, quand l'acheteur en ouvre un de plus : « une visite complémentaire est possible le lundi 14 décembre » ne retire pas
+    les deux premiers, et qui les a faits n'a rien à refaire."""
+    if not _EN_PLUS.search(_strip_accents(passage).lower()):
+        return ()
+    lus = next((lus for p in recentes_d_abord(pieces) if p.type in types_portant("rc") and not (p.extracted_text or "").startswith(TEXTE_PROVISOIRE)
+                and (lus := proposes(p.extracted_text or "", remise)).dates), Jours())
+    return () if lus.periode else lus.dates
+
+
 def proposes(texte: str, remise: Optional[date] = None) -> Jours:
     """Tous les jours proposés : « jeudi 11 juillet ou jeudi 18 juillet », « les 9 et 11 février », « du lundi 1er au vendredi 12 février ». N'en
     montrer qu'un ferait croire la visite manquée le lendemain. Une date limite pour la faire n'en est pas un."""
@@ -288,7 +301,7 @@ def sur_inscription(pieces: Collection) -> bool:
 
 def _ecrits_ensemble(devant: str, jour: date) -> set[date]:
     """« Les 9, 11 et 18 février » : le 18, et ceux qui le précèdent."""
-    avant = _ET_LES.search(devant)
+    avant = _ET_LES.search(_JOUR.sub("§", devant))             # « le jeudi 04/02 et le mardi 09/02 » : le 04/02 s'est déjà lu, ce n'est ni le 4 ni le 2
     return {jour, *(d for n in re.findall(r"\d+", avant[1] if avant else "") if (d := _meme_mois(jour, n)) and d < jour)}
 
 

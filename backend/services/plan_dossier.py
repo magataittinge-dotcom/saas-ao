@@ -32,7 +32,7 @@ from services.dpgf_ouvrages import est_tableur
 from services.exigences import exigences_pour_memoire
 from services.exigences_du_lot import criteres_du_projet, texte_du_lot
 from services.limite_des_notes import limite_de_la_note
-from services.limite_pages import choix_en_vigueur, limite_de_pages, limite_par_chapitre, limite_retenue
+from services.limite_pages import avec_celle_du_tout, choix_en_vigueur, limite_de_pages, limite_par_chapitre, limite_retenue
 from services.lots_suivis import nom_du_lot
 from services.notes_remises import EXTRAIT, remplace
 from services.parties_annoncees import MAX_EXTRAIT, listes_du_memoire, parties_des_listes, une_demande
@@ -122,7 +122,7 @@ def _annonces(db: Session, project, lot: str, exigences: list) -> tuple[list[dic
     listes = _avec_les_notes(project, lues, pour_le_plan, lot)
     if sanction := trame_sanctionnee.phrase(t["texte"] for t in pour_le_plan if t["source"]["type"] == "champ" and t.get("plan", True)):
         listes = [{**liste, "sanction": sanction} for liste in listes]
-    return listes, limite_de_pages(pour_la_longueur, lot, _fichiers(lues)) or _limite_des_chapitres(listes)
+    return listes, avec_celle_du_tout(_limite_des_chapitres(listes), limite_de_pages(pour_la_longueur, lot, _fichiers(lues)))
 
 
 def _avec_les_notes(project, listes: list[dict], textes: list[dict], lot: str) -> list[dict]:
@@ -169,8 +169,8 @@ def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple
     enregistre = plan_enregistre(db, project, lot)
     pour_le_plan, pour_la_longueur = _textes(db, project, lot, exigences)
     cadres = [t for t in pour_la_longueur if t.get("cadre")]
-    du_dossier = (limite_de_pages(pour_la_longueur, lot, _fichiers(listes_du_memoire(cadres)) if len(cadres) > 1 else ())
-                  or _limite_des_chapitres(_avec_les_notes(project, listes_du_memoire(pour_le_plan), pour_le_plan, lot)))
+    du_dossier = avec_celle_du_tout(_limite_des_chapitres(_avec_les_notes(project, listes_du_memoire(pour_le_plan), pour_le_plan, lot)),
+                                    limite_de_pages(pour_la_longueur, lot, _fichiers(listes_du_memoire(cadres)) if len(cadres) > 1 else ()))
     return limite_retenue(du_dossier, enregistre.longueur if enregistre else None), du_dossier
 
 

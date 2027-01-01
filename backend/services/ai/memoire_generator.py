@@ -27,6 +27,7 @@ from services.heure_paris import aujourdhui
 from services.journaux import motif
 from services.longueur_redaction import Longueur
 from services.memoire_criteres import _est_prix, ramenes_a_la_note
+from services.memoire_markdown import titres_a_la_ligne
 from services.structure_memoire import A_REGENERER, MODELE, plan_range
 from services.version_de_piece import recentes_d_abord
 import logging
@@ -490,4 +491,4 @@ class MemoireGenerator:
         if reponse.arret == "max_tokens":
             meta["truncated"] = True
             print(f"[Memoire Generator] ⚠ Appel '{appel.segment}' TRONQUÉ (stop_reason=max_tokens) : à découper plus finement", flush=True)
-        return {section: unites.ecrites(texte) for section, texte in appel.lire(reponse.texte).items()}, meta
+        return {section: titres_a_la_ligne(unites.ecrites(texte)) for section, texte in appel.lire(reponse.texte).items()}, meta

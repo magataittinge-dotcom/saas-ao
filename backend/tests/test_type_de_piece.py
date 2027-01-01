@@ -15,7 +15,7 @@ NOMS = {
         Cahier des clauses administratives particulières.pdf|CCAP travaux de retrait plomb.pdf|CCAP valant acte d'engagement.pdf""",
     "cctp": """CCTP - Répartition des prestations niveau de finition.pdf|NOTES COMMUNES A TOUS LES CORPS D_ETAT.pdf|Lot 00 - Clauses communes.pdf|ANNEXE AU CCTP (DETAIL DES POSTES DE LA DPGF).pdf|C.C.T.P. Lot 01.pdf|C C T P lot 2.pdf|CCTPLot03.pdf|LOT1CCTP.pdf|CCTC Lot 00.pdf|CCT Commun.pdf|Cahier des clauses techniques communes.pdf
         Cahier des prescriptions techniques.pdf|Cahier des charges techniques.pdf|Spécifications techniques détaillées.pdf|Lot 00 - Généralités.pdf
-        Descriptif des travaux.pdf|Devis descriptif lot 3.pdf|Descriptif quantitatif lot 4.pdf|Notice descriptive des travaux.pdf
+        Descriptif des travaux.pdf|Devis descriptif lot 3.pdf|Descriptif quantitatif lot 4.pdf|Notice descriptive des travaux.pdf|600 G - DCE - CHARTE DE CHANTIER A FAIBLES NUISANCES.pdf|26-032 Charte chantier vert.odt
         CCTP Lot 1 Retrait amiante.pdf|CCTP lot 8 Façades ITE.pdf|CCTP - Notice acoustique.pdf|CCTP–DPGF lot 3.pdf|CCTP - Annexe 2 - Plans.pdf
         Lot 03_charpente_DCE.pdf|DCE lot 3.pdf|Cahier des charges fonctionnel SSI - V1 - Lot 7.pdf|Lot 12 - Cahier de charges du SSI.docx""",
     "ccp": """CCP.pdf|C.C.P. valant A.E..pdf|CCATP.pdf|C.C.A.T.P.pdf|CCAPTP.pdf|CCAP-CCTP.pdf|CCAP et CCTP communs.pdf|AE-CCAP-CCTP.pdf|2024-15 CDC.pdf
@@ -42,8 +42,8 @@ NOMS = {
         Récépissé_2026050312345TPF.pdf|2649011111.264901RDT02-20260507-101112.pdf|RE_DT.12345678.1.envoi.pdf|2026050312345A07_Tableau_recapitulatif partie 1.pdf|Investigations complémentaires réseaux.pdf|19-991_Détection_Réseaux.pdf""",
     "plan": """Elévations.pdf|DCE 48  REPARTITION CCTP - Niv 1.pdf|Limites des prestations CCTP RDC.pdf|Profil en long.pdf|Implantation.pdf|Façades et coupes.pdf|DCE 04 - PLAN DE REPERAGE - Réseaux.pdf|Plan RC.pdf|Plans du RC et étage.pdf
         CCTP.dwg|Plan R+1.pdf|6-Détail casquette brise soleil.pdf|Détails.pdf|Synoptique ventilation.pdf
-        Schéma électrique.pdf|Forum - RDC - localisation BSO.pdf|11. PRO_pièce-graphique.pdf|Documents graphiques.pdf""",
-    "notice": "Notice descriptive.pdf|Notice paysagère.pdf|ETUDE THERMIQUE - RESIDENCE DES TILLEULS - DCE.pdf|Étude acoustique.pdf",
+        Schéma électrique.pdf|Forum - RDC - localisation BSO.pdf|11. PRO_pièce-graphique.pdf|Documents graphiques.pdf|600 B - DCE - PROPOSITION PIC.pdf""",
+    "notice": "Notice descriptive.pdf|Notice paysagère.pdf|ETUDE THERMIQUE - RESIDENCE DES TILLEULS - DCE.pdf|600 H - DCE - RT THERMIQUE ELTS PAR ELTS.pdf|RE2020.pdf|Étude acoustique.pdf",
     "additif": """Réponses aux questions DPGF.pdf|Réponses aux questions amiante.pdf|Questions réponses DPGF.xlsx|Additif n°2 - nouveau calendrier.pdf
         Additif n°3 - CCTP et DPGF lot 2.pdf""",
     "avis": """AAPC.pdf|01 - Avis.pdf|vrd_01_-_aapc.pdf|Avis d'appel public à la concurrence.pdf|Avis de marché.pdf|annonce-AAP-janvier-2025.pdf|BOAMP.pdf
@@ -57,7 +57,7 @@ NOMS = {
     "autre": """Guide du candidat.pdf|Lot 3 Façades.pdf|Lot n°1 - Amiante.pdf|Ravalement façades.pdf|Réhabilitation RDC école.pdf|Portes coupe-feu.pdf|01 Terrassement.pdf|DCE_MAIRIE_2024.pdf
         Annexe 1 à l'acte d'engagement.docx|Annexe RC.pdf|Attestation RC pro.pdf|Bâtiment A et E.pdf|Contrat de sous-traitance.pdf|Avis technique 14-15.pdf
         Liste des pièces à fournir.pdf|Avis favorable commission.pdf|Nomenclature des sols.pdf|Détail des prix.pdf|Détail financier.pdf|Détail de l'offre.pdf|Détail notation.pdf|Sous-traitants.pdf
-        2026050312345_Reponse.pdf|Devis 2026139912345TPF.pdf|RE_DT à prévoir.pdf|Règlement intérieur.pdf|Règlement de voirie.pdf|Prescriptions réglementaires.pdf|Charte chantier propre.pdf|Schéma directeur.pdf|Etat descriptif de division.pdf
+        2026050312345_Reponse.pdf|Devis 2026139912345TPF.pdf|RE_DT à prévoir.pdf|Règlement intérieur.pdf|Règlement de voirie.pdf|Prescriptions réglementaires.pdf|Charte chantier propre à signer.pdf|Schéma directeur.pdf|Etat descriptif de division.pdf
         CCAG travaux.pdf|Cahier des clauses administratives générales.pdf|CCTP lot 3.xlsx
         Liste des CCTP.pdf|NF DTU 20.1 CCT.pdf
         RC Pro 2026.pdf|RC SMABTP.pdf|RC exploitation.pdf|Notes CCTP.docx|Synthèse du RC.docx|Descriptif de l'entreprise.pdf|Mémoire technique.pdf""",
@@ -117,7 +117,7 @@ def test_le_type_que_dit_un_dossier(type_):
     ("CCTP/Annexes/Etude.pdf", "autre"), ("CCTP/Annexe 2 - Etude.pdf", "autre"), ("CCTP/Fiches techniques/Pompe.pdf", "information"), ("Fiches techniques/Luminaire à compléter.docx", "autre"), ("CCTP/Ouvrages.xlsx", "autre"),
     # Tout ce que range un additif en est un, sauf ce que son nom ou un dossier plus proche dit
     ("Additif 1/Courrier.pdf", "additif"), ("Additif 1/Divers/Courrier.pdf", "additif"), ("Additif 1/Plans/P2.pdf", "plan"), ("Additif 1/RC.pdf", "rc"),
-    ("Chartes/02-Annexes/Équipements/Fenêtres.xlsx", "information"), ("Chartes/Charte chantier propre.pdf", "autre"),
+    ("Chartes/02-Annexes/Équipements/Fenêtres.xlsx", "information"), ("Chartes/Charte chantier propre.pdf", "cctp"), ("Chartes/Charte chantier propre à signer.pdf", "autre"),
     ("ETUDES PREALABLES/Bulletins 2026/SOL_P05_H1.pdf", "diagnostic"), ("ETUDES PREALABLES/Plans/P2.pdf", "plan"), ("FT Résinéo/CCTP.pdf", "cctp"),
     # Les prescriptions d'un ouvrage du lot : sans lui, rien ne dit à qui elles s'adressent
     ("LOT 07/Cahier des charges fonctionnel SSI.pdf", "cctp"), ("LOT 07/Annexes/Cahier des charges du SSI.pdf", "cctp"), ("Cahier des charges fonctionnel SSI.pdf", "autre"),

@@ -7,10 +7,9 @@ from datetime import date
 from itertools import groupby
 from typing import Optional
 
-import openpyxl
-
 from services.garde_archives import controler_tableur
 from services.journaux import fichier_sans_nom, motif
+from services.lecture_xlsx import ouvrir_xlsx
 from services.pdf_lecture import Case, Dessin, Mot
 from services.planning_dessine import MOIS, lire
 
@@ -25,7 +24,7 @@ def lire_fichier(chemin: str) -> Optional[dict]:
     """`planning_dessine.lire` sur le seul onglet visible où une grille se lit."""
     try:
         controler_tableur(chemin)                       # bombe de décompression : jamais ouverte
-        classeur = openpyxl.load_workbook(chemin, read_only=True, data_only=True)
+        classeur = ouvrir_xlsx(chemin, data_only=True)
         try:
             lues = [lue for feuille in classeur.worksheets[:_ONGLETS_MAX] if feuille.sheet_state == "visible" and (lue := lire(_dessin(feuille)))]
         finally:

@@ -187,3 +187,12 @@ def test_barres_isolees_et_etoiles_non_appariees_ne_laissent_rien():
     assert "**" not in texte
     assert "Ligne | avec barre." in texte  # une barre sans ligne de séparation n'est pas un tableau
     assert "2 * 3." in texte
+
+
+@pytest.mark.parametrize("texte, attendu", [
+    ("Fin de phrase. ### Eau potable", "Fin de phrase.\n\n### Eau potable"),
+    ("- une puce ; #### Suite", "- une puce ;\n\n#### Suite"),
+    ("### Titre. ## bis", "### Titre. ## bis"), ("| a. ### b | c |", "| a. ### b | c |"), ("Lot n° ## 2", "Lot n° ## 2"),
+    ("Repère. #12 en rouge", "Repère. #12 en rouge"), ("Sans dièse.", "Sans dièse.")])
+def test_un_intertitre_colle_a_la_phrase_prend_sa_ligne(texte, attendu):
+    assert md.titres_a_la_ligne(texte) == attendu

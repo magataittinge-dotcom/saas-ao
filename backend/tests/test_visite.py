@@ -510,6 +510,35 @@ def test_un_additif_qui_deplace_la_visite_n_en_laisse_qu_un_jour():
     assert build_critical_fields(infos, [], [_piece("RC.pdf", "rc", DEUX_JOURS)])["visite_site"]["value"] == {"statut": "obligatoire", "date": "2027-02-19"}
 
 
+SANS_ANNEE = "4.3. Visite du site est obligatoire pour certains lots\nLes dates de visites ont été déterminées comme suit :\n• Le jeudi 04/02 et le mardi 09/02\nARTICLE 5 DÉPÔT\n"
+
+
+def test_deux_jours_ecrits_en_chiffres_sans_leur_annee():
+    """Salle de sports, janvier 2027 : « Le jeudi 03/12 et le mardi 08/12 » ne se lisait pas, et la visite obligatoire n'avait aucune date."""
+    infos = {"date_limite_reponse": "2027-03-15", "visite_site": {"obligatoire": True, "date": None}}
+    valeur = build_critical_fields(infos, [], [_piece("RC.pdf", "rc", SANS_ANNEE)])["visite_site"]["value"]
+    assert valeur == {"statut": "obligatoire", "date": "2027-02-04", "jours": ["2027-02-04", "2027-02-09"], "periode": False}
+
+
+@pytest.mark.parametrize("ecrit", ["le mercredi 04/02", "l'article 04/02", "jeudi 04/13", "les mardis 04/02"])
+def test_deux_nombres_ne_font_pas_toujours_un_jour(ecrit):
+    infos = {"date_limite_reponse": "2027-03-15", "visite_site": {"obligatoire": True, "date": None}}
+    lus = build_critical_fields(infos, [], [_piece("RC.pdf", "rc", f"Visite obligatoire : elle est organisée {ecrit}.")])["visite_site"]["value"]
+    assert lus["date"] is None and "jours" not in lus
+
+
+@pytest.mark.parametrize("passage, jours", [
+    ("Une visite complémentaire est possible sur site le vendredi 19 février matin.", ["2027-02-04", "2027-02-09", "2027-02-19"]),
+    ("Un créneau supplémentaire est ouvert : vendredi 19 février.", ["2027-02-04", "2027-02-09", "2027-02-19"]),
+    ("La visite aura lieu le vendredi 19 février, et non plus le 4.", None),                    # déplacée : un seul jour
+])
+def test_une_visite_complementaire_s_ajoute_a_celles_du_reglement(passage, jours):
+    source = {"document": "Réponses.pdf", "page": None, "excerpt": passage}
+    infos = {"date_limite_reponse": "2027-03-15", "visite_site": {"obligatoire": True, "date": "2027-02-19"}, "additifs": {"visite_site.date": {"avant": None, "source": source}}}
+    valeur = build_critical_fields(infos, [], [_piece("RC.pdf", "rc", SANS_ANNEE)])["visite_site"]["value"]
+    assert valeur.get("jours") == jours and valeur["date"] == (jours or ["2027-02-19"])[0] and valeur.get("ajoute") == (jours and jours[-1])
+
+
 def test_l_exigence_d_un_cahier_se_montre_avec_ce_que_dit_le_reglement():
     """Même quand l'IA n'a retenu que « Visite conseillée » ; sans désaccord, le conseil du règlement seul."""
     for dite in (None, {"obligatoire": False, "details": "Visite conseillée ; contact : la mairie"}, {"obligatoire": True}):

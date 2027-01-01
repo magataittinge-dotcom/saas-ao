@@ -11,6 +11,7 @@ import { usageIA, type ChampUsageIA } from '@/lib/usageIA'
 import { formeMarche, type ChampFormeMarche } from '@/lib/formeMarche'
 import { heuresInsertion, type ChampInsertion } from '@/lib/insertionSociale'
 import { optionsPrevues, prestationsImposees, type ChampPrestations } from '@/lib/prestationsSupplementaires'
+import { enumerer } from '@/lib/depotDossier'
 import { dateLongue, joursDeVisite, joursSansVisite, limitesDeVisite, statutVisite, visitePassee } from '@/lib/carteAO'
 import { phraseComptesUtiles } from '@/lib/resumePieces'
 import { phraseExigences } from '@/lib/analyseLibelles'
@@ -121,9 +122,10 @@ interface ChampsAVerifier extends ChampsCritiquesCarte {
 }
 
 /** Ce que le règlement dit des variantes à ce lot (`services/variantes_permises.py`) ; `sur` : ce qu'elles peuvent changer, `condition` : ce que
- *  l'acheteur écrit dans la case du lot, `base` : l'offre de base reste obligatoire. */
+ *  l'acheteur écrit dans la case du lot, `base` : l'offre de base reste obligatoire. Ni oui ni non (`null`) : il n'en parle que pour d'autres
+ *  lots, ceux de `pour`. */
 export interface ChampVariantes {
-  value: { autorisees: boolean; sur: string[]; condition?: string; base?: boolean } | null
+  value: { autorisees: boolean | null; sur: string[]; condition?: string; base?: boolean; pour?: string[] } | null
   source: SourceFait | null
 }
 
@@ -206,7 +208,13 @@ export function pointsAVerifier(
     })
   }
   const duLot = champs?.variantes?.value
-  if (duLot) {
+  if (duLot?.pour?.length) {
+    points.push({
+      id: 'variantes', libelle: 'Variantes', source: champs?.variantes?.source ?? null,
+      valeur: `Le règlement n’en parle que pour ${duLot.pour.length > 1 ? 'les lots' : 'le lot'} ${enumerer(duLot.pour)}.`,
+      precision: 'Avant d’en proposer une pour ce lot, demandez à l’acheteur s’il l’accepte.',
+    })
+  } else if (duLot) {
     points.push({
       id: 'variantes', libelle: 'Variantes', source: champs?.variantes?.source ?? null,
       valeur: duLot.autorisees ? `Les variantes sont autorisées pour ce lot${duLot.sur.length ? `\u00a0: ${duLot.sur.join(', ')}` : ''}.` : 'Les variantes ne sont pas autorisées pour ce lot.',

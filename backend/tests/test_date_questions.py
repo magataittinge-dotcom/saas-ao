@@ -114,6 +114,8 @@ DIX, SIX = ("relative", "2027-03-12", None), ("reponse_acheteur", "2027-03-16", 
 LE_12, LE_12_A_MIDI = ("absolue", "2027-03-12", None), ("absolue", "2027-03-12", "12h00")
 OFFRES = "avant la date limite de remise des offres"
 FORMULES = {
+    "Les candidats souhaitant obtenir tout renseignement doivent poster une question sur la plateforme au plus tard 10 jours \ncalendaires avant la date limite de \n"
+    "remise des projets.": DIX,
     # Deux délais dans la même page, ou dans la même phrase
     "Pour tout renseignement, les candidats transmettent \nleur demande sur la plateforme.\nCette demande doit intervenir au plus tard 10 jours avant la date limite de "
     "réception des offres. \nUne réponse sera alors adressée, au plus tard 6 jours avant la date limite de réception des offres.": DIX,
