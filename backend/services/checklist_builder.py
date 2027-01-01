@@ -55,6 +55,7 @@ from services.journaux import motif
 from services.lots_cites import en_tete
 from services.notes_remises import EXTRAIT
 from services.page_annexe import attestation_de_visite
+from services.pieces_demandees import OU_DEVIS
 from services.pieces_par_lot import PROPRE_AU_MARCHE, TRAMES, VISITE, avec_l_attestation_de_visite, avec_les_cadres, decliner
 from services.pieces_recues import pieces_recues
 from services.signature_demandee import peut_se_signer, suite_signee
@@ -445,6 +446,7 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
                                   lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
     lignes = avec_ceux_qui_se_disent(lignes, _avec_leur_debut(db, propres), lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
     lignes = _avec_les_annexes_du_reglement(db, project_id, lignes)
+    lignes = [replace(l, label=f"{l.label}{OU_DEVIS}") if l.devis_accepte and not l.trame_id else l for l in lignes]
     lus = [champs] if (champs := champs_ranges(analyses, lot_ouvert)) else (analyses or {}).values()
     lignes = _avec_les_actes_dus(lignes, champs, lot_ouvert)
     lignes = avec_l_attestation_de_visite(lignes, trames.get(VISITE, []), [c["visite_site"] for c in lus if c.get("visite_site")],

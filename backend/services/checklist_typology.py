@@ -357,6 +357,7 @@ class ChecklistLine:
     si: Optional[str] = None
     demandee_par: frozenset[str] = frozenset()      # toutes les pièces qui la demandent
     du_sous_traitant: tuple[str, ...] = ()          # ce que le dossier demande de lui, en plus du DC4
+    devis_accepte: bool = False                     # « … ou devis » : sans tableau de l'acheteur, l'entreprise remet le sien
     comprise: Optional["ChecklistLine"] = None      # la déclaration sur l'honneur que ce formulaire comprend, et que son passage ne cite pas
 
     @property
@@ -452,6 +453,7 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
             source_document=getattr(r, "source_document", None) if excerpt else None,
             source_page=getattr(r, "source_page", None) if excerpt else None,
             demandee_par=frozenset({getattr(r, "source_document", None) or ""}), du_sous_traitant=_du_sous_traitant(r),
+            devis_accepte=lue.canonical_type == "dpgf" and demandees.devis_accepte((getattr(r, "piece", None) or {}).get("nom"), excerpt),
         )
         cle = _cle(lue)
         # Une pièce par lot identique à une commune est absorbée (pas de doublon).
@@ -648,6 +650,7 @@ def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:
     """La même pièce, demandée encore : la ligne garde la demande la plus forte et le passage qui la porte."""
     ligne.merged_count += autre.merged_count
     ligne.demandee_par |= autre.demandee_par
+    ligne.devis_accepte |= autre.devis_accepte
     ligne.du_sous_traitant = tuple(dict.fromkeys(ligne.du_sous_traitant + autre.du_sous_traitant))
     if ligne.canonical_type == _QUALIFICATION:
         ligne.label = _noms_des_certificats(ligne.label, autre.label)
