@@ -1,0 +1,26 @@
+name: Diagnostic
+on:
+  push:
+    branches: ["claude/diagnostic-archives-*"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  archives:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/serveur-de-test
+      - run: |
+          uname -r; cat /sys/kernel/security/lsm; echo; sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          "$HOME/venv/bin/python" diag/lancer.py || true
+      - run: |
+          cd backend; export TMPDIR="$HOME/t"; mkdir -p "$TMPDIR"
+          "$HOME/venv/bin/python" -m pytest -p no:cacheprovider -q -o addopts="" tests/test_archive_convertie.py 2>&1 | tail -4 || true
+      - if: always()
+        run: sudo dmesg | grep -iE "apparmor|audit" | grep -i denied | tail -40 || true
