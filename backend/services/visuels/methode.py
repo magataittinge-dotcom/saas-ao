@@ -25,7 +25,9 @@ _SUJET = re.compile(
     r"^(?:(?:notre|nos|les?|la|un|deux|trois|quatre|cinq)\s|l['’])?(?:lecture|compréhension|analyse|enjeux?|contexte|contraintes?|présentation|principes?"
     r"|objectifs?|organisation|moyens|matériels?|matériaux|normes?|références?|(?:auto)?-?contrôles?|points? (?:d['’]arrêt|singuliers?|de vigilance|d['’]attention)"
     r"|synthèse|qualité|sécurité|déchets|environnement|nuisances|hygiène|interfaces?|coordination|coactivité|engagements?|garanties?|délais?|planning"
-    r"|calendrier|effectifs?|conclusion|gestion|remarques?|observations?)\b", re.IGNORECASE)
+    r"|calendrier|effectifs?|conclusion|gestion|remarques?|observations?|conditions?|dosages?|formulations?|caractéristiques|exigences|critères?)\b", re.IGNORECASE)
+# Ce que l'acheteur y gagne, dit à la fin de la partie : ni une étape, ni un sujet de plus.
+_GAIN = re.compile(r"^(?:(?:les?|la|nos|notre|votre|vos)\s|l['’])?(?:bénéfices?|avantages?|intérêts?|gains?|atouts?|résultats?|bilan)\b", re.IGNORECASE)
 # Ce qu'on fait (« Dépose », « Terrassements », « Mise en service ») ou quand (« Eaux pluviales (S3) »), pas ce sur quoi on travaille.
 _GESTE = re.compile(
     r"^(?:(?:les?|la|une?|travaux)\s|l['’])?(?!(?:équipe|bâti|chemine|loge)ments?\b|(?:ouvr|éclair|gar|ét|vitr|carrel|bard|câbl)ages?\b|canalisations?\b)"
@@ -58,7 +60,7 @@ def etapes_depuis_texte(texte: str) -> list[str]:
         else:
             continue
         titre = _propre(titre)
-        if 3 <= len(titre) <= 100:
+        if 3 <= len(titre) <= 100 and not _GAIN.match(titre):
             for liste in (rangs.setdefault(rang, []), *([dites] if _SE_DIT_ETAPE.match(ligne_) else [])):
                 if titre.lower() not in {t_.lower() for t_ in liste}:
                     liste.append(titre)

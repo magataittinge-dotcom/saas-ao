@@ -40,6 +40,7 @@ from services.listes_texte import (
     INTITULE_MAX, a_remplir, en_capitales, est_une_note, fond, intitule_de_groupe, places_a_remplir, reperes as reperes_de, titre_et_consigne,
 )
 from services.marque_ia import marquer_word
+from services.memoire_criteres import _racines_precises
 from services.renvois_memoire import dans_le_memoire, numeros_de
 from services.structure_memoire import Chapitre, Section, chapitre_de, chapitres_du_memoire, parties_suivies
 from services.texte_libre import sans_controles
@@ -62,6 +63,7 @@ _BREF = 60                  # mots d'un préambule qui se passe de titre
 _CONSIGNES = 12             # paragraphes, au plus, tenus sur la page de leur réponse
 AIR = 12                   # points entre une réponse et le titre suivant, quand l'acheteur n'a pas laissé de ligne vide
 CI_DESSOUS = "Voir ci-dessous"      # dans la case trop étroite pour la réponse
+CI_DESSUS = "Voir ci-dessus"        # dans le second encadré d'un même titre, quand rien de la réponse ne lui revient en propre
 SOUS_LA_CASE = 6            # points entre cette case et elle
 _MARGES_CELLULE = 216       # vingtièmes de point, des deux côtés d'une cellule quand le tableau n'en dit rien
 # Une ligne faite de ces mots seulement se signe : « Date et signature du candidat », « Cachet de l'entreprise »
@@ -393,6 +395,19 @@ def _places(cible, lignes: list[_Ligne], reperes: list[Repere], contenu, carte: 
         return exporteur.derouler_section(contenu, chapitre, section, carte=carte, visuels=visuels, avec_titre=avec_titre,
                                           avec_numero=not numeros[_numero(chapitre)])
 
+    def servir(place, debut, fin, chapitre, sections):
+        """Ses sections dans la place ; dans chacun de ses encadrés, quand le titre en a plusieurs, celles de leurs sous-parties qui lui répondent."""
+        encadres = _encadres(lignes, debut, fin)
+        siens = [place] + [_Place("cellule", cellule, place.largeur_cm) for _, cellule in encadres[1:]] if len(encadres) > 1 and encadres[0][1] is place.el else [place]
+        for rang, ici in enumerate(siens):
+            if len(siens) == 1:
+                ici.blocs += [blocs(chapitre, s, avec_titre) for s, avec_titre in sections]
+            elif not rang or any(True for s, titre in sections for _ in _qui_repondent(blocs(chapitre, s, titre), encadres, rang)):
+                ici.blocs += [_qui_repondent(blocs(chapitre, s, avec_titre), encadres, rang) for s, avec_titre in sections]
+            else:
+                ici.blocs.append([md.Paragraphe([md.Segment(CI_DESSUS)])])
+        return siens
+
     places = []
     debuts = [i for i, _, section in reperes if section is None]
     for n, (i, chapitre, section) in enumerate(reperes):
@@ -405,19 +420,54 @@ def _places(cible, lignes: list[_Ligne], reperes: list[Repere], contenu, carte: 
         if any(propres[:-1]):           # le cadre fait répondre titre par titre : sans place à lui, un titre a sa réponse juste dessous
             propres = [p or _place(cible, lignes, j, k, stricte=False) for p, (j, _), k in zip(propres, siens, bornes)]
         if siens and all(propres):
-            rang = {s: p for (_, s), p in zip(siens, propres)}
-            place = propres[0]
+            rang = {s: n for n, (_, s) in enumerate(siens)}
+            servies: list[list[tuple[Section, bool]]] = [[] for _ in siens]
+            dernier = 0
             for s in chapitre.sections:
-                place = rang.get(s, place)
-                place.blocs.append(blocs(chapitre, s, avec_titre=s not in rang))
-            places += propres
+                dernier = rang.get(s, dernier)
+                servies[dernier].append((s, s not in rang))
+            for p, (j, _), k, sections in zip(propres, siens, bornes, servies):
+                places += servir(p, j, k, chapitre, sections)
             continue
         place = _place(cible, lignes, i, fin, stricte=False)
         if place is None:
             raise CadreInadapte(chapitre.titre)
-        place.blocs += [blocs(chapitre, s) for s in chapitre.sections]
-        places.append(place)
+        places += servir(place, i, fin, chapitre, [(s, True) for s in chapitre.sections])
     return places
+
+
+def _encadres(lignes: list[_Ligne], debut: int, fin: int) -> list[tuple[frozenset[str], Any]]:
+    """Les encadrés d'un même titre, et de quoi parle la question écrite dans chacun, ou juste au-dessus : « Mesures prévues pour la sécurité
+    des agents | (vide) », puis « Moyens mis en œuvre pour la signalisation | (vide) »."""
+    trouves, question, vu = [], list(lignes[debut].cles), lignes[debut].tableau
+    for ligne in lignes[debut + 1:fin]:
+        if ligne.tableau is None:
+            question += ligne.cles
+        elif ligne.tableau is not vu:
+            vu = ligne.tableau
+            rangees = [l for l in lignes if l.tableau is vu]
+            case, siennes = _encadre(rangees), [cle for rangee in rangees for cle in rangee.cles]
+            place = _cellule_vide(case) if case is not None and all(len(_cellules(rangee.el)) == 1 for rangee in rangees) else None
+            question += siennes
+            if place is not None and any(question):
+                trouves.append((_racines_precises(" ".join(question)), place.el))
+                question = []
+    return trouves
+
+
+def _qui_repondent(blocs: Iterable, encadres: list[tuple[frozenset[str], Any]], rang: int) -> Iterator:
+    """Ce qui revient à l'encadré `rang` : une sous-partie dont le titre a plus de mots de sa question que de celle du premier ; tout le reste
+    va au premier."""
+    ici = niveau = 0
+    for bloc in blocs:
+        if isinstance(bloc, md.Titre) and (not ici or bloc.niveau <= niveau):
+            dit = _racines_precises("".join(s.texte for s in bloc.segments))
+            communs = [len(dit & question) for question, _ in encadres]
+            ici, niveau = communs.index(max(communs)), bloc.niveau
+        elif bloc is exporteur.CARTE or hasattr(bloc, "largeur_cm"):            # un dessin suit toute la partie
+            ici = 0
+        if ici == rang:
+            yield bloc
 
 
 def _fin(lignes: list[_Ligne], debut: int, suivant: int) -> int:
