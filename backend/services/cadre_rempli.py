@@ -709,13 +709,15 @@ def _page_en_twips(cible, el) -> int:
 
 # ─── Se nommer ────────────────────────────────────────────────────────────────────
 
+_NUMERO, _INTITULE = r"(?:n|no|numero)", r"(?:intitule|designation|nom|libelle|objet)"
 CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?(?:et adresse )?(?:sociale )?(?:du |de l |de la )?"
                               r"(?:candidat|entreprise|societe|soumissionnaire|raison sociale)(?: candidate?| soumissionnaire)?$")),
            ("siret", re.compile(r"(?:n |no |numero )?(?:de )?siret$")),
            ("adresse", re.compile(r"adresse(?: (?:du |de l |de la )(?:candidat|entreprise|societe|siege))?$")),
-           ("lot", re.compile(r"(?:offre )?(?:pour )?(?:le )?lot$")),
-           ("numero", re.compile(r"(?:n |no |numero )(?:de |du )?lot$|(?:offre )?(?:pour )?(?:le )?lot (?:n|no|numero)$")),
-           ("intitule", re.compile(r"(?:intitule|designation|nom|libelle|objet) du lot$")))
+           ("lot", re.compile(rf"(?:offre )?(?:pour )?(?:le )?lot(?: concerne| vise)?(?: {_NUMERO} et {_INTITULE})?$|"
+                              rf"(?:{_NUMERO} et {_INTITULE}|{_INTITULE} et {_NUMERO}) (?:de |du )?lot(?: concerne| vise)?$")),
+           ("numero", re.compile(rf"{_NUMERO} (?:de |du )?lot$|(?:offre )?(?:pour )?(?:le )?lot {_NUMERO}$")),
+           ("intitule", re.compile(rf"{_INTITULE} du lot$")))
 
 # « Identification du candidat », puis « Nom : » : celui de l'entreprise, et non d'une personne
 _IDENTITE = re.compile(r"(?:\w+ )?(?:identification|identite|coordonnees|presentation) (?:du |de l |de la )?(?:candidat|entreprise|societe|soumissionnaire)$")

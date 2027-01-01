@@ -294,6 +294,15 @@ def test_l_entreprise_se_nomme_la_ou_le_cadre_le_demande():
 TITRES = ("Moyens humains et matériels", [("",)], "Méthodologie d'exécution", [("",)])
 
 
+@pytest.mark.parametrize("libelle, dit", [
+    ("N° et intitulé du lot", "2 — Maçonnerie"), ("Numéro et désignation du lot concerné", "2 — Maçonnerie"), ("Intitulé et n° du lot :", "2 — Maçonnerie"),
+    ("Lot (n° et intitulé)", "2 — Maçonnerie"), ("Lot concerné", "2 — Maçonnerie"), ("Lot n°", "2"), ("Désignation du lot", "Maçonnerie"),
+    ("Nombre de lots", ""), ("Lot concerné par la variante", ""), ("Intitulé et n° du lot de repli", ""), ("N° et date du lot", "")])
+def test_la_case_du_lot_dit_son_numero_son_intitule_ou_les_deux(libelle, dit):
+    lignes = lu(remplir(cadre([("Nom de la société", "")], "", [(libelle, "")], *TITRES)))
+    assert [x for x in lignes if isinstance(x, list)][:2] == [["Nom de la société", NOM], [libelle, dit]]
+
+
 @pytest.mark.parametrize("dessus, dit", [([("Identification du candidat", "")], f"Nom : {NOM}"), ("Identification de l'entreprise", f"Nom : {NOM}"),
                                          ("Signataire de l'offre", "Nom :")])
 def test_le_nom_demande_sous_l_identification_du_candidat_est_celui_de_l_entreprise(dessus, dit):
