@@ -92,6 +92,85 @@ def test_une_partie_que_le_cadre_n_a_pas_suit_la_precedente_avec_son_titre():
     assert equipe.index(EFFECTIF) < equipe.index("Matériel du chantier") < equipe.index(MATERIEL)
 
 
+# « Titre, puis un encadré : la consigne sur sa première rangée, la réponse dans la seconde » ; « une question, une case pour un nombre »
+_ENCADRE = [("Décrire les moyens",), ("¶¶",)]
+
+
+def _etroite(question: str):
+    """Une case de quatre centimètres à droite de la question."""
+    def poser(doc) -> None:
+        for tableau in doc.tables:
+            if len(tableau.columns) == 2:
+                for colonne, largeur in zip(tableau._tbl.tblGrid.findall(qn("w:gridCol")), ("8046", "2298")):
+                    colonne.set(qn("w:w"), largeur)
+    return [(question, "")], poser
+
+
+def test_la_reponse_va_dans_la_rangee_vide_sous_les_consignes_de_l_encadre():
+    lignes = lu(remplir(cadre("1. Moyens humains et matériels", "1.1 Équipe dédiée", _ENCADRE, "1.2 Matériel du chantier", _ENCADRE,
+                              "2. Méthodologie d'exécution", _ENCADRE)))
+    encadres = [ligne[0] for ligne in lignes if isinstance(ligne, list)]
+    assert encadres[::2] == ["Décrire les moyens"] * 3
+    assert encadres[1].strip() == EFFECTIF and encadres[3].strip() == MATERIEL and encadres[5].startswith("Nous suivons")
+
+
+def test_un_tableau_a_remplir_ligne_par_ligne_n_est_pas_un_encadre():
+    """Deux colonnes, ou plusieurs rangées vides : des noms, des dates… La réponse vient dessous."""
+    for tableau in ([("Nom", "Fonction"), ("", "")], [("Nom",), ("",), ("",)]):
+        lignes = lu(remplir(cadre("1. Moyens humains et matériels", tableau, "2. Méthodologie d'exécution", [("",)])))
+        assert lignes[1 + lignes.index(list(tableau[0]))] == list(tableau[1])
+        assert rang(lignes, EFFECTIF) > lignes.index(list(tableau[0])) + 1
+
+
+def test_une_case_trop_etroite_renvoie_a_la_reponse_juste_dessous():
+    tableau, etroite = _etroite("Nombre de personnes prévues")
+    lignes = lu(remplir(cadre("1. Moyens humains et matériels", "1.1 Équipe dédiée", tableau, "1.2 Matériel du chantier",
+                              "Le matériel du chantier est aussi à chiffrer au devis.", "2. Méthodologie d'exécution", [("",)], preparer=etroite)))
+    case = lignes.index(["Nombre de personnes prévues", "Voir ci-dessous"])
+    assert lignes[case - 1:case + 2] == ["1.1 Équipe dédiée", ["Nombre de personnes prévues", "Voir ci-dessous"], EFFECTIF]
+    # sans place à elle, la partie suivante répond sous sa consigne, qui redit le titre
+    assert rang(lignes, "1.2 Matériel") < rang(lignes, "à chiffrer au devis") < rang(lignes, MATERIEL) < rang(lignes, "2. Méthodologie")
+    assert lignes.count("Matériel du chantier") == 0
+
+
+def test_la_case_du_titre_lui_meme_renvoie_aussi_dessous():
+    tableau, etroite = _etroite("Équipe dédiée")
+    lignes = lu(remplir(cadre("1. Moyens humains et matériels", tableau, "1.2 Matériel du chantier", [("",)], "2. Méthodologie d'exécution", [("",)],
+                              preparer=etroite)))
+    case = lignes.index(["Équipe dédiée", "Voir ci-dessous"])
+    assert lignes[case + 1] == EFFECTIF
+
+
+def test_des_titres_a_la_suite_puis_un_seul_encadre_recoivent_le_chapitre_entier():
+    lignes = lu(remplir(cadre("1. Moyens humains et matériels", "1.1 Équipe dédiée", "1.2 Matériel du chantier", [("",)], "2. Méthodologie d'exécution", [("",)])))
+    encadre = [ligne[0] for ligne in lignes if isinstance(ligne, list)][0]
+    assert encadre.index("Équipe dédiée") < encadre.index(EFFECTIF) < encadre.index("Matériel du chantier") < encadre.index(MATERIEL)
+
+
+@pytest.mark.parametrize("ecarte", ["3. Offre variante", "3. Offre variante : à remplir si elle est proposée"])
+def test_la_reponse_s_arrete_au_titre_que_le_memoire_laisse_de_cote(ecarte):
+    libelles = {**LIBELLES, "variante": "Offre variante"}
+    lignes = lu(remplir(cadre("1. Moyens humains et matériels", [("",)], "2. Méthodologie d'exécution", "Précisez vos phases.", ecarte, "À remplir en cas de variante."),
+                        libelles=libelles))
+    assert rang(lignes, "Précisez") < rang(lignes, "Nous suivons") < rang(lignes, "3. Offre variante")
+
+
+def test_un_titre_laisse_de_cote_entre_deux_chapitres_garde_sa_place():
+    libelles = {HUMAINS: LIBELLES[HUMAINS], "visite": "Visite du site", METHODE: LIBELLES[METHODE]}
+    lignes = lu(remplir(cadre("Visite du site", "1. Moyens humains et matériels", "Précisez l'équipe.", "2. Visite du site", "Date de la visite :",
+                              "3. Méthodologie d'exécution", [("",)]), libelles=libelles))
+    assert rang(lignes, "Précisez") < rang(lignes, EFFECTIF) < rang(lignes, MATERIEL) < rang(lignes, "2. Visite")
+
+
+def test_la_case_du_lot_se_coche_dans_la_liste_en_tete_du_cadre():
+    lots = ("Lot correspondant à ce mémoire :", "☐ Lot n° 1 : Gros œuvre", "☐ Lot n° 2 : Maçonnerie", "☐ Lot n° 12 : Peinture")
+    chapitres = ("1. Moyens humains et matériels", [("",)], "2. Méthodologie d'exécution", [("",)])
+    lignes = lu(remplir(cadre(*lots, *chapitres)))
+    assert lignes[:4] == [lots[0], lots[1], "☒ Lot n° 2 : Maçonnerie", lots[3]]
+    # la même liste dans une partie à remplir ne nous regarde pas : elle dit autre chose
+    assert lots[2] in lu(remplir(cadre(*chapitres[:2], *lots, *chapitres[2:])))
+
+
 def _renvois(*blocs) -> list[str]:
     """Ce que devient « voir 1, 1.1, 1.2 et 2 » dans ce cadre."""
     memoire = contenu()

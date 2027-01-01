@@ -21,14 +21,13 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
 from services import cadre_rempli as cr
+from services import cases_word
 from services.word_conforme import enregistrer
 
 _P, _T, _R, _TAB, _TR, _RPR = (qn(f"w:{nom}") for nom in ("p", "t", "r", "tab", "tr", "rPr"))
 _SAUTS = (qn("w:br"), qn("w:cr"))
 _ESPACE = "{http://www.w3.org/XML/1998/namespace}space"
 _LIGNES_MAX = 4000
-_W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
-_CASE_2010 = f"{_W14}checkbox"
 
 # Ce qu'une entreprise écrit, et le nom que l'écran lui donne. L'ordre est celui de l'écran.
 LIBELLES = {
@@ -334,7 +333,7 @@ def _du_bout(p, texte: str, decalage: int) -> Iterator[_Champ]:
 
 
 def _suivie_de_cases(p) -> bool:
-    return any(_cases(suivant) for suivant in islice(p.itersiblings(_P), 3))
+    return any(cases_word.cases(suivant) for suivant in islice(p.itersiblings(_P), 3))
 
 
 # ── Remplir ───────────────────────────────────────────────────────────────────
@@ -412,7 +411,6 @@ _NUMERO_DU_LOT, _NOM_DU_LOT = re.compile(r"(?i)\b(?:numéro|n[°o](?!m))"), re.c
 _INTITULE_DU_LOT = re.compile(r"^indiquer l intitule du (?:ou des )?lots?\b")
 _TOUS_LES_LOTS = re.compile(r"^(?:(?:a|pour) )?tous les lots(?: (?:du|de la) (?:marche|procedure|consultation).*)?$")
 _UN_LOT, _DES_LOTS_EN_GENERAL = re.compile(r"\blots?\b"), re.compile(r"\b(?:alloti\w*|lots (?:distincts|separes)|chaque lot)\b")
-_LOT_DE_LA_LISTE = re.compile(r"(?i)^[\s☐☒☑]*lot\s*(?:n\s?[°o]\s*)?0*(\d{1,2})\b")
 _REPONSE_DE_L_ACHETEUR = re.compile(r"(?i)\b(?:accept|attribu|retenu|notifi)")
 
 
@@ -431,7 +429,7 @@ def _le_marche(corps, marche: Mapping[str, str]) -> set[str]:
                     ecrits.add(quoi)
         if marche.get("lot") and not _REPONSE_DE_L_ACHETEUR.search(texte):
             ecrits |= _le_lot(p, texte, marche, ecrits, paragraphes[max(0, i - 8):i], paragraphes[i + 1:i + 9])
-    if marche.get("lot") and not ecrits & {"lot", _GARDE} and _cocher_dans_la_liste(paragraphes, marche["lot"]):
+    if marche.get("lot") and not ecrits & {"lot", _GARDE} and cases_word.cocher_le_lot(paragraphes, marche["lot"], _a_l_acheteur):
         ecrits.add("lot")
     return ecrits - {_GARDE} | {"lot"} if _GARDE in ecrits else ecrits
 
@@ -483,56 +481,18 @@ def _le_lot(p, texte: str, marche: Mapping[str, str], ecrits: set[str], dessus: 
     return set()
 
 
-def _cases(p) -> list:
-    """Ses cases à cocher : celles des formulaires de Word, anciennes ou nouvelles, sinon le signe « ☐ »."""
-    return list(p.iter(qn("w:checkBox"))) or list(p.iter(_CASE_2010)) or [t for t in p.iter(_T) if re.search("[☐☒☑]", t.text or "")]
-
-
-def _cochee(case) -> bool:
-    if case.tag == _T:
-        return "☐" not in case.text
-    etats = (case.find(f"{_W14}checked"),) if case.tag == _CASE_2010 else (case.find(qn("w:checked")), case.find(qn("w:default")))
-    etat = next((e for e in etats if e is not None), None)
-    return etat is not None and etat.get(f"{_W14}val" if case.tag == _CASE_2010 else qn("w:val"), "1") not in ("0", "false", "off")
-
-
-def _cocher(case, oui: bool = True) -> None:
-    if case.tag == _T:
-        case.text = case.text.replace("☐", "☒", 1)
-    elif case.tag == _CASE_2010:
-        if (etat := case.find(f"{_W14}checked")) is None:
-            case.insert(0, etat := case.makeelement(f"{_W14}checked", {}))
-        etat.set(f"{_W14}val", "1" if oui else "0")
-        for t in next(case.iterancestors(qn("w:sdt"))).iter(_T):
-            t.text = "☒" if oui else "☐"
-    else:
-        if (etat := case.find(qn("w:checked"))) is None:
-            case.append(etat := OxmlElement("w:checked"))
-        etat.set(qn("w:val"), "1" if oui else "0")
-
-
-def _cocher_dans_la_liste(paragraphes: list, numero: str) -> bool:
-    """« ☐ Lot n° 5 : … », « ☐ Lot n° 6 : … », une case par lot : celle du lot auquel on répond. Une liste déjà cochée, celle où l'acheteur dit
-    les lots qu'il attribue, et deux listes du même lot restent comme elles sont."""
-    liste = [(i, int(m[1]), cases[0]) for i, (p, texte) in enumerate(paragraphes)
-             if (m := _LOT_DE_LA_LISTE.match(texte)) and len(cases := _cases(p)) == 1]
-    numeros = [n for _, n, _ in liste]
-    if len(liste) < 2 or len(set(numeros)) < len(numeros) or not numero.isdigit() or int(numero) not in numeros or any(_cochee(case) for *_, case in liste):
-        return False
-    if any(_REPONSE_DE_L_ACHETEUR.search(t) or _A_L_ACHETEUR.search(cr.cle_de(t)) for _, t in paragraphes[max(0, liste[0][0] - 8):liste[0][0]]):
-        return False
-    _cocher(liste[numeros.index(int(numero))][2])
-    return True
+def _a_l_acheteur(texte: str) -> bool:
+    return bool(_REPONSE_DE_L_ACHETEUR.search(texte) or _A_L_ACHETEUR.search(cr.cle_de(texte)))
 
 
 def _cocher_le_lot(du_lot, de_tous: list) -> None:
     """« ☒ à tous les lots », coché d'avance dans la trame, engagerait l'entreprise sur les lots auxquels elle ne répond pas : la coche passe
     à la ligne du lot écrit. Sans cette coche d'avance, aucune case n'est touchée."""
-    d_avance = [c for p in de_tous for c in _cases(p) if c.tag != _T and _cochee(c)]
-    if d_avance and len(_cases(du_lot)) == 1:
+    d_avance = [c for p in de_tous for c in cases_word.cases(p) if c.tag != _T and cases_word.cochee(c)]
+    if d_avance and len(cases_word.cases(du_lot)) == 1:
         for case in d_avance:
-            _cocher(case, False)
-        _cocher(_cases(du_lot)[0])
+            cases_word.cocher(case, False)
+        cases_word.cocher(cases_word.cases(du_lot)[0])
 
 
 def _chiffre_d_affaires(corps, exercices: str) -> tuple[set[str], set[str]]:

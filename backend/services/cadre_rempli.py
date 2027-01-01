@@ -31,6 +31,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, Twips
 from lxml.etree import XMLSyntaxError
 
+from services import cases_word
 from services import docx_exporter as exporteur
 from services import memoire_markdown as md
 from services.docx_greffe import Greffe
@@ -60,6 +61,7 @@ _RESTE_MAX = 90             # lettres d'un champ que l'entreprise complétera el
 _BREF = 60                  # mots d'un préambule qui se passe de titre
 _CONSIGNES = 12             # paragraphes, au plus, tenus sur la page de leur réponse
 AIR = 12                   # points entre une réponse et le titre suivant, quand l'acheteur n'a pas laissé de ligne vide
+CI_DESSOUS = "Voir ci-dessous"      # dans la case trop étroite pour la réponse
 _MARGES_CELLULE = 216       # vingtièmes de point, des deux côtés d'une cellule quand le tableau n'en dit rien
 # Une ligne faite de ces mots seulement se signe : « Date et signature du candidat », « Cachet de l'entreprise »
 _SIGNER = frozenset("date signature cachet tampon approuve signataire".split())
@@ -83,6 +85,7 @@ class _Ligne:
     cles: tuple[str, ...] = ()          # le texte de chaque paragraphe, sans accents, ni ponctuation, ni « [À compléter] »
     vierge: bool = False                # rien d'écrit
     debuts: tuple[str, ...] = ()        # de même, jusqu'au deux-points : « 2.1 Méthodologie : phasage, modes opératoires, contraintes du site… »
+    ecarte: bool = False                # le titre d'un chapitre que le mémoire ne traite pas
 
     @property
     def vide(self) -> bool:
@@ -100,6 +103,7 @@ class _Place:
     el: Any
     largeur_cm: float
     blocs: list[Iterable] = field(default_factory=list)
+    petite: Any = None                  # juste au-dessus, la case trop étroite pour la réponse : elle y renvoie
 
 
 def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], candidat: Sequence[tuple[str, str]], lot: str | None,
@@ -118,6 +122,8 @@ def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], 
     nommes = _se_nommer(lignes, _debut(lignes, reperes), candidat, lot)
     for marge in _marges(cible):
         _se_nommer(marge, len(marge), candidat, lot)
+    cases_word.cocher_le_lot([(p, _texte(p)) for ligne in lignes[:_debut(lignes, reperes)] for p in ligne.el.iter(_P)],
+                             champs_du_lot(lot)["numero"])
     _dire_les_annexes(lignes, annexes)
     en_tete = _Place("avant", premiere.tableau if premiere.tableau is not None else premiere.el, _largeur_page(cible, premiere.el),
                      [[] if nommes else _carte_de_visite(candidat, lot), _preambule(contenu)])
@@ -257,11 +263,31 @@ def _reperer(lignes: list[_Ligne], contenu, libelles: dict[str, str], visuels: S
         if i is None and section is None:
             raise CadreInadapte(chapitre.titre)
         if i is not None:
+            i -= bool(i) and not _titre_seul(cle, lignes[i]) and _titre_seul(cle, lignes[i - 1])       # cette ligne commence la consigne
             trouves.append((i, chapitre, section))
             fin = i
     if not trouves:
         raise CadreInadapte("aucun chapitre")
+    _ecarter(lignes, {chapitre.id: i for i, chapitre, section in trouves if section is None}, libelles)
     return trouves[::-1]
+
+
+def _ecarter(lignes: list[_Ligne], places: Mapping[str, int], libelles: Mapping[str, str]) -> None:
+    """Les titres du cadre que le mémoire laisse de côté (« F. Offre variante », une partie décochée) : la réponse d'avant s'y arrête."""
+    for ligne in lignes:
+        ligne.ecarte = False                # relus à chaque compte des pages
+    fin, avant = len(lignes), [*libelles]
+    while avant:
+        chapitre = avant.pop()
+        if chapitre in places:
+            fin = places[chapitre]
+            continue
+        debut = next((places[c] for c in reversed(avant) if c in places), fin)
+        cle = cle_de(libelles[chapitre])
+        for i in range(fin - 1, debut, -1):
+            if any(_est_le_titre(cle, texte) for texte in lignes[i].cles):
+                lignes[i].ecarte, fin = True, i
+                break
 
 
 def _sans_numero(lignes: list[_Ligne], reperes: list[Repere]) -> dict[str, str | None]:
@@ -350,10 +376,16 @@ def _est_le_titre(cle: str, texte: str) -> bool:
     return 0 <= place <= _AVANT and len(texte) - len(cle) <= _AUTOUR
 
 
+def _titre_seul(cle: str, ligne: _Ligne) -> bool:
+    """Le titre, avec son numéro ; pas « La durée des travaux est à indiquer dans le contrat », la consigne qui le redit."""
+    return any(_est_le_titre(cle, texte) and not re.search(r"[a-z]{3}", texte.replace(cle, "", 1)) for texte in ligne.cles)
+
+
 # ─── Trouver les places ───────────────────────────────────────────────────────────
 
 def _places(cible, lignes: list[_Ligne], reperes: list[Repere], contenu, carte: bool, visuels: Sequence) -> list[_Place]:
-    """Une place par section quand le cadre en laisse une à chacune ; sinon une pour le chapitre, ses sections l'une après l'autre."""
+    """Une place par section quand le cadre en laisse à plusieurs, ou à chacune ; sinon une pour le chapitre, ses sections l'une après l'autre
+    (quatre titres, puis un seul grand encadré)."""
     numeros = _sans_numero(lignes, reperes)
 
     def blocs(chapitre, section, avec_titre=True):
@@ -365,10 +397,12 @@ def _places(cible, lignes: list[_Ligne], reperes: list[Repere], contenu, carte: 
     for n, (i, chapitre, section) in enumerate(reperes):
         if section is not None:
             continue
-        fin = _fin(lignes, i, next((d for d in debuts if d > i), len(lignes)))
+        fin = _fin(lignes, i, next((d for d in range(i + 1, len(lignes)) if d in debuts or lignes[d].ecarte), len(lignes)))
         siens = [(j, s) for j, c, s in reperes[n + 1:] if s is not None and c is chapitre]
         bornes = [j for j, _ in siens[1:]] + [fin]
         propres = [_place(cible, lignes, j, k, stricte=True) for (j, _), k in zip(siens, bornes)]
+        if any(propres[:-1]):           # le cadre fait répondre titre par titre : sans place à lui, un titre a sa réponse juste dessous
+            propres = [p or _place(cible, lignes, j, k, stricte=False) for p, (j, _), k in zip(propres, siens, bornes)]
         if siens and all(propres):
             rang = {s: p for (_, s), p in zip(siens, propres)}
             place = propres[0]
@@ -409,12 +443,14 @@ def _place(cible, lignes: list[_Ligne], debut: int, fin: int, *, stricte: bool) 
                 return cellule
         if len(rangees) > 1:
             return _Place("rangee", rangees[-1].el, _largeur_tableau(titre.tableau))
+        if (petite := _petite_case(titre)) is not None:
+            return _Place("apres", titre.tableau, _largeur_page(cible, titre.tableau), petite=petite)
         if not dessous or dessous[0].tableau is not None:       # une liste de titres, sans rien dessous
             return None
         dessous = [l for l in dessous if l.tableau is not titre.tableau]
     for ligne in dessous:
-        if ligne.tableau is not None and all(l.vide for l in lignes if l.tableau is ligne.tableau):
-            return _cellule_vide(ligne)
+        if ligne.tableau is not None and (case := _encadre([l for l in lignes if l.tableau is ligne.tableau])) is not None:
+            return _cellule_vide(case)
     corps = []
     for ligne in dessous:
         if ligne.tableau is None and fin == len(lignes) and any(se_signe(cle) for cle in ligne.cles):
@@ -423,10 +459,26 @@ def _place(cible, lignes: list[_Ligne], debut: int, fin: int, *, stricte: bool) 
     pointilles = _pointilles(corps)
     pleines = [k for k, ligne in enumerate(corps[:pointilles]) if not ligne.muette]
     dernier = pleines[-1] + 1 if pleines else 0
-    if stricte and pointilles is None and len(corps) - dernier < _VIDES_POUR_ECRIRE:
-        return None
     apres = corps[dernier - 1] if dernier else titre
-    return _Place("apres", apres.tableau if apres.tableau is not None else apres.el, _largeur_page(cible, apres.el))
+    petite = _petite_case(apres) if apres.tableau is not None else None
+    if stricte and pointilles is None and petite is None and len(corps) - dernier < _VIDES_POUR_ECRIRE:
+        return None
+    return _Place("apres", apres.tableau if apres.tableau is not None else apres.el, _largeur_page(cible, apres.el), petite=petite)
+
+
+def _encadre(rangees: list[_Ligne]) -> _Ligne | None:
+    """La rangée où répondre : la première d'un tableau vide, ou la seule vide sous les consignes, quand il n'a qu'une colonne."""
+    vides = [rangee for rangee in rangees if rangee.vide]
+    if len(vides) == len(rangees) or len(vides) == 1 and vides[0] is rangees[-1] and all(len(_cellules(rangee.el)) == 1 for rangee in rangees):
+        return vides[0]
+    return None
+
+
+def _petite_case(ligne: _Ligne) -> Any:
+    """« Nombre de personnes prévues sur le chantier | (vide) », seule rangée de son tableau."""
+    cellules = _cellules(ligne.el)
+    seule = len(ligne.tableau.findall(_TR)) == 1 and len(cellules) == 2
+    return cellules[1] if seule and not _vierge(cellules[0]) and _vierge(cellules[1]) and not _porte(cellules[1]) else None
 
 
 def _pointilles(corps: list[_Ligne]) -> int | None:
@@ -708,6 +760,8 @@ def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption:
         return
     if place.genre == "apres":
         apres = place.el
+        if place.petite is not None:
+            _ajouter_au_paragraphe(place.petite.find(_P), CI_DESSOUS)
         if touche_la_suite(apres):
             _eloigner(ecrits[-1])
         for p in pointilles_dessous(apres):

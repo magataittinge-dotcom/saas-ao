@@ -10,6 +10,7 @@ from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, RGBColor
 
+from services import cases_word
 from services import formulaire_prerempli as fp
 from services.cadre_rempli import CadreIllisible
 
@@ -362,7 +363,7 @@ def test_la_case_du_lot_se_coche_dans_la_liste_des_lots():
                 "<w:sdtContent><w:r><w:t>☐</w:t></w:r></w:sdtContent></w:sdt>")
     for case in (ancienne, nouvelle):
         corps = Document(io.BytesIO(_liste_des_lots("Lots", *_LOTS, case=case).octets)).element.body
-        assert [fp._cochee(c) for c in corps.iter(qn("w:checkBox"), fp._CASE_2010)] == [False, True, False]
+        assert [cases_word.cochee(c) for c in corps.iter(qn("w:checkBox"), cases_word.CASE_2010)] == [False, True, False]
 
 
 @pytest.mark.parametrize("blocs, lot", [
