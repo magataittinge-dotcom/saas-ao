@@ -86,6 +86,17 @@ def test_semaines_mois_et_durees_calculees_sur_les_donnees():
     assert "Pose de l'isolant" in alt and "19 semaines" in alt
 
 
+@pytest.mark.parametrize("semaines, debout, premier, dernier, cases", [
+    (40, True, "Mois 1", "Mois 9", 9), (52, True, "M1", "M12", 12), (91, True, "M1-M3", "M19-M21", 7), (91, False, "M1", "M21", 21),
+    (130, True, "Mois 1 à 6", "Mois 25 à 30", 5), (200, True, "M1-M6", "M47", 8)])
+def test_chaque_mois_d_un_long_chantier_se_lit(semaines, debout, premier, dernier, cases):
+    """À partir du dixième, « M10 » ne tenait plus dans la case d'un mois : vingt et un mois de travaux s'arrêtaient à M9."""
+    visuel = g.construire([{"nom": "Façades", "duree_semaines": semaines}], TH, debout=debout)
+    mois = [(x, largeur(texte, taille, True), texte) for x, y, taille, texte, *_ in _textes(visuel.svg) if y == 13.2]
+    assert (len(mois), mois[0][2], mois[-1][2]) == (cases, premier, dernier)
+    assert all(b[0] - a[0] > (a[1] + b[1]) / 2 for a, b in zip(mois, mois[1:]))
+
+
 def test_aucune_date_de_calendrier_inventee():
     svg, _, _, _ = g.gantt_svg(PHASES, TH)
     corps = " ".join(tx[3] for tx in _textes(svg))
