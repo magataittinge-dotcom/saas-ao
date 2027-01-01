@@ -68,12 +68,12 @@ NOMS = {
 DOSSIERS = {
     "plan": """Plans|05 - Plans|5_Plans_ARCHI|PLANS DWG|DWG|Pièces graphiques|Documents graphiques|Dossier graphique|Pièces dessinées|Carnet de plans|Plan
         Plan de masse|3-Plans et coupes|Plans façades|LOT 3 - PLANS|PlansPDF|Plans - Ecole Pasteur""",
-    "diagnostic": "Diagnostics|Diagnostics amiante plomb|06 - DIAGNOSTICS TECHNIQUES|Diag|Etudes de sol|Etude de sol G2 PRO|Géotechnique|DTA|RAAT|RICT|ETUDES PREALABLES|2 - Pollution|Analyses de sols",
+    "diagnostic": "Diagnostics|Diagnostics amiante plomb|06 - DIAGNOSTICS TECHNIQUES|Diag|Etudes de sol|Etude de sol G2 PRO|Géotechnique|DTA|RAAT|RICT|ETUDES PREALABLES|2 - Pollution|Analyses de sols|ITV|Inspections télévisées|Inspection des réseaux",
     "pgc_sps": "PGC|PGC SPS|SPS|CSPS|Plan Général de Coordination",
     "dt": "DT-DICT|DICT|Dossier_2026050312345TPF_DT",
     "planning": "Planning|Calendrier prévisionnel",
     "notice": "Notices|Notice de sécurité",
-    "information": "Demande d_autorisation d_urbanisme|Permis de construire|3 - Déclaration préalable|Chartes|01-Chartes|Charte BIM|Fiches techniques|FT RESINEO|05 - FT",
+    "information": "Demande d_autorisation d_urbanisme|Permis de construire|3 - Déclaration préalable|Chartes|01-Chartes|Charte BIM|Fiches techniques|FT RESINEO|05 - FT|Etude d'Impact|DPV|Permissions de voirie",
     "additif": "Additif n°1|Modificatif n°2|Questions réponses|Q-R",
     "cctp": "CCTP|03-CCTP|3 - C.C.T.P.|CCTP par lots|CCTP LOT 3|Cahier des clauses techniques particulières|Prescriptions techniques particulières",
     "acte_engagement_template": "AE|2 - AE|Actes d'engagement|Acte d’engagement|02_ACTE_ENGAGEMENT|ATTRI1",
@@ -123,6 +123,8 @@ def test_le_type_que_dit_un_dossier(type_):
     ("LOT 07/Cahier des charges fonctionnel SSI.pdf", "cctp"), ("LOT 07/Annexes/Cahier des charges du SSI.pdf", "cctp"), ("Cahier des charges fonctionnel SSI.pdf", "autre"),
     ("LOT 07/Cahier des charges du DOE.pdf", "autre"), ("LOT 07/Cahier des charges BIM.pdf", "information"), ("LOT 07/Cahier des charges de cession.pdf", "autre"),
     ("LOT 07/Cahier des charges SSI.xlsx", "autre"), ("LOT 07/Plans/Cahier des charges SSI.pdf", "plan"),
+    # « CRT », rangé avec une charte graphique : le cahier des réalisations techniques du géomètre, pas un cadre de réponse
+    ("Annexes/Charte graphique/CRT_DAO_topo/Agglo_CRT_Topo_V1.pdf", "information"), ("Annexes/Charte graphique/Cadre de réponse.pdf", "cadre_reponse"), ("Annexes/CRT Lot 2.pdf", "cadre_reponse"),
     ("LOT 03 - FACADES/Document1.pdf", "autre"), ("Plan d'eau de Valfleury/Document1.pdf", "autre")])
 def test_le_type_d_une_piece_rangee(chemin, type_):
     *dossiers, nom = chemin.split("/")

@@ -281,6 +281,13 @@ def test_un_carnet_de_dessins_se_reconnait_a_ses_echelles():
     assert apres_lecture(_CARNET, "autre", PAGE.join(["Plan de masse établi le 1/10/2026", "Coupe du 1/100 000e, détail 21/50", "Niveau 1/2"] * 2)) == "autre"
 
 
+def test_un_crt_dont_la_garde_dit_un_cahier_technique_n_est_pas_un_cadre_a_remplir():
+    garde = "Prestations de topographie et récolements\nSpécifications des fichiers numériques\nCahier des Réalisations\nTechniques\nV1\n"
+    assert apres_lecture("Agglo_CRT_Topo.pdf", "cadre_reponse", garde) == "autre"
+    assert apres_lecture("CRT Lot 2.pdf", "cadre_reponse", "Cadre de réponse technique\nMoyens humains\n") == "cadre_reponse"
+    assert apres_lecture("Topo.pdf", "cadre_reponse", garde) == "cadre_reponse"        # le client l'a dit
+
+
 def test_le_type_choisi_par_le_client_reste():
     assert apres_lecture("Lot 3 Façades.pdf", "plan", _texte("CAHIER DES CLAUSES TECHNIQUES PARTICULIERES")) == "plan"
     assert apres_lecture("RC.pdf", "autre", _texte("REGLEMENT DE LA CONSULTATION")) == "autre"

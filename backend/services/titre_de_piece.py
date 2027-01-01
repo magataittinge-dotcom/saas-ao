@@ -244,6 +244,9 @@ _ECRIT_PAR_LE_CANDIDAT = re.compile(
     r"|\b(?:redig|complet|renseign|rempl)\w* par (?:l.entreprise|le candidat|le soumissionnaire)\b")
 _NOTE = re.compile(r"\bcriteres? (?:d.analyse|d.attribution|de (?:jugement|notation|selection)|d.evaluation)\b|\bjugement des offres\b")
 _TETE_DU_CADRE = 6_000      # caractères : ses consignes sont en tête
+# « CRT Topo.pdf » : ce que le titulaire suit, et non le cadre où l'entreprise répond.
+_CAHIER_TECHNIQUE = re.compile(r"\bcahier des (?:realisations|recommandations|regles|references|ressources) techniques\b")
+_TETE_DU_CAHIER = 1_500
 
 
 def _cadre_a_rediger(texte: str) -> bool:
@@ -267,8 +270,10 @@ def apres_lecture(nom: str, type_: str, texte: str) -> str:
     """Le type de cette pièce une fois son texte lu. Celui que le client a choisi reste, comme celui de son dossier dans une archive.
     Un nom qui dit déjà des clauses est cru, et complété : « CCAP.pdf » qui porte aussi le CCTP réunit les deux. Un nom de plan ou de
     notice cède à un titre sans équivoque."""
-    if de_l_existant(nom) or type_ != d_apres_le_nom(nom) or type_ not in {"autre", *_CLAUSES_LUES, *D_INFORMATION}:
+    if de_l_existant(nom) or type_ != d_apres_le_nom(nom) or type_ not in {"autre", "cadre_reponse", *_CLAUSES_LUES, *D_INFORMATION}:
         return type_
+    if type_ == "cadre_reponse":
+        return "autre" if _CAHIER_TECHNIQUE.search(" ".join(sans_accents(texte[:_TETE_DU_CAHIER]).lower().split())) else type_
     if est_tableur(nom):
         return TYPE_DPGF if type_ == "autre" and est_un_tableau_de_prix(texte) else type_
     pages = _pages(nom, texte)
