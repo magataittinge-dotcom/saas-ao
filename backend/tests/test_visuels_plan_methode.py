@@ -68,6 +68,9 @@ def test_etapes_tirees_des_sous_titres_dans_l_ordre():
     ("### Reconnaissance du support\n### Préparation\n### Conditions d'application\n### Dosages de référence\n### Répandage et gravillonnage\n### Compactage\n"
      "### Remise en circulation\n### Bénéfice pour la commune\n### L'intérêt de cette méthode",
      ["Reconnaissance du support", "Préparation", "Répandage et gravillonnage", "Compactage", "Remise en circulation"]),
+    # Combrit : les références citées en fin de partie n'en sont pas une non plus
+    ("### Préparation (S1)\n### Réseaux enterrés (S3)\n### Parvis (S5)\n### Ce que nos chantiers apportent\n### Ce qui relève de la Commune",
+     ["Préparation (S1)", "Réseaux enterrés (S3)", "Parvis (S5)"]),
     # des ouvrages ou des réseaux, l'un sous l'autre : pas de flèches entre eux
     ("### Travaux préparatoires\n### Eaux usées\n### Eaux pluviales\n### Gaz médicaux\n### Électricité HTA\n### Réfection des voiries", []),
     ("### Volets du porche\n### Transformation de la porte C3\n### Canalisations\n### Équipements", []),
