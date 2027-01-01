@@ -100,7 +100,7 @@ def _points(plan: list[dict], d_ordinaire: dict[str, float]) -> dict[str, float]
     groupes: dict[str, list[dict]] = {}
     for p in plan:
         groupes.setdefault(p["chapitre"]["id"] if p.get("chapitre") else cle_entiere(p), []).append(p)
-    criteres = {(c.get("id"), c["nom"], c["poids"]) for p in plan for c in p.get("criteres") or ()}
+    criteres = {(c.get("id"), c["nom"], c.get("part", c["poids"])) for p in plan for c in p.get("criteres") or ()}
     ponderes = all(poids for _id, _nom, poids in criteres)
     points: dict[str, float] = {}
     for identifiant, nom, poids in criteres:

@@ -7,6 +7,7 @@ import pytest
 
 from services import longueur_redaction as lr
 from services.docx_exporter import CARTE
+from services.memoire_criteres import parts_non_dites
 from services.pages_memoire import pages_des_chapitres, pages_du_memoire
 from services.structure_memoire import MODELE, plan_range
 from services.visuels.methode import etapes_depuis_texte
@@ -220,6 +221,27 @@ def test_sans_ponderation_chaque_critere_compte_autant():
     assert _longueur(12, _plan(None, None, None)).mots == _longueur(12, _plan(25, 25, 25)).mots
     # un seul poids manque : les autres ne s'y comparent pas
     assert _longueur(12, _plan(60, None, 10)).mots == _longueur(12, _plan()).mots
+
+
+def test_un_critere_dont_les_sous_criteres_n_ont_pas_de_poids_ne_prend_que_le_sien():
+    """« Méthodologie 30, matériaux 10, environnement 5 % : chantier propre, déchets » : à égalité faute de poids aux deux derniers,
+    l'environnement prenait un quart du mémoire."""
+    sous = [("Méthodologie d'intervention", 30), ("Qualité des matériaux", 10)]
+    environnement = {"nom": "Démarche environnementale", "poids": 5,
+                     "sous_criteres": [{"nom": "Chantier propre", "poids": None}, {"nom": "Gestion des déchets", "poids": None}]}
+    criteres = [{"nom": "Prix", "poids": 55, "sous_criteres": []},
+                {"nom": "Valeur technique", "poids": 40, "sous_criteres": [{"nom": n, "poids": p} for n, p in sous]}, environnement]
+    parts = parts_non_dites(criteres)
+    assert parts == {("Démarche environnementale", "Chantier propre"): 2.5, ("Démarche environnementale", "Gestion des déchets"): 2.5}
+    plan = [_partie("partie_c.methodologie", None, "", sous[0]), _partie("partie_a.fournisseurs", None, "", sous[1]),
+            _partie("partie_c.mesures_environnementales", None, "", *((nom, None) for _critere, nom in parts))]
+    sans = _plus(_longueur(4, plan), "partie_c.mesures_environnementales")
+    for c in plan[2]["criteres"]:
+        c["part"] = parts["Démarche environnementale", c["nom"]]
+    assert 2 * _plus(_longueur(4, plan), "partie_c.mesures_environnementales") <= sans
+    # le règlement ne dit rien du critère non plus, ou les autres prennent déjà tout son poids : rien à partager
+    assert parts_non_dites([{**environnement, "poids": None}]) == parts_non_dites(None) == {}
+    assert parts_non_dites([{**environnement, "sous_criteres": [{"nom": "Déchets", "poids": 5}, {"nom": "Bruit", "poids": None}]}]) == {}
 
 
 def _d_ordinaire(plan):

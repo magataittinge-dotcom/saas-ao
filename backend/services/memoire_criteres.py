@@ -282,6 +282,22 @@ def _unites(criteres: Any) -> list[tuple[str, str, float | int | None]]:
     return unites
 
 
+def parts_non_dites(criteres: Any) -> dict[tuple[str, str], float]:
+    """Ce que pèse un sous-critère dont le règlement ne dit que le critère : « Environnement (5 %) : chantier propre, déchets », la moitié de
+    ces 5 chacun. Jamais affiché : le règlement ne l'écrit pas."""
+    poids = {c["nom"]: c.get("poids") for c in criteres if isinstance(c, dict) and isinstance(c.get("nom"), str)} if isinstance(criteres, list) else {}
+    siens: dict[str, list[tuple[str, float | int | None]]] = {}
+    for critere, nom, sien in _unites(criteres):
+        siens.setdefault(critere, []).append((nom, sien))
+    parts = {}
+    for critere, unites in siens.items():
+        tus = [nom for nom, sien in unites if sien is None]
+        reste = (poids[critere] if isinstance(poids[critere], (int, float)) else 0) - sum(sien for _nom, sien in unites if sien is not None)
+        if tus and reste > 0:
+            parts |= {(critere, nom): reste / len(tus) for nom in tus}
+    return parts
+
+
 def unites_precises(criteres: Any) -> list[tuple[str, str, float | int | None]]:
     """Celles auxquelles une partie du mémoire peut répondre."""
     return [u for u in _unites(criteres) if not est_general(u[1])]
