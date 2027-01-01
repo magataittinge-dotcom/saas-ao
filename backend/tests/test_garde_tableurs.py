@@ -76,7 +76,7 @@ def openpyxl_interdit(monkeypatch):
     def _jamais(*a, **kw):
         appels.append(a)
         raise RuntimeError("openpyxl ouvert sur une bombe")
-    monkeypatch.setattr(openpyxl, "load_workbook", _jamais)
+    monkeypatch.setattr("openpyxl.reader.excel.ExcelReader", _jamais)
     return appels
 
 

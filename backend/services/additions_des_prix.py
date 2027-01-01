@@ -20,6 +20,7 @@ from services.accords import enumerer
 from services.dpgf_ouvrages import norm, onglets_du_lot
 from services.garde_archives import controler_tableur
 from services.lecture_xls import feuilles_xls, formules_xls, ouvrir_xls
+from services.lecture_xlsx import ouvrir_xlsx
 from services.texte_libre import abreger
 
 TABLEURS = (".xlsx", ".xlsm", ".xls")
@@ -116,10 +117,8 @@ def _lignes(numeros: list[int]) -> str:
 
 
 def _onglets_xlsx(chemin: Path) -> Iterator[tuple[str, Iterator[list]]]:
-    import openpyxl
-
     with open(chemin, "rb") as fichier:
-        classeur = openpyxl.load_workbook(fichier, read_only=True)
+        classeur = ouvrir_xlsx(fichier, data_only=False)
         try:
             for feuille in classeur.worksheets:
                 rangees = feuille.iter_rows(min_row=1, max_row=_LIGNES, max_col=_COLONNES, values_only=True)

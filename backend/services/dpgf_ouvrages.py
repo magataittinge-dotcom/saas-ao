@@ -35,6 +35,7 @@ from typing import Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from services.garde_archives import controler_tableur
 from services.lecture_xls import feuilles_xls, ouvrir_xls
+from services.lecture_xlsx import ouvrir_xlsx
 from services.lecture_ods import onglets_ods
 
 logger = logging.getLogger(__name__)
@@ -109,9 +110,7 @@ def onglets(chemin: Path) -> Iterator[Tuple[str, Iterator[Sequence]]]:
 
 
 def _onglets_xlsx(chemin: Path):
-    import openpyxl
-
-    classeur = openpyxl.load_workbook(str(chemin), read_only=True, data_only=True)
+    classeur = ouvrir_xlsx(str(chemin), data_only=True)
     try:
         for feuille in classeur.worksheets:
             yield feuille.title, feuille.iter_rows(values_only=True)

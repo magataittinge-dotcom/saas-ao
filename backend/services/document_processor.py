@@ -17,6 +17,7 @@ from services.lecture_rtf import est_un_rtf, texte_rtf
 from services.lecture_odt import lignes_odt, rangee
 from services.lecture_ods import texte_cellule
 from services.lecture_xls import feuilles_xls, ouvrir_xls
+from services.lecture_xlsx import ouvrir_xlsx
 from services.numeros_word import Numeros
 from services.ole2 import SIGNATURE as SIGNATURE_OLE2
 from services.tableur_formules import avertissement_formules, compter_formules_sans_valeur
@@ -251,8 +252,6 @@ class DocumentProcessor:
         """(texte, avertissement). Les VALEURS calculées partent à l'analyse, jamais une formule
         (« =SOMME(B2:B9) ») : une cellule à formule sans valeur enregistrée est laissée de côté et
         comptée dans l'avertissement (D2)."""
-        import openpyxl
-
         controler_tableur(content)   # bombe de décompression : jamais ouverte (garde W, bloc 1)
         # Un objet fichier, jamais un nom : openpyxl refuse un nom en .xls (le repli des
         # .xls qui sont des .xlsx renommés). read_only : lu au fil de l'eau.
@@ -261,7 +260,7 @@ class DocumentProcessor:
         else:
             fichier = open(content, "rb")
         try:
-            wb = openpyxl.load_workbook(fichier, read_only=True, data_only=True)
+            wb = ouvrir_xlsx(fichier, data_only=True)
             try:
                 lines = []
                 for sheet in wb.worksheets:
