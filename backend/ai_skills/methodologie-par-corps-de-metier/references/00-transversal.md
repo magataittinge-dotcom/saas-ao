@@ -2,7 +2,7 @@
 
 ## 1. Autocontrôles génériques
 
-Pour TOUS les corps de métier, chaque fiche d'autocontrôle doit contenir les éléments suivants. C'est une exigence systématique dans les mémoires techniques notés 5/5.
+Pour TOUS les corps de métier, chaque fiche d'autocontrôle contient :
 
 ### Contenu d'une fiche d'autocontrôle
 | Champ | Description |
@@ -81,20 +81,7 @@ Le PAQ du chantier comprend :
 
 ---
 
-## 3. Planning type par corps de métier
-
-### Durées indicatives pour un chantier type (logement collectif R+3, ~40 logements)
-| Corps de métier | Durée indicative | Effectif type |
-|----------------|-----------------|---------------|
-| Gros oeuvre (infrastructure) | 6-8 semaines | 6-10 compagnons |
-| Gros oeuvre (superstructure) | 12-16 semaines | 8-12 compagnons |
-| Étanchéité / couverture | 3-4 semaines | 3-5 compagnons |
-| Menuiseries extérieures | 2-4 semaines | 3-5 compagnons |
-| Plomberie / CVC | 8-12 semaines | 4-8 compagnons |
-| Électricité | 8-12 semaines | 4-8 compagnons |
-| ITE / Façades | 6-10 semaines | 4-8 compagnons |
-| Peinture / revêtements | 6-10 semaines | 4-8 compagnons |
-| VRD | 4-6 semaines | 3-6 compagnons |
+## 3. Enchaînement des corps de métier
 
 ### Enchaînement logique des lots (chemin critique)
 ```
@@ -126,22 +113,16 @@ Le PAQ du chantier comprend :
 ## 4. Gestion des déchets de chantier
 
 ### Obligation réglementaire
-- Loi AGEC (2020) + décret 2021-950 : tri obligatoire des déchets de chantier en **7 flux** minimum :
-  1. Bois
-  2. Métal (ferraille)
-  3. Papier/carton
-  4. Plastique
-  5. Verre
-  6. Plâtre (gypse)
-  7. Fractions minérales (béton, briques, tuiles)
-  + déchets dangereux (amiante, peintures solvantées, huiles)
+- Tri à la source sur le chantier, flux par flux : papier et carton, métal, plastique, verre, bois, fraction minérale (béton, briques, tuiles), plâtre, et textiles depuis le 1er janvier 2025. Le plâtre reste toujours à part
+- Deux exceptions : moins de 40 m² disponibles pour entreposer les déchets, ou 10 m³ de déchets au plus sur tout le chantier. Le tri se fait alors ailleurs
+- Déchets dangereux (amiante, peintures et solvants, huiles, batteries) : toujours à part, avec un bordereau de suivi
+- Déchets des produits du bâtiment, triés : repris sans frais par les points de collecte de la filière de responsabilité élargie des producteurs. La benne et le transport restent à la charge de l'entreprise
+- Brûlage interdit
 
 ### Bonnes pratiques pour le mémoire technique
-- Bennes séparées sur le chantier (minimum 4 : bois, métaux, gravats inertes, DIB)
-- Bordereau de suivi des déchets (BSD) pour chaque enlèvement
-- Traçabilité : certificats de dépôt en déchetterie professionnelle
-- Objectif de valorisation : **70% minimum** des déchets du chantier (objectif national)
-- Interdiction de brûlage sur chantier
+- Nommer les déchets que CES travaux produisent, et où va chacun
+- Dire où sont les contenants, qui les vide, et ce qui prouve l'évacuation (bons, bordereaux, registre)
+- Un taux de valorisation seulement quand le dossier ou l'entreprise en donne un
 
 ---
 

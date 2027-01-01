@@ -80,17 +80,3 @@ def load_skill_section(skill_name: str, section_header: str) -> str:
             result_lines.append(line)
 
     return "\n".join(result_lines).strip()
-
-
-def load_skills_bundle(skill_names: list[str]) -> str:
-    """Load multiple skills and concatenate them with separators.
-
-    Returns combined text, or empty string if no skills found.
-    """
-    parts = []
-    for name in skill_names:
-        content = load_skill(name)
-        if content:
-            parts.append(f"━━━ RÉFÉRENTIEL : {name} ━━━\n{content}")
-
-    return "\n\n".join(parts)

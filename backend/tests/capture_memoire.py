@@ -97,7 +97,7 @@ def corps_reponse(consigne: str) -> str:
 def capturer(monkeypatch, **plus):
     """Lance `generate` avec un client simulé ; rend (résultat, requêtes triées par segment)."""
     monkeypatch.setattr(mg, "MEMOIRE_GENERATION_SYSTEM", SYSTEME_FIGE)
-    monkeypatch.setattr(mg, "load_skills_bundle", lambda noms: SKILLS_FIGES)
+    monkeypatch.setattr(mg, "load_skill", lambda nom: SKILLS_FIGES)
     monkeypatch.setattr(mg, "load_skill_reference", lambda skill, fichier: REF_METHODO_FIGEE)
     gen = mg.MemoireGenerator()
     requetes = []

@@ -17,7 +17,7 @@ from services.ai import appels, modeles
 from services.ai.memoire_appels import (
     FICHE, PREAMBULE, Appel, appel_pour_refaire, appels_du_memoire, avec_la_fiche, consigne_de_longueur)
 from .prompts import MEMOIRE_GENERATION_SYSTEM
-from services.skill_loader import load_skills_bundle, load_skill_reference
+from services.skill_loader import load_skill, load_skill_reference
 from services import corps_metier, unites
 from services.ai.dtu_autorises import formater_liste_dtu, regle_dtu  # noqa: F401  (formater_liste_dtu ré-exporté)
 from services.ai.memoire_dossier import texte_du_dossier
@@ -75,10 +75,12 @@ _CONSIGNE_SANS_RAISON_SOCIALE = (
     "jamais de crochets, jamais de [À COMPLÉTER] pour son nom, et n'invente aucun nom ni aucune forme juridique.\n\n"
 )
 
-_DETAIL_INSTRUCTION = "Génère un mémoire technique COMPLET et DÉTAILLÉ de 20 à 25 pages. Chaque section doit être exhaustive."
+_DETAIL_INSTRUCTION = ("de 15 à 25 pages imprimées pour tout le mémoire. La place de chaque partie suit les points que l'acheteur y attache : développe "
+                       "celles qui pèsent, et n'écris rien pour remplir.")
 
-# Skills always loaded for mémoire generation
-_ALWAYS_LOAD_MEMOIRE = ["memoire-technique-expert", "scoring-offres-expert", "redaction-gagnante-btp"]
+# Le ton de chaque acheteur et ce qui se remplace par un fait. Les consignes générales (prompts.py) disent le reste, une seule fois : deux textes
+# qui se contredisent (nombre de pages, de références, forme des « [À COMPLÉTER] ») laissent le modèle choisir.
+_SKILL_REDACTION = "redaction-gagnante-btp"
 
 # ── Le modèle : celui du rôle de rédaction, le même pour tous les appels ────────────────────────────────
 # Le modèle (et la réflexion qu'il demande, jamais de `temperature`) vient de la couche `services/ai/modeles.py` :
@@ -91,22 +93,6 @@ _ALWAYS_LOAD_MEMOIRE = ["memoire-technique-expert", "scoring-offres-expert", "re
 ROLE_REDACTION = modeles.ROLE_REDACTION
 SORTIE_MAX = 32_000      # jetons d'une partie : une partie dense en prend 9 000 environ
 
-
-def _build_memoire_skills(has_references: bool) -> tuple[str, list[str]]:
-    """Build mémoire skills supplement per-call.
-
-    Only loads references-intelligentes when the enterprise has references.
-    Returns (combined_text, list_of_skill_names_loaded).
-    """
-    skill_names = list(_ALWAYS_LOAD_MEMOIRE)
-    if has_references:
-        skill_names.append("references-intelligentes")
-
-    combined = load_skills_bundle(skill_names)
-    total_chars = len(combined)
-    logger.info(f"Skills chargés : {skill_names} — {total_chars:,} chars")
-    print(f"[Memoire Generator] Skills chargés : {skill_names} — {total_chars:,} chars", flush=True)
-    return combined, skill_names
 
 _METHODOLOGY_SKILL = "methodologie-par-corps-de-metier"
 _METHODES_AU_PLUS = 2        # « Charpente, couverture, bardage » : deux métiers, deux méthodes ; au-delà, elles se diluent
@@ -252,26 +238,19 @@ class MemoireGenerator:
 
         # ── 5. Build STABLE blocks (cached) — same across all calls of an org ─
         methodology_ref = _load_methodology_reference(selected_lot_name)
-        memoire_skills, _ = _build_memoire_skills(has_references=len(references) > 0)
+        conseils = load_skill(_SKILL_REDACTION)
 
         # Each big stable text becomes its own block with cache_control on the
         # last one of the group (Anthropic caches the prefix up to that block).
         stable_skills_block = ""
-        if memoire_skills:
-            stable_skills_block += (
-                "━━━ RÉFÉRENTIELS COMPLÉMENTAIRES (expertise mémoire BTP) ━━━\n"
-                "Expertise complémentaire sur la notation des offres et les techniques "
-                "de rédaction gagnantes. Utilise ces conseils pour maximiser la note.\n\n"
-                f"{memoire_skills}\n\n"
-            )
+        if conseils:
+            stable_skills_block += f"━━━ ÉCRIRE POUR CET ACHETEUR ━━━\n{conseils}\n\n"
         if methodology_ref:
             stable_skills_block += (
                 "━━━ RÉFÉRENTIEL MÉTHODOLOGIE BTP (corps de métier détecté depuis le lot) ━━━\n"
-                "Utilise ce référentiel technique comme base pour rédiger la PARTIE C (méthodologie). "
-                "Il contient les tolérances, les étapes détaillées, les autocontrôles et les "
-                "erreurs fréquentes du corps de métier ; les numéros de DTU qu'il mentionne "
-                "ne sont citables que s'ils figurent dans la LISTE DES DTU AUTORISÉS du message. "
-                "ADAPTE ce contenu au CCTP spécifique du marché — ne recopie pas tel quel.\n\n"
+                "Ce que fait d'ordinaire ce corps de métier : étapes, tolérances, essais, erreurs fréquentes. Il t'aide à ne rien oublier dans la "
+                "méthodologie, sans se recopier. Le CCTP l'emporte toujours. Une tolérance ou un essai d'ici sert quand le dossier n'en donne pas ; "
+                "une durée, un effectif ou un taux, jamais ; un DTU ou une norme, seulement comme le disent les consignes générales.\n\n"
                 f"{methodology_ref}\n\n"
             )
 
@@ -308,10 +287,9 @@ class MemoireGenerator:
 
         if reference_template_text:
             dynamic_block += (
-                "\n\n━━━ MÉMOIRE DE RÉFÉRENCE (style et structure à reproduire) ━━━\n"
-                "Voici un extrait d'un mémoire technique précédent de l'entreprise. "
-                "Adapte le style, le ton, le niveau de détail et la structure à cet exemple. "
-                "Ne copie PAS le contenu — adapte uniquement le style.\n\n"
+                "\n\n━━━ MÉMOIRE DE RÉFÉRENCE (style à reproduire) ━━━\n"
+                "Voici un extrait d'un mémoire technique précédent de l'entreprise : prends-en le style, le ton et le niveau de détail, jamais le "
+                "contenu ni le plan.\n\n"
                 f"{reference_template_text[:10_000]}"
             )
 
