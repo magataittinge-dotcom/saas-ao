@@ -33,7 +33,7 @@ NOMBRES = {mot: n for n, mot in enumerate(_UNITES, 1)} | {"une": 1, "vingt-et-un
 _JOUR_DE_SEMAINE = rf"(?:{'|'.join(SEMAINE)})"
 
 # La remise des offres, d'où un délai se compte ; ni celle d'un chantier, ni celle des questions.
-_OFFRES = r"(?:offres?|plis?|candidatures?|propositions?|soumissions?|reponses?|dossiers?|consultation)"
+_OFFRES = r"(?:offres?|plis?|candidatures?|propositions?|soumissions?|projets|reponses?|dossiers?|consultation)"
 _AILLEURS = (r"(?:travaux|chantiers?|visites?|livraisons?|demarrage|commencement|execution|paiements?|factures?|interventions?|garantie|reunions?"
              r"|questions?|ouverture|validite)")
 _REMISE = (

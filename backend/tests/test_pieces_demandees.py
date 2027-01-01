@@ -672,6 +672,19 @@ def test_l_analyse_ecrit_les_pieces_et_la_liste_les_suit(client, ao, monkeypatch
     assert rendues[PIECES["pouvoir"][1]] == ("si_concerne", "depot", False)
 
 
+def test_les_modifications_que_l_entreprise_propose_ne_sont_dues_que_par_elle():
+    """Salle de sports, janvier 2027 : le cahier d'un lot veut « une note explicative jointe à son offre » à qui le modifie ; la liste la
+    demandait à tous, deux fois, à côté de deux « plans de (ses) prescriptions environnementales »."""
+    def exigence(nom, page):
+        return SimpleNamespace(exigence_text=f"Joindre : {nom}", lot="lot2", source_excerpt=nom, source_document="CCTP.pdf", source_page=page, category="offre",
+                               piece=piece_lue({"type": "autre", "nom": nom, "quand": "depot", "si": None}))
+    lignes = plan_checklist([exigence(nom, n) for n, nom in enumerate((
+        "Note explicative des modifications ou compléments au dossier", "Modifications ou compléments proposés avec justifications",
+        "Plan de ses prescriptions environnementales", "Plan de prescriptions environnementales", "Attestation de non modification du DPGF"), 1)]).lines
+    assert [(l.label, l.si) for l in lignes] == [("Note explicative des modifications ou compléments au dossier", "autre"),
+                                                 ("Plan de ses prescriptions environnementales", None), ("Attestation de non modification du DPGF", None)]
+
+
 # ── Les colonnes ──────────────────────────────────────────────────────────────
 
 def test_la_migration_0052_ajoute_puis_retire_les_colonnes(moteur):  # noqa: F811
