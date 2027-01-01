@@ -46,6 +46,17 @@ test('le formulaire est en annexe du règlement : la ligne dit où, et le donne'
   assert.match(lire('src/components/project/LigneARemplir.tsx'), /trame \? telechargerPiece\(item\.project_id, trame, nom\) : telechargerModele\(item\.project_id, item\.id, nom\)/)
 })
 
+test('un acte d’engagement que seul l’attributaire signe, et que le dossier n’a pas : l’acheteur le lui remettra', () => {
+  const item: ChecklistItem = {
+    id: 'l', project_id: 'p', document_type_required: 'acte_engagement', source_kind: 'dce_template',
+    status: 'manquant', document_group: 'completer', signature_required: true, phase: 'attribution',
+  }
+  const html = ecran(<CandidatureSectionTemplates items={[item]} />)
+  assert.match(html, /Document de l’acheteur, remis à l’entreprise retenue/)
+  assert.doesNotMatch(html, /À demander au maître d’ouvrage/)
+  assert.match(ecran(<CandidatureSectionTemplates items={[{ ...item, phase: 'depot' }]} />), /À demander au maître d’ouvrage/)
+})
+
 test('aucun fichier du front ne parle plus de Cerfa', () => {
   const fautes = fichiersSource().filter((f) => /cerfa/i.test(lire(f)))
   assert.deepEqual(fautes, [])
