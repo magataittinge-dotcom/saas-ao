@@ -34,9 +34,9 @@ def test_ce_que_le_cadre_demande_de_joindre(texte, noms):
 
 
 def test_la_phrase_est_entiere():
-    loin = "Un paragraphe de l'acheteur sans point " * 12
+    loin = "".join(f"paragraphe{n:03d} " for n in range(60))
     (_nom, phrase), = annexes_demandees(f"Titre.\n{loin}avec les fiches produits à joindre à l'offre. La suite n'en dit rien.")
-    assert phrase.endswith("les fiches produits à joindre à l'offre.") and phrase.split()[0] in loin.split()
+    assert phrase.endswith("les fiches produits à joindre à l'offre.") and set(phrase.split()[:5]) < set(loin.split())
     (_nom, phrase), = annexes_demandees("Présenter l'équipe. Il est demandé le nom du responsable (CV à joindre). Puis le reste.")
     assert phrase == "Il est demandé le nom du responsable (CV à joindre)."
 
