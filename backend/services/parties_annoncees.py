@@ -26,7 +26,7 @@ from services.listes_texte import (
     a_remplir, abrege, debut_de_phrase, en_capitales, est_une_consigne, fond, intitule_de_groupe, ligne_de_sommaire, lire_liste, pied_de_page,
     places_a_remplir, reperes, sans_etiquette, suit, titre_d_article, titre_et_consigne,
 )
-from services.memoire_criteres import _THEMES, _racines, _racines_precises
+from services.memoire_criteres import DES_PAGES, _THEMES, _racines, _racines_precises
 from services.pieces_demandees import dessin
 
 MAX_LIBELLE = 160                # « Enjeux spécifiques au chantier identifiés et mesures prévues pour … » : les mots de l'acheteur entiers
@@ -110,7 +110,7 @@ _HORS_MEMOIRE = re.compile(
     # un prix : le mémoire n'en parle pas
     r"prix\b|cout\b|montant\b|tarif|decomposition (?:du|des) prix|sous[- ]detail|(?:analyse de l')?incidence financiere|"
     # la mise en page, la remise
-    r"\d+ pages?\b|police\b|arial\b|times\b|format\b|interligne|pdf\b|word\b|excel\b|recto|"
+    rf"\d+ pages?\b|{DES_PAGES}|police\b|arial\b|times\b|format\b|interligne|pdf\b|word\b|excel\b|recto|"
     # la suite du règlement
     r"jugement|negociation|voies (?:et delais )?de recours|conditions? (?:d'envoi|de remise|de participation)|"
     r"renseignements complementaires|delai de validite|"

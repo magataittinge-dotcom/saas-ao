@@ -752,6 +752,76 @@ def test_un_critere_a_plusieurs_sujets_ne_tient_pas_dans_le_chapitre_d_un_seul()
     assert len(pm.rattacher_criteres(plan, _notes(nom))["par_partie"]) == 3
 
 
+_CADRE_COMME_LA_GRILLE = """2. Valeur technique
+2.1. Moyens humains et qualification du personnel affecté au chantier, y compris sous-traitants et moyens matériels de la société
+2.2. Indications concernant la provenance des fournitures, les références des fournisseurs et les fiches techniques des produits
+2.3. Organisation de l'entreprise avec la maîtrise d'ouvrage, de la commande à la réception des travaux
+2.4. Méthodologie du repérage des réseaux et marquage-piquetage
+2.5. Méthodologie de remblaiement des tranchées et contrôle de compactage
+2.6. Respect nombre de page du cadre de mémoire technique
+3. Valeur environnementale
+3.1. Indications concernant la provenance des fournitures de type matériaux recyclables, recyclés ou issus du réemploi et leur adéquation au contenu du projet
+3.2. Note sur les moyens mis en œuvre pour assurer la gestion des déchets de chantier, les moyens entrepris par la société pour réduire les émissions
+"""
+_GRILLE = [
+    {"nom": "Valeur technique", "poids": 40, "sous_criteres": [{"nom": nom, "poids": 8} for nom in (
+        "Moyens humains et qualification du personnel affecté au chantier, sous-traitants et moyens matériels",
+        "Provenance des fournitures, références des fournisseurs et fiches techniques",
+        "Organisation de l'entreprise avec la maîtrise d'ouvrage, de la commande à la réception",
+        "Méthodologie du repérage des réseaux et marquage-piquetage",
+        "Méthodologie de remblaiement des tranchées et contrôle de compactage",
+        "Respect nombre de page du cadre de mémoire technique")]},
+    {"nom": "Valeur environnementale", "poids": 10, "sous_criteres": [{"nom": nom, "poids": 5} for nom in (
+        "Provenance des matériaux recyclables, recyclés ou issus du réemploi et adéquation au projet",
+        "Gestion des déchets, réduction des gaz à effet de serre, prévention des pollutions, développement durable")]},
+]
+
+
+def test_chaque_rubrique_d_un_cadre_decoupe_comme_la_grille_ne_sert_que_son_sous_critere():
+    """« Moyens humains… et moyens matériels » : sa propre rubrique, pas aussi celle des fournisseurs et celle des déchets. La dernière,
+    dont l'acheteur n'a pas repris les mots, se retrouve par le chapitre qui porte le nom du critère."""
+    [suivie] = _listes(_CADRE_COMME_LA_GRILLE, cadre=True)
+    plan = pc.proposer(_GRILLE, [suivie])
+    r = pm.rattacher_criteres(plan, _GRILLE, suivie["parties"])
+    notes = [s["nom"] for c in _GRILLE for s in c["sous_criteres"] if "page" not in s["nom"]]
+    gardees = [p["cle"] for p in plan if not p["retiree"]]
+    assert [[s["nom"] for s in r["par_partie"].get(cle, [])] for cle in gardees] == [[nom] for nom in notes]
+    assert (r["total"], r["servis"]) == (7, 7)
+
+
+def test_le_respect_du_nombre_de_pages_n_est_pas_une_partie_a_ecrire():
+    [suivie] = _listes(_CADRE_COMME_LA_GRILLE, cadre=True)
+    assert [len(p["sous"]) for p in suivie["parties"]] == [5, 2]
+    assert not any("page" in p["titre"] for p in pc.proposer(_GRILLE, [suivie]))
+
+
+@pytest.mark.parametrize("nom,de_forme", [
+    ("Respect du nombre de pages maximum", True), ("Le non-respect de la limite de pages", True), ("Nombre de pages", True),
+    ("Respect du nombre de pages et qualité de la méthodologie", False), ("Phasage et planning, 20 pages max", False), ("Respect du planning", False)])
+def test_une_regle_de_forme_n_est_notee_sur_aucune_partie(nom, de_forme):
+    assert bool(pm.rattacher_criteres([], _notes(nom))["total"]) is not de_forme
+
+
+def test_une_rubrique_ne_prend_pas_le_sujet_par_lequel_commence_la_suivante():
+    """Les matériaux recyclés, quand les fournisseurs sont dits plus haut : une partie à elle, et non celle des déchets, qui ferait écrire un
+    chapitre « Valeur environnementale » de plus sous le titre."""
+    [suivie] = _listes(_CADRE_COMME_LA_GRILLE, cadre=True)
+    siennes = [(p["cle"], bool(p["attendue"])) for p in pc.proposer(_GRILLE, [suivie]) if not p["retiree"] and p["chapitre"]["titre"] == "Valeur environnementale"]
+    assert siennes == [("partie_c.ajout_1", True), ("partie_c.mesures_environnementales", True)]
+
+
+@pytest.mark.parametrize("titre,principales", [
+    ("Organisation de l'entreprise avec la maîtrise d'ouvrage", ["partie_b.interlocuteur"]),
+    ("Organisation de l'entreprise", ["partie_a.historique"]),
+    ("Note sur les moyens mis en œuvre pour assurer la gestion des déchets", ["partie_b.dechets"]),
+    ("Moyens entrepris par la société pour réduire les émissions de gaz à effet de serre", ["partie_c.mesures_environnementales"]),
+    ("Moyens prévus pour réaliser les travaux", ["partie_c.effectifs", "partie_c.materiels"]),
+    ("Émissions sonores du chantier", []),
+])
+def test_les_moyens_d_une_action_parlent_de_l_action(titre, principales):
+    assert [s.principale for s in sujets(titre)] == principales
+
+
 def test_la_valorisation_des_cee_n_est_pas_celle_des_dechets():
     titres = ["Dispositif de mobilisation et de valorisation CEE", "Tri des déchets"]
     plan = [{"cle": f"partie_c.ajout_{i}", "titre": titre, "chapitre": _chap(str(i), titre)} for i, titre in enumerate(titres)]

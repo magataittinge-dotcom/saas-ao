@@ -96,6 +96,9 @@ _COURANTES = _racines(*_MOTS_COURANTS)
 # « Valeur technique appréciée au vu du mémoire justificatif » : ce que l'on juge et sur quelle pièce, pas de quoi parle le mémoire.
 _DE_JUGEMENT = _COURANTES | _racines("memoire reponse pertinence dossier document justificatif contenu candidat soumissionnaire marche appreciation")
 _DE_L_OFFRE = _racines("offre technique memoire reponse prestation dossier")
+# « Respect du nombre de pages du cadre » : une règle de forme. Aucune partie ne l'écrit ; `limite_pages.py` la lit et l'affiche.
+DES_PAGES = r"(?:respect|non[- ]respect|nombre|limite|limitation|depassement)s?\b(?: (?:du|de|des|la|nombre|limite|maximal|maximum))* pages?\b"
+_DES_PAGES = re.compile(rf"\W*(?:l[ea] )?{DES_PAGES}(?! .*\bet\b)")
 _APPUI = re.compile(r"(?<=\w)\W+(?:au vu|au regard|sur (?:la )?base|a partir|d'apres|(?:appreci|jug|evalu)ee?s?|notees?)\b")
 
 # De quoi parle chaque sous-section du mémoire (clé = « partie.sous_section »).
@@ -182,7 +185,10 @@ def _racines_precises(nom: str) -> frozenset[str]:
 
 
 def est_general(nom: str) -> bool:
-    """« Valeur technique », « Qualité de l'offre, jugée sur la base du mémoire » : noté sur tout le mémoire, aucune partie n'y répond seule."""
+    """« Valeur technique », « Qualité de l'offre, jugée sur la base du mémoire » : noté sur tout le mémoire, aucune partie n'y répond seule. « Respect du
+    nombre de pages » : sur sa longueur."""
+    if _DES_PAGES.match(_sans_accents(nom)):
+        return True
     dit = _APPUI.split(_sans_accents(nom), maxsplit=1)[0]
     mots, dits = _racines(dit), {s.principale for s in sujets(dit)}
     if mots & _DE_L_OFFRE and dits <= {"partie_b.qualite_ouvrages"}:
@@ -311,9 +317,9 @@ def _cadre_du_critere(nom: str, documents: Iterable[str]) -> str | None:
 
 def qui_servent(gardees: list[dict], attendues: Iterable[dict] = ()) -> Callable[[str, str, frozenset[str]], list[str]]:
     """Pour un sous-critère, les parties gardées qui lui répondent : celles du chapitre qui porte son nom, ou dont le titre le redit (un
-    cadre de l'acheteur découpé comme sa grille de notation) ; à défaut toutes celles du cadre qu'il note, quand l'acheteur en donne
-    plusieurs ; à défaut celles qui traitent son sujet ; à défaut celles qui emploient ses mots, ou la première du chapitre dont le titre les
-    emploie. Une partie sur le même sujet vu autrement (« Matériel » de l'entreprise, « Matériels dédiés ») ne compte que si l'autre n'est
+    cadre de l'acheteur découpé comme sa grille de notation), à défaut la partie dont la rubrique demandée le redit ; à défaut toutes celles
+    du cadre qu'il note, quand l'acheteur en donne plusieurs ; à défaut celles qui traitent son sujet, d'abord dans le chapitre qui porte le
+    nom du critère ; à défaut celles qui emploient ses mots, ou la première du chapitre dont le titre les emploie. Une partie sur le même sujet vu autrement (« Matériel » de l'entreprise, « Matériels dédiés ») ne compte que si l'autre n'est
     pas là. ``attendues`` : ce que le dossier demande (`parties_annoncees`), dont les chapitres des cadres et leur document."""
     cles = {p["cle"] for p in gardees}
     themes = {p["cle"]: theme_de(p["cle"], p["titre"]) for p in gardees}
@@ -324,23 +330,30 @@ def qui_servent(gardees: list[dict], attendues: Iterable[dict] = ()) -> Callable
         if chapitre := p.get("chapitre"):
             chapitres.setdefault(chapitre["id"], []).append(p["cle"])
             tetes.setdefault(chapitre["id"], (p["cle"], _racines_precises(chapitre["titre"])))
+    nommes = {_plat(p["chapitre"]["titre"]): p["chapitre"]["id"] for p in gardees if p.get("chapitre")}
     cadres: dict[str, list[str]] = {}
+    libelles: dict[str, str] = {}
     for a in attendues:
+        libelles |= {s["id"]: s["libelle"] for s in a.get("sous", ())}
         if a["source"].get("type") == "cadre" and a["id"] in chapitres:
             cadres.setdefault(a["source"]["document"], []).extend(chapitres[a["id"]])
+    rubriques = {p["cle"]: _racines_precises(libelles[p["attendue"]]) for p in gardees if p.get("attendue") in libelles}
 
     def servent(critere: str, nom: str, racines: frozenset[str]) -> list[str]:
         if siennes := chapitres.get(id_du_critere(critere, nom)):
             return siennes
         if redit := _chapitre_du_critere(nom, {chapitre: mots for chapitre, (_cle, mots) in tetes.items()}):
             return chapitres[redit]
+        if sienne := _chapitre_du_critere(nom, rubriques):
+            return [sienne]
         if len(cadres) > 1 and (note := _cadre_du_critere(nom, cadres)):
             return cadres[note]
         voulues: set[str] = set()
         for s in sujets(nom):
             directes = cles & {s.principale, *s.gardees} | {cle for cle, dits in titres.items() if s.principale in dits}
             voulues |= directes or cles & set(s.jumelles)
-        return ([cle for cle in themes if cle in voulues] or [cle for cle, theme in themes.items() if racines & theme]
+        du_critere = voulues & set(chapitres.get(nommes.get(_plat(critere), ""), ()))
+        return ([cle for cle in themes if cle in (du_critere or voulues)] or [cle for cle, theme in themes.items() if racines & theme]
                 or [cle for cle, mots in tetes.values() if racines & mots])
     return servent
 

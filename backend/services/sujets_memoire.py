@@ -29,7 +29,7 @@ def _sujet(mots: str, principale: str, gardees: str = "", jumelles: str = "", pr
 
 
 _EQUIPE = "partie_a.organigramme partie_a.roles_missions partie_c.effectifs"
-_MOYENS = r"\bmoyens\b(?! (?:humain|materiel|en |informatique|de |d'|mis |techniques|logistiques|apportes|prevus? pour (?!realiser |executer |l'execution |la realisation |les travaux)))"
+_MOYENS = r"\bmoyens\b(?! (?:humain|materiel|en |informatique|de |d'|mis |techniques|logistiques|apportes|(?:prevus?|entrepris|engages?|deployes?)(?: par \w+(?:'\w+| \w+)?)? pour (?!realiser |executer |l'execution |la realisation |les travaux)))"
 
 # « Qualité et pertinence de la méthodologie », « Qualité des moyens humains » : l'acheteur dit comment il note, pas le contrôle des ouvrages.
 _NOTEE = (r"(?:(?:,? et |, )(?:de )?(?:la |l')?(?:adequation|pertinence|coherence|clarte|precision|completude|justesse|exhaustivite)|"
@@ -78,7 +78,7 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
            r"|\bproprete\b|\bbonne tenue\b|\bnettoyages?\b",
            "partie_b.dechets"),
     _sujet(r"\bnuisances?\b|\bbruits?\b|\bpoussieres?\b|\briverains?\b", "partie_b.environnement", jumelles="partie_c.mesures_environnementales"),
-    _sujet(r"\benvironnement\w*|\becologi\w+|\bdeveloppement durable\b|\bcarbone\b|\bhqe\b|\benerg\w+|\beco-|\bpollutions?\b|\bfaune\b|"
+    _sujet(r"\benvironnement\w*|\becologi\w+|\bdeveloppement durable\b|\bcarbone\b|\bhqe\b|\benerg\w+|\beco-|\bpollutions?\b|\bfaune\b|\bgaz a effet\b|\bemissions?\b(?! (?:sonores?|de (?:bruits?|poussieres?)))|"
            r"\bflore\b|\bbiodiversite\b", "partie_c.mesures_environnementales",
            jumelles="partie_b.environnement", proches="partie_b.dechets"),
     _sujet(rf"\bqualite\b(?!{_NOTEE})(?!{_DU_CANDIDAT})(?! (?:environnementale|ecologique)\b)(?! d(?:es|e|u) (?:materiaux|materiels?|produits?|fournitures?))|\bauto-?controles?\b|\bcontroles?\b|\bs?o?paq\b|\bessais\b",
@@ -93,10 +93,10 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
            r"\bapprovisionnements?\b|(?<! et des )(?<! ou des )\bsous-? ?trait\w+", "partie_a.fournisseurs"),
     _sujet(r"\bparfait achevement\b|\bgpa\b|\bgaranties?\b|\bservice apres[- ]vente\b|\bsav\b|\blevees? d(?:es|e) reserves\b|\bmaintenance\b|"
            r"\bentretien\b", "partie_c.gpa"),
-    _sujet(r"\binterlocuteurs?\b|\bcommunication\b|\brelations? avec\b|\breunions?\b|\bcoordination\b|\bcoactivite\b", "partie_b.interlocuteur"),
+    _sujet(r"\binterlocuteurs?\b|\bcommunication\b|\b(?:relations?|organisation de l'entreprise) avec\b|\breunions?\b|\bcoordination\b|\bcoactivite\b", "partie_b.interlocuteur"),
     _sujet(r"\binformatiques?\b|\blogiciels?\b|\bbim\b|\bnumeriques?\b", "partie_a.moyens_informatiques"),
     _sujet(r"\bpresentation (?:generale )?(?:de l'|du |de la |de votre |de notre |de )?(?:entreprise|candidat|societe|groupement|soumissionnaire)|"
-           r"^(?:l'|votre |notre )?entreprise$|(?<!monument )(?<!batiment )(?<!edifice )(?<!site )(?<!centre )\bhistorique\b|\borganisation de l'entreprise\b", "partie_a.historique",
+           r"^(?:l'|votre |notre )?entreprise$|(?<!monument )(?<!batiment )(?<!edifice )(?<!site )(?<!centre )\bhistorique\b|\borganisation de l'entreprise\b(?! avec\b)", "partie_a.historique",
            "partie_a.historique partie_a.activites partie_a.implantation",
            proches="partie_a.engagement_qualitatif partie_a.moyens_informatiques"),
     _sujet(r"\bimplantation\b(?! (?:du|des|de la|de l') ?(?:chantier|ouvrages?|base|installations?))|\bproximite\b|\bagences?\b",
@@ -106,7 +106,7 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
 
 
 # « Méthodologie de votre entreprise pour gérer les déchets », « méthode de gestion des déchets » parlent des déchets : ce qui précède dit seulement la forme de la réponse.
-_POUR = re.compile(r"^(?:l'|la |les |une |des |notre |votre |vos )?(?:methodologies?|methodes?|demarches?|dispositions?|mesures?)"
+_POUR = re.compile(r"^(?:notes? sur )?(?:l'|la |les |une |des |notre |votre |vos )?(?:methodologies?|methodes?|demarches?|dispositions?|mesures?|moyens(?= mis en (?:oeuvre|place)\b))"
                    r"(?: (?:de|du|votre|notre|la|l'entreprise|entreprise|candidat|titulaire|soumissionnaire|mises?|en|place|oeuvre|retenues?|proposees?|"
                    r"prevues?|envisagees?|employees?|prises?|adoptees?|suivies?|par|le|specifiques?|particulieres?|concretes?))*"
                    r"(?: (?:pour|afin de|visant a) (?=\w+(?:er|ir|re)\b)| (?:de |d')(?:la )?(?=(?:gestion|traitement|tri|evacuation|reduction|maitrise|prevention|controle)\b))")
