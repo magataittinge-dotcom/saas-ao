@@ -4,7 +4,10 @@
 
 Des faits, lus dans les formules, avant même qu'un prix y soit : quelles lignes, sous quel total. Jamais un avis sur un prix. Une formule qui
 n'est pas une simple addition (une condition, une somme divisée par deux) couvre tout ce qu'elle cite, et ne compte rien deux fois : dans le
-doute, rien n'est dit. Une option, une variante, une tranche qui a son propre total ne sont pas des oublis."""
+doute, rien n'est dit. Une option, une variante, une tranche qui a son propre total ne sont pas des oublis.
+
+Un mot à la place d'une quantité (« PM ») que la formule multiplie met la ligne, puis le total, en erreur dès que le prix y est : cela se dit
+aussi, parce que l'entreprise ne peut pas corriger une feuille que l'acheteur a verrouillée."""
 import re
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
@@ -29,6 +32,9 @@ _NOMMEES = 4                        # groupes de lignes nommés dans une phrase
 
 _REF = r"(?:(?:'((?:[^']|'')+)'|([\w.]+))!)?\$?([A-Z]{1,3})\$?(\d{1,7})(?::\$?([A-Z]{1,3})\$?(\d{1,7}))?(?![\w(])"
 _PLAGE = re.compile(_REF)
+_CASE = r"[A-Z]{1,3}\d{1,7}"
+_PRODUIT = re.compile(rf"(?:IF\({_CASE}=\"\",(?:\"\"|0),)?(?:ROUND\()?({_CASE}(?:\*{_CASE})+)(?:,\d\))?\)?")        # « =D9*E9 », « =IF(E9="","",D9*E9) »
+_NOMBRE = re.compile(r"[-+]?[\d\s.,]+%?")                                     # un nombre saisi en texte se multiplie quand même
 _LIEN = re.compile(r"\s*(?:SUM\s*\(|SUBTOTAL\s*\(\s*(?:10)?9\s*,|[+,()\s])")
 _ARRONDI = re.compile(r"^\s*ROUND\s*\((.*),\s*\d\s*\)\s*$", re.S)
 _TOTAL = re.compile(r"\btota(?:l|ux)\b|^montant (?:h ?t|hors taxes?|global|du lot|des travaux)\b")
@@ -48,6 +54,8 @@ class Additions(NamedTuple):
     oubliees: list[tuple[str, list[int]]]   # désignation, ses lignes
     repetees: list[int]
     ttc: list[tuple[int, tuple[int, ...]]]  # la ligne d'un total TTC, celles qu'il additionne à la place des siennes
+    mots: dict[tuple[str, int], list[int]]  # un mot là où il faut un nombre, la ligne du total qu'il met en erreur (0 : aucun) → ses lignes
+    chiffres: frozenset[int]                # le rang de tous les onglets de prix du classeur
 
 
 class _Trop(Exception):
@@ -69,10 +77,11 @@ def relire(chemin: str) -> list[Additions]:
 def a_dire(chemin: str, cible: Optional[str] = None, libelle_lot: Optional[str] = None, cite: bool = False) -> list[str]:
     """Les phrases du tableau vierge de l'acheteur. `cible` : dans un classeur de plusieurs lots, les onglets de ce lot seulement."""
     lues = relire(chemin)
+    chiffres = lues[0].chiffres if lues else frozenset()
     if lues and cible is not None:
-        du_lot = onglets_du_lot(Path(chemin), cible, libelle_lot, cite)
+        chiffres &= (du_lot := set(onglets_du_lot(Path(chemin), cible, libelle_lot, cite)))
         lues = [a for a in lues if a.rang in du_lot]
-    return [f"Onglet « {a.onglet} » : {p}" if len(lues) > 1 else p for a in lues for p in phrases(a)]
+    return [f"Onglet « {a.onglet} » : {p}" if len(chiffres) > 1 else p for a in lues for p in phrases(a)]
 
 
 def phrases(a: Additions) -> list[str]:
@@ -90,6 +99,11 @@ def phrases(a: Additions) -> list[str]:
     for prises, lignes in ailleurs.items():
         dites.append(f"{'Le total TTC de la' if len(lignes) == 1 else 'Les totaux TTC des'} {_lignes(lignes)} {'additionne' if len(lignes) == 1 else 'additionnent'} {'la' if len(prises) == 1 else 'les'} "
                      f"{_lignes(list(prises))}, pas le hors taxes et la TVA écrits juste au-dessus")
+    for (mot, total), lignes in a.mots.items():
+        seule = len(lignes) == 1
+        dites.append(f"« {mot} » est écrit {'à la' if seule else 'aux'} {_lignes(lignes)}, là où la formule attend un nombre : une fois {'son' if seule else 'leur'} prix rempli, "
+                     + (f"{'elle' if seule else 'elles'} et le total de la ligne {total} affichent une erreur de calcul" if total
+                        else f"{'elle affiche' if seule else 'elles affichent'} une erreur de calcul"))
     return dites
 
 
@@ -133,6 +147,7 @@ class _Classeur:
         self._lire(chemin)
         self.additions = {c: p for c, f in self.formules.items() if (p := _additionnees(f))}
         self.prix = self._les_prix()
+        self.chiffres = frozenset(r for r, o in enumerate(self.onglets) if o in {p[0] for p in self.prix})
         self.rangs: dict[tuple[str, int], list[int]] = defaultdict(list)            # onglet, colonne → les lignes qui comptent
         for onglet, colonne, ligne in sorted(self.formules):
             self.rangs[onglet, colonne].append(ligne)
@@ -234,8 +249,8 @@ class _Classeur:
         return bool(_TOTAL.search(dit)) and not _SOUS_TOTAL.search(dit)
 
     def _de(self, onglet: str, rang: int, totaux: set[Case]) -> Optional[Additions]:
-        siens, ttc = {p for p in self.prix if p[0] == onglet}, self._ttc_d_ailleurs(onglet)
-        sans_total = Additions(onglet, rang, 0, [], [], ttc) if ttc else None
+        siens, ttc, mots = {p for p in self.prix if p[0] == onglet}, self._ttc_d_ailleurs(onglet), self._en_mots(onglet, totaux)
+        sans_total = Additions(onglet, rang, 0, [], [], ttc, mots, self.chiffres) if ttc or mots else None
         candidats = sorted((c for c in totaux if c[0] == onglet and not _A_PART.search(self._texte(onglet, c[2]))), key=lambda c: (c[2], c[1]))
         if len(siens) < _MIN_LIGNES or not candidats:
             return sans_total
@@ -249,7 +264,18 @@ class _Classeur:
         oubliees = self._nommer(onglet, {p for p in attendus - pris - ailleurs if not self._a_part(p, total)}, total)
         fois, _ = self.compte(total)
         repetees = sorted({ligne for (o, _, ligne), n in fois.items() if n > 1 and o == onglet})
-        return Additions(onglet, rang, total[2], oubliees, repetees, ttc) if oubliees or repetees else sans_total
+        return Additions(onglet, rang, total[2], oubliees, repetees, ttc, mots, self.chiffres) if oubliees or repetees else sans_total
+
+    def _en_mots(self, onglet: str, totaux: set[Case]) -> dict[tuple[str, int], list[int]]:
+        trouves: dict[tuple[str, int], list[int]] = defaultdict(list)
+        for prix in sorted(p for p in self.prix if p[0] == onglet):
+            produit = _PRODUIT.fullmatch(re.sub(r"[$\s]", "", self.formules[prix]))
+            textes = self.textes.get((onglet, prix[2]), {})
+            mot = next((t for _, c, *_ in _plages(produit[1]) if (t := textes.get(c)) and not _NOMBRE.fullmatch(t)), None) if produit else None
+            if mot:
+                touches = (c for c in totaux if c[0] == onglet for fois, vus in (self.compte(c),) if prix in fois or prix in vus)
+                trouves[abreger(mot, 30), min((c[2] for c in touches), default=0)].append(prix[2])
+        return dict(trouves)
 
     def _ttc_d_ailleurs(self, onglet: str) -> list[tuple[int, tuple[int, ...]]]:
         """« TOTAL TTC » recopié d'un autre bloc avec ses lignes figées (« =SUM(F$160:F$161) » trois tableaux plus bas)."""

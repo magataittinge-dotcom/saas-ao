@@ -317,3 +317,39 @@ def test_le_tableau_d_une_autre_organisation_reste_chez_elle(client, poser, db_s
     assert _demander(client, piece, "ao-voisin").status_code == 404
     assert _demander(client, piece).status_code == 404                       # sa pièce, demandée dans mon appel d'offres
     assert _demander(client, "inconnue").status_code == 404
+
+
+# ── Un mot à la place d'une quantité ──────────────────────────────────────
+
+SI = '=IF(E{n}="","",D{n}*E{n})'
+
+
+@pytest.mark.parametrize("produit", [PRODUIT, SI, "=ROUND($D{n}*$E{n},2)", '=IF(E{n}="","",ROUND(D{n} * E{n}, 2))'])
+def test_un_mot_a_la_place_d_une_quantite_met_le_total_en_erreur(lire, produit):
+    """Pays d'Iroise : « PM » en quantité, dans une feuille verrouillée ; dès que le bordereau est rempli, le total du détail estimatif affiche #VALEUR!."""
+    lignes = [ENTETE, *(_ligne(nom, produit) for nom in ("Décapage", "Enrobé 0/6", "Enrobé 0/10")), _ligne("Coulis à froid", produit, quantite="PM"),
+              _ligne("Enduit", produit, quantite="PM")]
+    assert lire(*lignes, _total('=IF(SUM(F2:F6)=0,"",SUM(F2:F6))')) == [
+        "« PM » est écrit aux lignes 5 et 6, là où la formule attend un nombre : une fois leur prix rempli, elles et le total de la ligne 7 affichent une "
+        "erreur de calcul"]
+    assert lire(*lignes[:-1]) == [
+        "« PM » est écrit à la ligne 5, là où la formule attend un nombre : une fois son prix rempli, elle affiche une erreur de calcul"]
+
+
+@pytest.mark.parametrize("produit, quantite", [
+    ("=PRODUCT(D{n},E{n})", "PM"), ('=IFERROR(D{n}*E{n},0)', "PM"), ('=IF(D{n}="PM",0,D{n}*E{n})', "PM"), ("=N(D{n})*E{n}", "PM"),        # la formule l'a prévu
+    (PRODUIT, "1 250,50"), (PRODUIT, "12"), (PRODUIT, None)])                                                                       # un nombre saisi en texte, une case vide
+def test_un_mot_que_la_formule_supporte_ne_se_dit_pas(lire, produit, quantite):
+    lignes = [ENTETE, *(_ligne(nom, produit) for nom in ("Décapage", "Enrobé 0/6", "Enrobé 0/10")), _ligne("Coulis à froid", produit, quantite=quantite)]
+    assert lire(*lignes, _total("=SUM(F2:F5)")) == []
+
+
+def test_l_onglet_se_nomme_des_que_le_classeur_en_a_plusieurs(tmp_path):
+    chemin = tmp_path / "BPU DQE.xlsx"
+    juste = [*FACADE, _total("=SUM(F3:F8)")]
+    _classeur(chemin, {"DQE01": [*FACADE[:-1], _ligne("Peinture minérale", quantite="PM"), _total("=SUM(F3:F8)")], "DQE02": juste, "Notice": [["À lire"]]})
+    dite = ("« PM » est écrit à la ligne 8, là où la formule attend un nombre : une fois son prix rempli, elle et le total de la ligne 9 affichent une erreur "
+            "de calcul")
+    assert a_dire(str(chemin)) == [f"Onglet « DQE01 » : {dite}"]
+    _classeur(chemin, {"DQE01": [*FACADE[:-1], _ligne("Peinture minérale", quantite="PM"), _total("=SUM(F3:F8)")], "Notice": [["À lire"]]})
+    assert a_dire(str(chemin)) == [dite]

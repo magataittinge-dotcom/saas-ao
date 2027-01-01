@@ -509,6 +509,9 @@ def test_une_cellule_en_erreur_de_calcul(controle):
                         [None, "TOTAL HT", None, None, None, "#VALUE!"]])
     assert rapport["warnings"] == ["2 cellules en erreur de calcul : ligne 3 (Constat), ligne 4 (TOTAL HT)"]
     assert (rapport["valid"], rapport["total_ht"]) == (False, None)
+    # le total d'une case fusionnée se lit dans sa première colonne : en erreur, il n'est pas « à remplir »
+    rapport = controle([ENTETE, ["1", "Bardage", "m²", 100, 50, 5000], ["2", "Constat", "Ft", 1, 20, 20], [None, None, "Total HT", None, "#VALUE!", None]])
+    assert rapport["warnings"] == ["1 cellule en erreur de calcul : ligne 4 (total)"]
 
 
 @pytest.mark.parametrize("numero, affiche, attendu", [
