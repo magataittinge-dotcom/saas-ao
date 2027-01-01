@@ -29,6 +29,7 @@ from typing import List, Optional
 from models.project import TEXTE_PROVISOIRE, TYPE_AE, types_portant
 from services import validite_offres
 from services.lots_cites import en_tete, lots_cites
+from services.options_cochees import retenues
 from services.version_de_piece import recentes_d_abord
 
 _MONTHS_FR = {
@@ -158,12 +159,13 @@ def _position_d_origine(text: str, k: int) -> int:
 
 def textes_normalises(docs: Iterable, doc_types: Iterable[str]) -> Iterator[tuple]:
     """(pièce, son texte, le même en minuscules sans accents) pour chaque pièce lue, seule ou réunie à d'autres, dans l'ordre de `doc_types` :
-    le CCAP fixe les pénalités, le règlement les critères, quel que soit celui qu'on a déposé en premier ; de deux règlements, le plus récent."""
+    le CCAP fixe les pénalités, le règlement les critères, quel que soit celui qu'on a déposé en premier ; de deux règlements, le plus récent. Une
+    option que l'acheteur n'a pas cochée n'y est que des blancs."""
     ordre = list(dict.fromkeys(type_ for piece in doc_types for type_ in types_portant(piece)))
     for doc in sorted(recentes_d_abord(d for d in docs if d.type in ordre), key=lambda d: ordre.index(d.type)):
         text = getattr(doc, "extracted_text", None) or ""
         if text and not text.startswith(TEXTE_PROVISOIRE):
-            yield doc, text, _strip_accents(text.lower())
+            yield doc, text, _strip_accents(retenues(text).lower())
 
 
 def source_du_passage(doc, text: str, debut: int, fin: int) -> dict:

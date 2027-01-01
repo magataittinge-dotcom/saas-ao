@@ -12,6 +12,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from services.options_cochees import retenues
+
 
 def fond(texte: str) -> str:
     """Minuscules sans accents, MÊME LONGUEUR que le texte (les positions restent celles de l'original). La table de
@@ -224,10 +226,11 @@ class Ligne(NamedTuple):
 
 
 class Texte:
-    """Un texte, le même sans accents ni capitales (mêmes positions), et ses lignes qui reviennent (en-tête, pied de page)."""
+    """Un texte, le même sans accents, ni capitales, ni les options laissées vides à côté d'une option cochée (mêmes positions), et ses lignes
+    qui reviennent (en-tête, pied de page)."""
 
     def __init__(self, texte: str) -> None:
-        self.brut, self.plie = texte, fond(texte)
+        self.brut, self.plie = texte, fond(retenues(texte))
         self._lues: dict[int, Ligne] = {}
         self._comptes: Counter[str] | None = None
         self._flux: str | None = None

@@ -16,6 +16,7 @@ from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE
 from services.critical_fields import _HEURE, _MONTHS_FR, _heure_ecrite, _position_d_origine, _strip_accents
+from services.options_cochees import retenues
 from services.remise import SEMAINE, _JOUR, _est_le, jour_avant
 from services.titre_de_piece import page_du_rang
 from services.visite import fin_de_phrase
@@ -214,7 +215,7 @@ def _extrait(texte: str, plie: str, d: _Delai) -> str:
 
 def _lire(nom: str, texte: str, remise: Optional[date], dite: Optional[date]) -> Iterator[tuple[bool, dict]]:
     """Les délais des questions et de la réponse de l'acheteur, dans l'ordre de cette pièce ; vrai devant celui que seule l'IA dit être le bon."""
-    sans = _strip_accents(texte)
+    sans = _strip_accents(retenues(texte))
     plie = sans.lower()
     for d in _delais(sans, plie):
         relatif, confirme = d.m.re is _RELATIVE, dite and d.m.re is _JOUR and _est_le(d.m, dite)
@@ -265,7 +266,7 @@ def limites_de_visite(pieces: Iterable[tuple[str, str]], remise: Optional[date])
     for _, texte in pieces:
         if not texte or texte.startswith(TEXTE_PROVISOIRE):
             continue
-        sans = _strip_accents(texte)
+        sans = _strip_accents(retenues(texte))
         plie = sans.lower()
         for d in _delais(sans, plie):
             relatif, borne = d.m.re is _RELATIVE, _JUSQU_AU.search(d.avant)

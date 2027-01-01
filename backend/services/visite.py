@@ -16,6 +16,7 @@ from typing import NamedTuple, Optional
 from models.project import TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, types_portant
 from services.critical_fields import _HEURE, _MONTHS_FR, _excerpt_around, _heure_ecrite, _strip_accents
 from services.lots_cites import lots_cites
+from services.options_cochees import retenues
 from services.remise import _JOUR, jour_avant
 from services.version_de_piece import recentes_d_abord
 
@@ -138,6 +139,7 @@ def _statut(mot: str, avant: str, apres: str) -> Optional[tuple[str, int]]:
 
 
 def _phrases(texte: str, reglement: bool = True) -> Iterator[Visite]:
+    texte = retenues(texte)
     for m in islice(_VISITE.finditer(texte), _MENTIONS):
         avant, apres = _strip_accents(texte[max(0, m.start() - _PORTEE):m.start()]), _strip_accents(texte[m.start():m.end() + _PORTEE])
         avant = avant[max((fin.end() for fin in _FIN.finditer(avant)), default=0):]
@@ -261,7 +263,7 @@ def sur_inscription(pieces: Collection) -> bool:
     """Le règlement ne laisse pas venir sans prévenir : « s'inscriront au préalable », « sur rendez-vous »."""
     for p in pieces:
         if p.type in types_portant("rc") and not (p.extracted_text or "").startswith(TEXTE_PROVISOIRE):
-            texte = p.extracted_text or ""
+            texte = retenues(p.extracted_text or "")
             for v in _phrases(texte):
                 suite = _strip_accents(texte[v.debut:v.debut + _SUITE])
                 titre = _TITRE.search(suite)
@@ -294,6 +296,7 @@ def _meme_mois(jour: date, numero: str, mois: Optional[int] = None) -> Optional[
 
 def _jours_ecrits(texte: str, remise: Optional[date]) -> Iterator[tuple[date, int, int, str, bool]]:
     """Chaque jour écrit près de « visite », sa place, ce qui le précède dans sa phrase, et si c'est un jour sans visite."""
+    texte = retenues(texte)
     for v in _phrases(texte):
         suite = _strip_accents(texte[v.debut:v.debut + _SUITE])
         titre = _TITRE.search(suite)
