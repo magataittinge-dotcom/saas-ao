@@ -175,6 +175,14 @@ def _meme_preparation(un: str, autre: str) -> bool:
     return "preparation" in un and "preparation" in autre and bool(set(_DUREE_DITE.findall(un)) & set(_DUREE_DITE.findall(autre)))
 
 
+_QUI = re.compile(r"\b(?:identite|noms?|designation|coordonnees)\s+(?:du|de la|de l[' ]|des)\s*(maitres? d[' ]?(?:oeuvre|œuvre)|opc|coordonnateur|bureau de controle|controleur)")
+
+
+def _demandes(question: str) -> set[str]:
+    """Ceux dont elle demande le nom : « l'identité du maître d'œuvre »."""
+    return set(_QUI.findall(_plie(question)))
+
+
 def _delais(question: str) -> set[str]:
     """Les délais du chantier dont elle parle : « 4 mois » d'un ou de plusieurs lots, ou « » pour « le délai d'exécution »."""
     pliee = _plie(question)
@@ -183,7 +191,7 @@ def _delais(question: str) -> set[str]:
 
 def _deja_posee(question: str, extrait: Optional[str], propres: list[dict]) -> bool:
     """Deux pièces, ou deux morceaux de la même, font naître deux fois la même question en d'autres mots : elle cite la même phrase, la
-    moitié de ses mots sont ceux d'une autre, ou toutes deux portent sur le même délai des lots (« 4 mois ») ou sur la préparation d'une même
+    moitié de ses mots sont ceux d'une autre, ou toutes deux demandent qui est le maître d'œuvre, ou portent sur le même délai des lots (« 4 mois ») ou sur la préparation d'une même
     durée ; sur « le délai d'exécution », dont ce sont déjà deux mots, il en faut quatre."""
     mots, delais = _mots(question), _delais(question)
     for p in propres:
@@ -191,7 +199,7 @@ def _deja_posee(question: str, extrait: Optional[str], propres: list[dict]) -> b
         communs = len(mots & autres)
         meme_phrase = bool(extrait and p["extrait"]) and _plie(p["extrait"]) == _plie(extrait)
         meme_delai = delais & _delais(p["question"])
-        if communs >= 3 and meme_phrase or communs >= 4 and meme_delai or any(meme_delai) or _meme_preparation(question, p["question"]) \
+        if communs >= 3 and meme_phrase or communs >= 4 and meme_delai or any(meme_delai) or _demandes(question) & _demandes(p["question"]) or _meme_preparation(question, p["question"]) \
                 or communs >= 5 and 2 * communs >= min(len(mots), len(autres)):
             return True
     return False
@@ -318,6 +326,28 @@ def _de_la_visite(pieces: Collection) -> list[dict]:
         "pourquoi": "Une visite obligatoire que l'entreprise n'a pas faite peut faire écarter son offre.",
         "source_document": reglement.source["document"], "source_page": None, "extrait": reglement.source["excerpt"],
     }]
+
+
+_SUR_LA_PREPARATION = re.compile(r"\bduree (?:exacte |totale )?(?:de la |d'une )?(?:periode|phase) de preparation\b")
+_PREPARATION_ECRITE = re.compile(r"\b(?:periode|phase) de preparation\s*(?:est\s*)?(?:de|d'une duree de|fixee a|:)\s*(?:\w+\s*\()?(\d{1,3}\)? (?:jours?|semaines?|mois))\b")
+
+
+def _au_singulier(duree: str) -> str:
+    return re.sub(r"(jour|semaine)s$", r"\1", duree)
+
+
+def preparation_ecrite(pieces: Collection) -> Optional[str]:
+    """« 2 semaines », la durée de la période de préparation, quand le dossier l'écrit et que ses pièces sont d'accord."""
+    ecrites = {_au_singulier(duree.replace(")", "")) for piece in pieces
+               for duree in _PREPARATION_ECRITE.findall(_blancs(_plie(getattr(piece, "extracted_text", None) or "")))}
+    return ecrites.pop() if len(ecrites) == 1 else None
+
+
+def sans_reponse_ecrite(points: list[dict], preparation: Optional[str]) -> list[dict]:
+    """Retire « quelle est la durée de la période de préparation ? » quand le dossier l'écrit : le règlement disait « 14 semaines (hors congés
+    et prépa) », et le CCAP, trois pages plus loin, « une période de préparation de 2 semaines ». Celle qui cite cette durée reste."""
+    return [p for p in points if not (preparation and _SUR_LA_PREPARATION.search(q := _plie(p["question"])))
+            or preparation in {_au_singulier(d) for d in _DUREE_DITE.findall(q)}]
 
 
 def precedes(points: list[dict], par_le_texte: list[dict]) -> list[dict]:
