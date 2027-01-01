@@ -876,8 +876,15 @@ def test_l_article_suivant_n_est_pas_sous_le_dernier_point():
     assert [(p["libelle"], p["details"], p["sous"]) for p in lue["parties"]][-1] == ("Planning d'intervention", "", [])
 
 
+def test_l_article_suivant_termine_la_liste_sans_rangee_signee():
+    [lue] = _listes(_SIX_POINTS + "3.2 - Visites sur site\nLa visite est recommandée.\n")
+    assert (lue["parties"][-1]["details"], lue["parties"][-1]["sous"]) == ("", [])
+
+
 def test_des_sous_numeros_dans_l_ordre_restent_sous_leur_point():
     [lue] = _listes(_SIX_POINTS + "3.1 Planning des approvisionnements\n3.2 Planning des travaux\n")
     assert [s["libelle"] for s in lue["parties"][-1]["sous"]] == ["Planning des approvisionnements", "Planning des travaux"]
+    [lue] = _listes(_SIX_POINTS + "3.1 Planning des approvisionnements\n3.3 Planning des travaux\n")
+    assert len(lue["parties"][-1]["sous"]) == 2, "un sous-numéro sauté, la liste continue"
     [lue] = _listes(_SIX_POINTS + "Il dira aussi :\n- les délais de commande, oui ou non tenus\n")
     assert "délais de commande" in str(lue["parties"][-1]), "une phrase qui dit « oui ou non » n'est pas une rangée du tableau des pièces"

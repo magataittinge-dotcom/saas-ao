@@ -73,6 +73,10 @@ def test_un_titre_qui_n_est_pas_le_sien_laisse_la_ligne(label):
     assert len(_lire(label, acte=SOCIAL)) == 2
 
 
+def test_un_titre_d_un_seul_mot_ne_designe_pas_une_annexe():
+    assert len(_lire("Annexe « Charte d'insertion »", acte=SOCIAL.replace("ACTION D’INSERTION PROFESSIONNELLE", "INSERTION"))) == 2
+
+
 def test_le_sommaire_de_l_acte_n_est_pas_son_annexe():
     acte = f"Sommaire\nANNEXE 1 : CLAUSE DE CONFIDENTIALITÉ\t13\nANNEXE 2 : RGPD ........ 14\n{CORPS}"
     assert len(_lire("Annexe 1 à l'AE : clause de confidentialité", acte=acte)) == 2

@@ -80,7 +80,7 @@ def test_il_part_quand_les_dessins_prennent_trop_de_place_ou_que_le_memoire_est_
 @pytest.mark.parametrize("phrase, espacees", [
     ("Ce sont des semaines de travaux non consécutives, placées dans les créneaux du planning enveloppe.", True),
     ("Nos trois interventions ne sont pas continues.", True), ("Ces semaines ne se suivent pas.", True),
-    ("Les semaines sont consécutives.", False), ("Nous tenons les semaines. Les lots non consécutifs attendent.", False), ("", False)])
+    ("Les semaines sont consécutives.", False), ("Nous comptons en semaines. Les phases non consécutives attendent.", False), ("", False)])
 def test_des_semaines_non_consecutives_le_disent_sous_le_dessin(phrase, espacees):
     """Morlaix : six semaines réparties de mai à octobre, et un dessin qui disait « S1 = première semaine ; 1 mois = 4,3 semaines »."""
     [dessin] = _plannings(_memoire(partie_c__delai=("Planning", f"{TROIS}\n\n{phrase}")))

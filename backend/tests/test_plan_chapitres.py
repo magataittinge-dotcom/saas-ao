@@ -1173,6 +1173,7 @@ def test_la_methodologie_va_a_la_sous_rubrique_qui_la_demande():
     ("En cas de sous-traitance, préciser les entreprises", "Qualité des moyens matériels et des matériaux proposés", ["Matériel proposé", "Matériaux proposés"]),
     ("En cas de sous-traitance, préciser les entreprises", "Qualité des moyens matériels et du personnel", ["Matériel proposé"]),
     ("Fournisseurs et sous-traitants", "Qualité des moyens matériels et des matériaux proposés", ["Matériel proposé"]),
+    ("Approvisionnements du chantier", "Qualité des moyens matériels et des matériaux proposés", ["Matériel proposé"]),
     ("Provenance des matériaux, sous-traitance", "Qualité des moyens matériels et des matériaux proposés", ["Matériel proposé"])])
 def test_des_materiaux_notes_ont_leur_partie(sous_traitance, critere, attendus):
     """Morlaix : 10 % de la note portaient aussi sur « des matériaux proposés », et seule la partie de la sous-traitance tenait ce sujet."""

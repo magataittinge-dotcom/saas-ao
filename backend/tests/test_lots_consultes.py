@@ -70,7 +70,7 @@ def test_les_autres_lots_sont_marques_jamais_retires():
     ("Lot 2 — Espaces verts – hors marché", True),
     ("Lot 3 — Mobilier [non concerné par la présente consultation]", True),
     ("Lot 4 — Gros œuvre hors d'eau hors d'air", False),
-    ("Lot 5 — Ravalement hors marchés subséquents", False),
+    ("Lot 5 — Ravalement (hors marchés subséquents)", False),
     ("Lot 6 — Marché de maintenance (hors pièces)", False),
     (None, False),
 ])
