@@ -326,6 +326,24 @@ def test_un_formulaire_word_dit_ses_cases_encore_vides(client, ao, tmp_path):
     assert (vue["status"], vue["motif"]) == ("present", None)
 
 
+def test_la_case_de_l_avance_laissee_vide_se_dit_avant_et_apres_le_depot(client, ao, tmp_path):
+    question = ("Le candidat renonce au bénéfice de l'avance :", "☐ NON", "☐ OUI")
+    nota = "Si aucune case n'est cochée, le pouvoir adjudicateur considérera que l'entreprise renonce au bénéfice de l'avance."
+    _word(tmp_path / "ae.docx", "Nom de la société : ………", *question, nota)
+    apercu = client.get(f"/api/projects/{AO}/formulaires/trame-ae/apercu").json()
+    assert apercu["avance_a_cocher"] is True
+
+    def deposer(*cases):
+        rempli = _word(tmp_path / "rempli.docx", "Nom de la société : Synorix Test BTP", question[0], *cases, nota)
+        return client.post(f"/api/projects/{AO}/checklist/{_ligne(ao, 'acte_engagement_template').id}/upload-completed",
+                           files={"file": ("AE.docx", rempli.read_bytes(), DOCX)}).json()
+    vue = deposer("☐ NON", "☐ OUI")
+    assert (vue["status"], vue["motif"]) == ("warning", "Aucune case n’est cochée pour l’avance, la somme versée au démarrage : l’acheteur écrit "
+                                             "qu’il y verra une renonciation. Corrigez-le, puis déposez-le de nouveau.")
+    vue = deposer("☒ NON", "☐ OUI")
+    assert (vue["status"], vue["motif"]) == ("present", None)
+
+
 def test_le_dc1_du_ministere_se_compare_a_lui_meme(client, ao):
     """Le règlement demande un DC1 sans le fournir : celui du ministère, téléchargé chez Synorix, est le modèle."""
     from services.formulaires_preremplis import OFFICIELS

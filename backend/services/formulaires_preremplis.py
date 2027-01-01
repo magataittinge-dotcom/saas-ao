@@ -12,14 +12,14 @@ import logging
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from sqlalchemy.orm import Session
 
 from models.memoire_config import MemoireConfig
 from models.organization import Organization
 from models.project import ProjectDocument, types_portant
-from services import cadre_acheteur, formulaire_prerempli as regles
+from services import cadre_acheteur, case_avance, formulaire_prerempli as regles
 from services.cadre_rempli import CadreIllisible
 from services.cahiers_acheteur import vaut_acte
 from services.fiches_donnees import euros, exercices_declares
@@ -56,7 +56,9 @@ class Formulaire:
 @lru_cache(maxsize=32)
 def _prerempli(chemin: Path, _date: int, _taille: int, identite: tuple, marche: tuple, attestation: bool, acte: bool) -> regles.Prerempli:
     """L'écran demande ce qui est écrit, puis le fichier : un seul calcul."""
-    return regles.preremplir(cadre_acheteur.en_docx(chemin), dict(identite), attestation=attestation, marche=dict(marche), acte=acte)
+    vierge = cadre_acheteur.en_docx(chemin)
+    fait = regles.preremplir(vierge, dict(identite), attestation=attestation, marche=dict(marche), acte=acte)
+    return fait._replace(avance_a_cocher=case_avance.sans_choix(vierge) is not None)
 
 
 def a_preremplir(db: Session, project, piece_id: str) -> Optional[Formulaire]:
@@ -77,17 +79,25 @@ def a_preremplir(db: Session, project, piece_id: str) -> Optional[Formulaire]:
     return Formulaire(piece.file_name, piece.type, chemin, identite(db, project.organization_id), _marche(project))
 
 
-def encore_vides(depose: Path, type_: str, vierge: Optional[Path]) -> list[str]:
+class Reste(NamedTuple):
+    places: list[str] = []              # « SIRET », « courriel »
+    avance: Optional[str] = None        # `case_avance.sans_choix`
+
+
+def ce_qui_reste(depose: Path, type_: str, vierge: Optional[Path]) -> Reste:
     """Ce que l'entreprise n'a pas encore écrit de son identité dans le formulaire Word qu'elle dépose, face au modèle qu'elle a rempli : celui de
-    l'acheteur, à défaut celui du ministère. Un fichier qui ne s'ouvre pas ne dit rien : il se dépose quand même."""
+    l'acheteur, à défaut celui du ministère ; et la case de l'avance. Un fichier qui ne s'ouvre pas ne dit rien : il se dépose quand même."""
     vierge = vierge or OFFICIELS.get(type_)
-    if type_ not in _FORMULAIRES or vierge is None or not {depose.suffix.lower(), vierge.suffix.lower()} <= {*_WORD}:
-        return []
+    if type_ not in _FORMULAIRES or depose.suffix.lower() not in _WORD:
+        return Reste()
     try:
-        return regles.encore_vides(cadre_acheteur.en_docx(depose), cadre_acheteur.en_docx(vierge), attestation=type_ == TRAMES[VISITE])
+        rempli = cadre_acheteur.en_docx(depose)
+        modele = cadre_acheteur.en_docx(vierge) if vierge and vierge.suffix.lower() in _WORD else None
+        places = regles.encore_vides(rempli, modele, attestation=type_ == TRAMES[VISITE]) if modele else []
+        return Reste(places, case_avance.sans_choix(rempli, modele))
     except (CadreIllisible, PdfConversionError) as exc:
         logger.warning("Places vides d'un formulaire non relues : %s", motif(exc))
-        return []
+        return Reste()
 
 
 def _marche(project) -> dict[str, str]:

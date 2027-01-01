@@ -11,7 +11,7 @@ const DC1: ChecklistItem = {
   id: 'l', project_id: 'p', document_type_required: 'dc1_template', source_kind: 'dce_template', template_project_doc_id: 't',
   status: 'manquant', document_group: 'completer', signature_required: false,
 }
-const ligne = (plus: Partial<ChecklistItem> = {}, lu?: { remplis: string[]; a_renseigner: string[]; lot_a_ecrire?: string }) =>
+const ligne = (plus: Partial<ChecklistItem> = {}, lu?: { remplis: string[]; a_renseigner: string[]; lot_a_ecrire?: string; avance_a_cocher?: boolean }) =>
   ecran(<LigneARemplir item={{ ...DC1, ...plus }} />, lu ? [[['formulaire-prerempli', 'p', 't'], lu]] : [])
 const LU = { remplis: ['raison sociale', 'SIRET', 'adresse'], a_renseigner: ['téléphone', 'ville du greffe'] }
 
@@ -31,6 +31,14 @@ test('un acte d’engagement sans place pour le lot : la ligne demande de l’é
   const lu = { ...LU, lot_a_ecrire: 'Lot 00 – Désamiantage' }
   assert.match(ligne({}, lu), /Ce formulaire n’a pas de ligne pour votre lot\s: écrivez «\sLot 00 – Désamiantage\s» sur sa première page/)
   assert.doesNotMatch(ligne({}, LU) + ligne({ completed_project_doc_id: 'd', status: 'present' }, lu), /pas de ligne pour votre lot/)
+})
+
+test('la case de l’avance : la ligne dit ce que l’acheteur lira d’une case vide, tant que rien n’est déposé', () => {
+  const dite = /Cochez votre choix pour l’avance, la somme versée au démarrage\s: sans réponse, l’acheteur écrit qu’il y verra une renonciation\./
+  const lu = { ...LU, avance_a_cocher: true }
+  assert.match(ligne({}, lu), dite)
+  assert.match(ligne({}, { remplis: [], a_renseigner: [], avance_a_cocher: true }), dite)      // même quand Synorix n'a rien à y écrire
+  assert.doesNotMatch(ligne({}, { ...LU, avance_a_cocher: false }) + ligne({ completed_project_doc_id: 'd', status: 'present' }, lu), /avance/)
 })
 
 test('rien à y écrire, ou pas encore lu : la trame de l’acheteur, telle quelle', () => {

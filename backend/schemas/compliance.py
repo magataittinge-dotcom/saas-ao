@@ -67,6 +67,7 @@ class FormulairePrerempli(BaseModel):
     remplis: list[str] = []             # « raison sociale », « adresse »… ; vide : la trame se télécharge telle quelle
     a_renseigner: list[str] = []        # les champs de « Mon entreprise » à remplir pour en écrire davantage
     lot_a_ecrire: Optional[str] = None  # le lot ouvert, quand l'acte d'engagement de l'acheteur n'a aucune place pour lui
+    avance_a_cocher: Optional[bool] = None      # sans réponse à la case de l'avance, l'acheteur écrit qu'il y lira une renonciation
 
 
 class TotauxAVerifier(BaseModel):
