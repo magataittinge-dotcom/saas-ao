@@ -57,7 +57,7 @@ def test_la_reponse_s_ecrit_dans_le_filet_de_l_acheteur():
 def test_le_preambule_vient_au_dessus_du_premier_groupe_et_la_reponse_s_arrete_au_second():
     lignes = lu(remplir(cadre(*LIGNES, preparer=ENCADRES)))
     textes = [ligne for ligne in lignes if isinstance(ligne, str) and ligne.strip()]
-    assert textes == ["CADRE DU MÉMOIRE", "LOT N° 2- Maçonnerie", textes[2], "Notre engagement.", "I/ Valeur technique/20",
+    assert textes == ["CADRE DU MÉMOIRE", "LOT N° 2 - Maçonnerie", textes[2], "Notre engagement.", "I/ Valeur technique/20",
                       "1. Moyens humains et matériels (note /4)", "Décrire l'équipe.", "II/ Organisation/20",
                       "1. Méthodologie d'exécution (note /4)", "Décrire les phases."]
     assert textes[2].startswith("Candidat : ")
