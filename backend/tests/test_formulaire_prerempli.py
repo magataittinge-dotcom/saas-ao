@@ -316,6 +316,64 @@ def test_un_en_tete_de_colonnes_n_est_pas_une_ligne_a_remplir():
     assert _lignes("Présentation du candidat", tableau) == _lire(_word("Présentation du candidat", tableau))
 
 
+def test_le_candidat_individuel_ou_membre_d_un_groupement_est_l_entreprise():
+    """« Un exemplaire par membre du groupement » : la ligne qui demande le nom de celui-ci attend le nôtre. Sa forme juridique se coche dessous."""
+    lignes = _lignes("Formulaire de candidature", [("Nom du candidat individuel ou membre du groupement", "")],
+                     "Forme juridique du candidat individuel ou du membre du groupement :", "☐ Société anonyme", "☐ Association",
+                     "Désignation du mandataire (en cas de groupement)", [("Nom du mandataire", "")])
+    assert lignes[1] == "Nom du candidat individuel ou membre du groupement | SARL Menuiserie Dupont"
+    assert lignes[2].endswith("groupement :") and lignes[-1] == "Nom du mandataire | "
+    assert _lignes("Identification du candidat", "Forme juridique :", "Adresse :")[1] == "Forme juridique : SARL"
+
+
+def test_la_colonne_du_signataire_a_cote_de_celle_d_un_interlocuteur():
+    lignes = _lignes("Identification de la société", [("Nom de la société", "")],
+                     [("", "Signataire", "Interlocuteur auprès du maître d’ouvrage"), ("Prénom", "", ""), ("Nom", "", ""), ("Fonction", "", ""), ("E-mail", "", "")],
+                     [("Adresse professionnelle", "Adresse : ………………\nCode postal : ………… Ville : …………")])
+    assert lignes[3:7] == ["Prénom | Camille | ", "Nom | Martin | ", "Fonction | Gérante | ", "E-mail | contact@dupont.example | "], lignes
+    assert "Ville : " in lignes[7] and "…" not in lignes[7]
+    assert _lignes("Identification de la société", [("Forme juridique (SA, EI…)", "SARL")])[1:] == ["Forme juridique (SA, EI…) | SARL"]
+    autre = _lignes("Identification de la société", [("Nom de la société", "")],
+                    [("", "Interlocuteur du maître d’ouvrage", "Signataire"), ("Prénom", "", ""), ("Nom", "", "")])
+    assert autre[3:] == ["Prénom |  | ", "Nom |  | "]
+
+
+_LOTS = ("☐ Lot n° 5 : Cloisons", "☐ Lot n° 6 : Menuiseries", "☐ Lot n° 7 : Plafonds")
+
+
+def _liste_des_lots(*blocs, lot="6", case=None) -> list[str]:
+    octets = _word(*blocs)
+    if case:
+        doc = Document(io.BytesIO(octets))
+        for p in doc.paragraphs:
+            if "☐" in p.text:
+                p.runs[0].text = p.text.replace("☐", "")
+                p._p.insert(0, parse_xml(case))
+        octets = _octets(doc)
+    return fp.preremplir(octets, fp.identite_de(**SOCIETE), marche={"lot": lot, "nom_du_lot": "Menuiseries"})
+
+
+def test_la_case_du_lot_se_coche_dans_la_liste_des_lots():
+    rempli = _liste_des_lots("Liste des lots auxquels l’entreprise candidate", *_LOTS)
+    assert rempli.remplis == ["numéro du lot"] and [ligne[0] for ligne in _lire(rempli.octets)[1:]] == ["☐", "☒", "☐"]
+    ancienne = f'<w:r {nsdecls("w")}><w:fldChar w:fldCharType="begin"><w:ffData><w:checkBox><w:sizeAuto/><w:default w:val="0"/></w:checkBox></w:ffData></w:fldChar></w:r>'
+    w14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+    nouvelle = (f'<w:sdt {nsdecls("w")} xmlns:w14="{w14}"><w:sdtPr><w14:checkbox><w14:checked w14:val="0"/></w14:checkbox></w:sdtPr>'
+                "<w:sdtContent><w:r><w:t>☐</w:t></w:r></w:sdtContent></w:sdt>")
+    for case in (ancienne, nouvelle):
+        corps = Document(io.BytesIO(_liste_des_lots("Lots", *_LOTS, case=case).octets)).element.body
+        assert [fp._cochee(c) for c in corps.iter(qn("w:checkBox"), fp._CASE_2010)] == [False, True, False]
+
+
+@pytest.mark.parametrize("blocs, lot", [
+    (("Lots", "☒ Lot n° 5 : Cloisons", *_LOTS[1:]), "6"),                                    # l'acheteur, ou l'entreprise, l'a déjà cochée
+    (("L’acheteur accepte l’offre pour :", *_LOTS), "6"), (("Partie réservée au maître d’ouvrage", *_LOTS), "6"),
+    (("Lots", *_LOTS), "9"), (("Lots", *_LOTS), "06a"), (("Lots", _LOTS[1]), "6"), (("Lots", *_LOTS, "Lots de la variante", *_LOTS), "6"),
+])
+def test_une_case_dont_on_doute_reste_vide(blocs, lot):
+    assert _liste_des_lots(*blocs, lot=lot).remplis == []
+
+
 def test_une_case_a_cocher_ou_un_dessin_n_est_pas_une_case_vide():
     doc = Document()
     doc.add_paragraph("Identification du titulaire")

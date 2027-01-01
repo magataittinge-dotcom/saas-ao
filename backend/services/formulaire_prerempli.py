@@ -5,7 +5,7 @@ d'abord de qui elle parle (l'acheteur, le candidat, un cotraitant, un sous-trait
 place vide, dans la partie du candidat, reçoit une valeur, et chaque renseignement ne s'écrit qu'une fois. Une ligne qui demande autre
 chose, même d'un mot (« Nom de l'établissement bancaire », « Adresse internet »), reste à l'entreprise.
 
-Jamais écrits : un prix, un compte bancaire, une case à cocher (sauf `_cocher_le_lot`), une date, une signature. Dans une attestation de visite,
+Jamais écrits : un prix, un compte bancaire, une case à cocher (sauf celle du lot), une date, une signature. Dans une attestation de visite,
 « Je soussigné » est l'agent de l'acheteur : seule la société y est nommée.
 """
 from __future__ import annotations
@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from itertools import islice, takewhile
+from itertools import chain, islice, takewhile
 from types import MappingProxyType
 from typing import Iterable, Iterator, Mapping, NamedTuple, Optional
 
@@ -27,6 +27,8 @@ _P, _T, _R, _TAB, _TR, _RPR = (qn(f"w:{nom}") for nom in ("p", "t", "r", "tab", 
 _SAUTS = (qn("w:br"), qn("w:cr"))
 _ESPACE = "{http://www.w3.org/XML/1998/namespace}space"
 _LIGNES_MAX = 4000
+_W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
+_CASE_2010 = f"{_W14}checkbox"
 
 # Ce qu'une entreprise écrit, et le nom que l'écran lui donne. L'ordre est celui de l'écran.
 LIBELLES = {
@@ -83,6 +85,8 @@ _AUTRE = re.compile(r"\b(?:acheteur|pouvoir adjudicateur|entite adjudicatrice|ma
                     r"contractant n? ?0?[2-9]|a contacter|interlocuteurs?|personne publique|personne morale de droit public|organisme|"
                     r"banque|bancaire|comptes?(?! de la societe| propre)|crediter)\b")
 _CANDIDAT = re.compile(r"\b(?:candidats?|titulaires?|soumissionnaires?|(?<!co )contractants?|entreprise|societe|soussignee?s?|signataire)\b")
+# « Nom du candidat individuel ou membre du groupement » : c'est lui, seul ou non.
+_LUI_SEUL_OU_NON = re.compile(r"(?:candidat|titulaire) individuel ou (?:du |le |un )?membre du groupement")
 # « Identification du titulaire ou du groupement titulaire », « candidat individuel ou membre du groupement », « 2 - Identification du co-contractant »
 _IDENTITE = re.compile(r"\b(?:identification (?:et engagement )?(?:du|de la|de l|des) (?:co ?contractant|contractant|candidat|titulaire|soumissionnaire|"
                        r"societe|entreprise|operateur)|(?:candidat|titulaire|soumissionnaire|prestataire) individuel|presentation du candidat|"
@@ -147,7 +151,7 @@ def _demandees(libelle: str) -> tuple[str, ...]:
         return ("nom_si_societe",)
     if not dehors or len(dehors) > 260 or _PERSONNE.search(dehors) or _SI_DIFFERENTE.search(dedans) and "siege" in dehors and "postale" not in dehors:
         return ()
-    if _AUTRE.search(re.sub(r"(?:candidat|titulaire) individuel ou (?:du )?membre du groupement", " ", dehors)):
+    if _AUTRE.search(_LUI_SEUL_OU_NON.sub(" ", dehors)):
         return ()
     dehors = re.sub(r"^(?:\d+|[a-z]\d?) (?=\w{2})(?!mme|ou )", "", dehors)               # « C1 - », « 2. »
     if re.search(r"\bengage la societe$|\b(?:au nom et pour|pour le nom et) le compte de(?: la societe| l entreprise)?$", dehors):
@@ -232,12 +236,14 @@ def _au_dessous(lignes: list[_Ligne]) -> list[_Ligne]:
 
 
 def _de_la_rangee(tr) -> Iterator[_Ligne]:
-    """« Adresse | …… » : la case vide attend ce que dit la précédente. Une rangée où deux intitulés se suivent est un en-tête."""
+    """« Adresse | …… » : la case vide attend ce que dit la précédente. Une rangée où deux intitulés se suivent est un en-tête,
+    sauf si une case a ses propres places : « Adresse professionnelle | Adresse : …… Ville : …… »."""
     cellules = cr._cellules(tr)
     vides = [_vide(tc) for tc in cellules]
     en_tete = any(not a and not b for a, b in zip(vides, vides[1:]))
     if en_tete:
-        yield from _signature(tr, cellules)
+        dedans = [lignes for lignes in map(list, map(_lignes, cellules)) if any(c.precis for l in lignes for c in l.champs)]
+        yield from chain.from_iterable(dedans) if dedans else _signature(tr, cellules)
         return
     for rang, (tc, vide) in enumerate(zip(cellules, vides)):
         if vide:
@@ -251,8 +257,9 @@ def _de_la_rangee(tr) -> Iterator[_Ligne]:
 
 
 def _signature(tr, cellules) -> Iterator[_Ligne]:
-    """« Nom, prénom et qualité du signataire | Lieu et date de signature | Signature » : la case du dessous."""
-    yield _Ligne(cr.cle_de(" ".join(_ecrit(tc) for tc in cellules)))
+    """« Nom, prénom et qualité du signataire | Lieu et date de signature | Signature » : la case du dessous. « (vide) | Signataire | Interlocuteur
+    du maître d'ouvrage », au-dessus de « Nom | … | … » : la première colonne à remplir, la seule que Synorix écrit, est celle du signataire."""
+    yield _Ligne(cr.cle_de(" ".join(_ecrit(tc) for tc in (cellules[1:2] if _vide(cellules[0]) else cellules))))
     suivante = tr.getnext()
     dessous = cr._cellules(suivante) if suivante is not None and suivante.tag == _TR else []
     if len(dessous) != len(cellules) or not _vide(dessous[0]) or "signature" not in cr.cle_de(_ecrit(cellules[-1])):
@@ -308,6 +315,8 @@ def _du_bout(p, texte: str, decalage: int) -> Iterator[_Champ]:
     for m in _PLACE.finditer(texte):
         if "\t" in m.group(0) and re.match(r"[ \xa0]*:\s*$", texte[m.end():]):
             continue                                                         # « au SIRET sous le n° →→ : » : la valeur suit les deux-points
+        if m[0] in ("…", "...") and texte[m.end():m.end() + 1] == ")" and texte[m.start() - 1:m.start()].isalnum():
+            continue                                                         # « (SA, EI, EURL…) » : des exemples
         libelle, points = texte[avant:m.start()], _POINTS.search(m.group(0))
         phrase = bool(points and (dit := _LA_SOCIETE.search(libelle[-80:])) and _DES_MOTS.search(texte, m.end(), m.end() + 80) and _NOMMEE.match(cr.cle_de(dit[0])))
         libelle = dit[0] if phrase else libelle
@@ -322,6 +331,10 @@ def _du_bout(p, texte: str, decalage: int) -> Iterator[_Champ]:
     libelle = texte[avant:].rstrip()
     if libelle.endswith(":") and (cles := _demandees(libelle)):
         yield _Champ(cles, p, decalage + avant + len(libelle), decalage + len(texte), precis=False)
+
+
+def _suivie_de_cases(p) -> bool:
+    return any(_cases(suivant) for suivant in islice(p.itersiblings(_P), 3))
 
 
 # ── Remplir ───────────────────────────────────────────────────────────────────
@@ -357,13 +370,15 @@ def _remplir(lignes: list[_Ligne], identite: Mapping[str, str], attestation: boo
         for champ in champs:
             cles = _precisees(champ, lignes, i)
             if set(cles) & {"nom", "nom_dans_la_phrase"} or "signataire" in cles and _CANDIDAT.search(ligne.cle):
-                candidat = candidat or not clos and bool(not _AUTRE.search(ligne.cle) or _JE_LE_REPRESENTE.match(ligne.cle))
+                candidat = candidat or not clos and bool(not _AUTRE.search(_LUI_SEUL_OU_NON.sub(" ", ligne.cle)) or _JE_LE_REPRESENTE.match(ligne.cle))
             ouvert = not clos or "registre professionnel" in ligne.cle      # la rubrique E1 du DC2, après ses cas particuliers
             redit = champ.phrase and not _AUTRE.search(ligne.cle)
             if not candidat or not cles or (signe if champ.signature else not ouvert or set(cles) <= ecrits and not redit):
                 continue
             signe = signe or champ.signature
             if set(cles) <= {"qualite"} and "signataire" not in ecrits and identite.get("signataire"):
+                continue
+            if cles == ("forme",) and not champ.precis and _suivie_de_cases(champ.paragraphe):     # elle se coche, dessous
                 continue
             if champ.bloc and any(not c.bloc and set(c.cles) & {"nom", "adresse"} for l in lignes[i + 1:i + 4] for c in l.champs):
                 continue
@@ -397,6 +412,7 @@ _NUMERO_DU_LOT, _NOM_DU_LOT = re.compile(r"(?i)\b(?:numéro|n[°o](?!m))"), re.c
 _INTITULE_DU_LOT = re.compile(r"^indiquer l intitule du (?:ou des )?lots?\b")
 _TOUS_LES_LOTS = re.compile(r"^(?:(?:a|pour) )?tous les lots(?: (?:du|de la) (?:marche|procedure|consultation).*)?$")
 _UN_LOT, _DES_LOTS_EN_GENERAL = re.compile(r"\blots?\b"), re.compile(r"\b(?:alloti\w*|lots (?:distincts|separes)|chaque lot)\b")
+_LOT_DE_LA_LISTE = re.compile(r"(?i)^[\s☐☒☑]*lot\s*(?:n\s?[°o]\s*)?0*(\d{1,2})\b")
 _REPONSE_DE_L_ACHETEUR = re.compile(r"(?i)\b(?:accept|attribu|retenu|notifi)")
 
 
@@ -415,6 +431,8 @@ def _le_marche(corps, marche: Mapping[str, str]) -> set[str]:
                     ecrits.add(quoi)
         if marche.get("lot") and not _REPONSE_DE_L_ACHETEUR.search(texte):
             ecrits |= _le_lot(p, texte, marche, ecrits, paragraphes[max(0, i - 8):i], paragraphes[i + 1:i + 9])
+    if marche.get("lot") and not ecrits & {"lot", _GARDE} and _cocher_dans_la_liste(paragraphes, marche["lot"]):
+        ecrits.add("lot")
     return ecrits - {_GARDE} | {"lot"} if _GARDE in ecrits else ecrits
 
 
@@ -465,26 +483,56 @@ def _le_lot(p, texte: str, marche: Mapping[str, str], ecrits: set[str], dessus: 
     return set()
 
 
+def _cases(p) -> list:
+    """Ses cases à cocher : celles des formulaires de Word, anciennes ou nouvelles, sinon le signe « ☐ »."""
+    return list(p.iter(qn("w:checkBox"))) or list(p.iter(_CASE_2010)) or [t for t in p.iter(_T) if re.search("[☐☒☑]", t.text or "")]
+
+
+def _cochee(case) -> bool:
+    if case.tag == _T:
+        return "☐" not in case.text
+    etats = (case.find(f"{_W14}checked"),) if case.tag == _CASE_2010 else (case.find(qn("w:checked")), case.find(qn("w:default")))
+    etat = next((e for e in etats if e is not None), None)
+    return etat is not None and etat.get(f"{_W14}val" if case.tag == _CASE_2010 else qn("w:val"), "1") not in ("0", "false", "off")
+
+
+def _cocher(case, oui: bool = True) -> None:
+    if case.tag == _T:
+        case.text = case.text.replace("☐", "☒", 1)
+    elif case.tag == _CASE_2010:
+        if (etat := case.find(f"{_W14}checked")) is None:
+            case.insert(0, etat := case.makeelement(f"{_W14}checked", {}))
+        etat.set(f"{_W14}val", "1" if oui else "0")
+        for t in next(case.iterancestors(qn("w:sdt"))).iter(_T):
+            t.text = "☒" if oui else "☐"
+    else:
+        if (etat := case.find(qn("w:checked"))) is None:
+            case.append(etat := OxmlElement("w:checked"))
+        etat.set(qn("w:val"), "1" if oui else "0")
+
+
+def _cocher_dans_la_liste(paragraphes: list, numero: str) -> bool:
+    """« ☐ Lot n° 5 : … », « ☐ Lot n° 6 : … », une case par lot : celle du lot auquel on répond. Une liste déjà cochée, celle où l'acheteur dit
+    les lots qu'il attribue, et deux listes du même lot restent comme elles sont."""
+    liste = [(i, int(m[1]), cases[0]) for i, (p, texte) in enumerate(paragraphes)
+             if (m := _LOT_DE_LA_LISTE.match(texte)) and len(cases := _cases(p)) == 1]
+    numeros = [n for _, n, _ in liste]
+    if len(liste) < 2 or len(set(numeros)) < len(numeros) or not numero.isdigit() or int(numero) not in numeros or any(_cochee(case) for *_, case in liste):
+        return False
+    if any(_REPONSE_DE_L_ACHETEUR.search(t) or _A_L_ACHETEUR.search(cr.cle_de(t)) for _, t in paragraphes[max(0, liste[0][0] - 8):liste[0][0]]):
+        return False
+    _cocher(liste[numeros.index(int(numero))][2])
+    return True
+
+
 def _cocher_le_lot(du_lot, de_tous: list) -> None:
     """« ☒ à tous les lots », coché d'avance dans la trame, engagerait l'entreprise sur les lots auxquels elle ne répond pas : la coche passe
     à la ligne du lot écrit. Sans cette coche d'avance, aucune case n'est touchée."""
-    def cases(p):
-        return [c for c in p.iter(qn("w:checkBox"))]
-
-    def cochee(case) -> bool:
-        etat = next((e for e in (case.find(qn("w:checked")), case.find(qn("w:default"))) if e is not None), None)
-        return etat is not None and etat.get(qn("w:val"), "1") not in ("0", "false", "off")
-
-    def poser(case, etat: str) -> None:
-        coche = case.find(qn("w:checked"))
-        if coche is None:
-            case.append(coche := OxmlElement("w:checked"))
-        coche.set(qn("w:val"), etat)
-    d_avance = [c for p in de_tous for c in cases(p) if cochee(c)]
-    if d_avance and len(cases(du_lot)) == 1:
+    d_avance = [c for p in de_tous for c in _cases(p) if c.tag != _T and _cochee(c)]
+    if d_avance and len(_cases(du_lot)) == 1:
         for case in d_avance:
-            poser(case, "0")
-        poser(cases(du_lot)[0], "1")
+            _cocher(case, False)
+        _cocher(_cases(du_lot)[0])
 
 
 def _chiffre_d_affaires(corps, exercices: str) -> tuple[set[str], set[str]]:
@@ -527,7 +575,7 @@ def _precisees(champ: _Champ, lignes: list[_Ligne], i: int) -> tuple[str, ...]:
     suivantes = [c.cles for l in lignes[i + 1:i + 3] for c in l.champs]
     if champ.cles != ("nom_de_famille",):
         return ("nom_de_famille",) if champ.cles == ("signataire",) and ("prenom",) in suivantes[:1] else champ.cles
-    if any("prenom" in cles for cles in suivantes):
+    if any("prenom" in c.cles for l in lignes[max(i - 1, 0):i + 3] for c in l.champs):
         return champ.cles
     suite = suivantes[0] if suivantes else ()
     return ("signataire",) if "qualite" in suite else ("nom",) if set(suite) & {"adresse", "siret", "forme"} else ()
