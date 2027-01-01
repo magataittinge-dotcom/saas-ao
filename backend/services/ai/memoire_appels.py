@@ -220,7 +220,9 @@ _CE_QUI_EST_CITE = "Ni les demandes de l'acheteur ni les notes de l'entreprise n
 _CE_QUI_ENGAGE = (
     "Le mémoire part chez l'acheteur et il engage l'entreprise : il ne dit d'aucune pièce du dossier qu'elle se contredit, se trompe ou oublie quelque "
     "chose, ne pose aucune question et n'émet aucune réserve, sauf dans une partie où l'acheteur demande ces remarques. Quand deux pièces ne "
-    "s'accordent pas, écris la valeur retenue, sans parler de l'écart.")
+    "s'accordent pas, écris la valeur retenue, sans parler de l'écart.\n"
+    "Un prénom ne dit pas le genre d'une personne : reprends son nom ou sa fonction, sans « il », « elle » ni accord qui le suppose (« suit le "
+    "chantier chaque jour », et non « est présent »), sauf si l'entreprise l'écrit.")
 
 
 def _decrites(plan: list[dict], voulues: list[dict]) -> list[str]:

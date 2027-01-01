@@ -259,6 +259,7 @@ def test_aucun_texte_ne_releve_une_contradiction_du_dossier_dans_l_offre():
     assert len(appels) == 4
     for appel in appels:
         assert appel.consigne.count("n'émet aucune réserve, sauf dans une partie où l'acheteur demande ces remarques") == 1, appel.segment
+        assert appel.consigne.count("Un prénom ne dit pas le genre d'une personne") == 1, appel.segment      # « Camille…, il » : vingt-trois mémoires
     assert [("la valeur que tout le mémoire retient" in a.consigne) for a in appels] == [True, False, False, False]
 
 
