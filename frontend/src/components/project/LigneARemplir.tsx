@@ -26,7 +26,7 @@ import { api } from '@/services/api'
 import type { ChecklistItem } from '@/types'
 
 /** Ce que le serveur accepte d'un document rempli (routers/candidature.py). */
-export const FORMATS_REMPLIS = '.pdf,.docx,.doc,.odt,.xlsx,.xlsm,.xls,.ods'
+export const FORMATS_REMPLIS = '.pdf,.docx,.doc,.odt,.rtf,.xlsx,.xlsm,.xls,.ods'
 /** Hors tableau de prix, une photo aussi : l'attestation de visite se signe sur le chantier. Elle est rangée en PDF. */
 export const FORMATS_SIGNES = `${FORMATS_REMPLIS},.jpg,.jpeg,.png`
 

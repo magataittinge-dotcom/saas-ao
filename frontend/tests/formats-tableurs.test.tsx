@@ -5,15 +5,21 @@ import { FORMATS_REMPLIS, FORMATS_SIGNES } from '@/components/project/LigneARemp
 import { FORMATS_ACCEPTES, FORMATS_DEPOT } from '@/lib/formatsDepot'
 import { lire, sansCommentaires } from './outils/sources'
 
-test('dépôt du DCE : .xlsm, .ods et .odt dans le sélecteur et dans le texte des formats acceptés', () => {
+test('dépôt du DCE : .xlsm, .ods, .odt et .rtf dans le sélecteur et dans le texte des formats acceptés', () => {
   const proposes = Object.values(FORMATS_ACCEPTES).flat()
-  assert.ok(proposes.includes('.xlsm') && proposes.includes('.ods') && proposes.includes('.odt'))
-  // le texte des formats, en mots du métier (une seule phrase pour tous les écrans de dépôt) : Excel couvre .xlsm, OpenDocument .ods et .odt
+  assert.ok(proposes.includes('.xlsm') && proposes.includes('.ods') && proposes.includes('.odt') && proposes.includes('.rtf'))
+  // le texte des formats, en mots du métier (une seule phrase pour tous les écrans de dépôt) : Word couvre .rtf, Excel .xlsm, OpenDocument .ods et .odt
   assert.equal(FORMATS_DEPOT, 'PDF, Word, Excel, OpenDocument ou ZIP, jusqu’à 2 Go par fichier')
   // FIN-B1 : dit dans la zone de dépôt (rien de déposé) et sous la liste (un dossier est là)
   const src = sansCommentaires(lire('src/routes/project/StepUpload.tsx'))
   assert.match(src, /formats=\{FORMATS_DEPOT\}/)
   assert.match(src, /glissez-le sur la liste\. \{FORMATS_DEPOT\}\./)
+})
+
+test('dépôt du DCE : tout ce que le serveur accepte est proposé, sauf les photos', () => {
+  const serveur = lire('../backend/routers/projects.py').match(/_ALLOWED_EXTENSIONS = \{([^}]*)\}/)![1]
+  const acceptes = [...serveur.matchAll(/"(\.\w+)"/g)].map((m) => m[1]).filter((e) => !['.png', '.jpg', '.jpeg'].includes(e))
+  assert.deepEqual([...new Set(Object.values(FORMATS_ACCEPTES).flat())].sort(), acceptes.sort())
 })
 
 test('documents remplis : une seule liste de formats, celle que le serveur accepte', () => {

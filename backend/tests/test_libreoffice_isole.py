@@ -544,7 +544,7 @@ def _profil_sans_reglage(monkeypatch):
 
 
 def _convertir_fichier_distant(genre: str, ecoute: "_Ecoute") -> bool:
-    octets = (lo_fabrique.docx_image_distante if genre == "docx" else lo_fabrique.odt_image_distante)(ecoute.url)
+    octets = getattr(lo_fabrique, f"{genre}_image_distante")(ecoute.url)
     try:
         lo.convertir_en_pdf(octets, "." + genre, delai=100)
         return True
@@ -554,7 +554,7 @@ def _convertir_fichier_distant(genre: str, ecoute: "_Ecoute") -> bool:
 
 @needs_soffice
 @needs_linux
-@pytest.mark.parametrize("genre", ["docx", "odt"])
+@pytest.mark.parametrize("genre", ["docx", "odt", "rtf"])
 def test_libreoffice_reel_n_ouvre_aucune_connexion(genre, monkeypatch, dossier_lo):
     # Témoin : sans réglage de profil ni protection système, LibreOffice télécharge l'image liée.
     with monkeypatch.context() as m, _Ecoute() as ecoute:

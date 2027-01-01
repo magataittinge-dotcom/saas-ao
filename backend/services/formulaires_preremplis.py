@@ -33,7 +33,7 @@ from services.texte_libre import abreger
 logger = logging.getLogger(__name__)
 
 _FORMULAIRES = frozenset({*(TRAMES[piece] for piece in ("dc1", "dc2", "dc4", "acte_engagement", VISITE)), PROPRE_AU_MARCHE})
-_WORD = (".docx", ".doc", ".odt")
+_WORD = (".docx", ".doc", ".odt", ".rtf")
 _MODELES = Path(__file__).parent.parent / "assets" / "formulaires"
 OFFICIELS = {TRAMES["dc1"]: _MODELES / "DC1.docx", TRAMES["dc2"]: _MODELES / "DC2.docx"}      # leur source : LISEZMOI.md, à côté
 

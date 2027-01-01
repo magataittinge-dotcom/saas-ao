@@ -28,7 +28,7 @@ _PAGES_LUES = 30
 _ATTENTE_S = 30         # d'un processus de lecture libre : un « À relire » de trop reste sur la ligne, l'attente non
 _REMARQUES = 3          # écrites sur la ligne ; le rapport les garde toutes
 _PIECES_QUI_NOMMENT = (*types_portant("rc"), *types_portant("ccap"), montant_offre.ACTE)
-_TABLEAUX = (".xlsx", ".xlsm", ".xls", ".ods", ".pdf", ".docx", ".doc", ".odt")
+_TABLEAUX = (".xlsx", ".xlsm", ".xls", ".ods", ".pdf", ".docx", ".doc", ".odt", ".rtf")
 
 
 def type_de(ligne: ChecklistItem) -> str:

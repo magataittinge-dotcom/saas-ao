@@ -172,7 +172,7 @@ _IMPORT_EXTENSIONS = frozenset({".pdf", *EXTENSIONS_TEXTE})
 
 async def texte_du_memoire(request: Request, file: UploadFile) -> str:
     """Le texte d'un ancien mémoire déposé, contrôlé puis lu hors de l'API ; un échec de la lecture devient un 422 ou un 503 en clair."""
-    regle = RegleDepot(_IMPORT_EXTENSIONS, _IMPORT_MAX_SIZE, "PDF, DOCX, DOC ou ODT")
+    regle = RegleDepot(_IMPORT_EXTENSIONS, _IMPORT_MAX_SIZE, "PDF, DOCX, DOC, ODT ou RTF")
     with await recevoir_fichier(request, file, regle) as recu:
         contenu = await recu.octets()
     try:

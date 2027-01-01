@@ -31,7 +31,7 @@ test('le nom de l’AO est tiré du nom du fichier (extension et séparateurs re
   assert.equal(nomAODepuisFichier('RC_ecole.odt'), 'RC ecole')
   assert.equal(nomAODepuisFichier('.zip'), 'Nouvel appel d’offres', 'un fichier sans nom donne un nom par défaut')
   assert.equal(nomAODepuisFichier('sans-extension'), 'sans extension')
-  for (const ext of ['doc', 'docx', 'xls', 'xlsx', 'xlsm', 'ods']) assert.equal(nomAODepuisFichier(`Travaux.${ext}`), 'Travaux')
+  for (const ext of ['doc', 'docx', 'xls', 'xlsx', 'xlsm', 'ods', 'rtf']) assert.equal(nomAODepuisFichier(`Travaux.${ext}`), 'Travaux')
 })
 
 test('la zone crée l’AO avec ce seul nom, passe le fichier à l’étape de dépôt et ne touche à aucune route', () => {

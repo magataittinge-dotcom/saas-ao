@@ -29,8 +29,8 @@ _CHAMPS_IMBRIQUES = 20
 _EFFACE = 0x02                      # l'octet mis à la place d'un caractère supprimé : « \x02 », ou « \u0202 » sur deux octets
 _SIGNES = str.maketrans({"\x1e": "-", **dict.fromkeys(map(chr, (*range(1, 7), 8, *range(0x13, 0x16), 0x1F, _EFFACE * 0x101)))})
 # Mis à la place des fins de paragraphe d'un tableau : dans une cellule, fin de rangée ; puis les mêmes dans un tableau imbriqué
-_PARAGRAPHE, _RANGEE, _SOUS_PARAGRAPHE, _SOUS_CELLULE, _SOUS_RANGEE = "\x1c\x1d\x18\x1a\x19"
-_CELLULE = "\x07"
+PARAGRAPHE, RANGEE, SOUS_PARAGRAPHE, SOUS_CELLULE, SOUS_RANGEE = "\x1c\x1d\x18\x1a\x19"
+CELLULE = "\x07"
 _FIN_DE_LIGNE = re.compile("[\r\x1d]")
 _LIGNES = "[\r\x0c\x0e\x1d]"
 _FIN_DE_PARAGRAPHE = re.compile("[\r\x07\x0c\x18\x19\x1a\x1c\x1d]")
@@ -44,17 +44,20 @@ class DocIllisible(ValueError):
 def texte_doc(octets: bytes) -> str:
     """Le texte de ce .doc ; lève si le fichier n'en est pas un."""
     lu = _parties(octets)
-    return _en_lignes(_avec_ses_zones(_en_rangees(lu.corps), _en_rangees(lu.zones), lu.ancres, lu.places, lu.numeros))
+    return en_lignes(_avec_ses_zones(_en_rangees(lu.corps), _en_rangees(lu.zones), lu.ancres, lu.places, lu.numeros))
 
 
 def rangees_doc(octets: bytes) -> Iterator[Union[str, List[str]]]:
     """Dans l'ordre : un paragraphe, ou une rangée de tableau, chaque cellule à sa place, vide comprise. Un tableau s'arrête au paragraphe
     qui le suit, vide aussi. Sans les mises en forme (abîmées), une cellule vide ressemble à une fin de rangée : aucune rangée n'est donnée."""
     lu = _parties(octets)
-    corps = _avec_ses_numeros(lu.corps, lu.numeros)
+    return rangees(_avec_ses_numeros(lu.corps, lu.numeros))
+
+
+def rangees(corps: str) -> Iterator[Union[str, List[str]]]:
     for ligne in re.split(_LIGNES, _sans_champs(corps).translate(_SIGNES)):
-        *cellules, reste = re.sub(f"[\x0b{_SOUS_PARAGRAPHE}{_SOUS_CELLULE}{_SOUS_RANGEE}{_PARAGRAPHE}]", " ", ligne).split(_CELLULE)
-        yield [cellule.strip() for cellule in cellules] if cellules and _RANGEE in corps else reste.strip()
+        *cellules, reste = re.sub(f"[\x0b{SOUS_PARAGRAPHE}{SOUS_CELLULE}{SOUS_RANGEE}{PARAGRAPHE}]", " ", ligne).split(CELLULE)
+        yield [cellule.strip() for cellule in cellules] if cellules and RANGEE in corps else reste.strip()
 
 
 class _Parties(NamedTuple):
@@ -144,10 +147,10 @@ def _marque_les_rangees(lu: bytearray, texte: bytes, formes: bytes) -> None:
     for _debut, fin, lus in _passages(texte, formes, 13, _EN_TABLEAU, _AILLEURS):
         i = _dernier_signe(texte, fin)
         if texte[i] == 0x07 and (lus.get(_FIN_DE_RANGEE) or _AILLEURS in lus):
-            lu[i] = ord(_RANGEE)
+            lu[i] = ord(RANGEE)
         elif texte[i] == 0x0D and lus.get(_EN_TABLEAU):
-            lu[i] = ord(_SOUS_RANGEE if lus.get(_FIN_DE_SOUS_RANGEE) else _SOUS_CELLULE if lus.get(_FIN_DE_SOUS_CELLULE)
-                        else _SOUS_PARAGRAPHE if lus.get(_PROFONDEUR, 1) > 1 else _PARAGRAPHE)
+            lu[i] = ord(SOUS_RANGEE if lus.get(_FIN_DE_SOUS_RANGEE) else SOUS_CELLULE if lus.get(_FIN_DE_SOUS_CELLULE)
+                        else SOUS_PARAGRAPHE if lus.get(_PROFONDEUR, 1) > 1 else PARAGRAPHE)
 
 
 def _dernier_signe(texte: bytes, fin: int) -> int:
@@ -171,7 +174,7 @@ def _numeros(corps: str, texte: bytes, tables: bytes, morceaux: List["_Morceau"]
     sortie, debut = [], 0
     for marque in _FIN_DE_PARAGRAPHE.finditer(corps):
         ceux_la = lus.get(marque.start() + bisect_right(doubles, marque.start()))
-        if ceux_la is not None and marque[0] not in (_RANGEE, _SOUS_RANGEE):
+        if ceux_la is not None and marque[0] not in (RANGEE, SOUS_RANGEE):
             liste = ceux_la.get(LISTE)
             numero = numeros.suivant(None if liste is None else str(liste), ceux_la.get(NIVEAU), str(ceux_la.get(STYLE, 0)))
             ecrit = corps[debut:marque.start()].translate(_SIGNES).strip()
@@ -216,7 +219,7 @@ def _morceaux(texte: bytes, clx: bytes) -> List[_Morceau]:
 
 def _en_rangees(texte: str) -> str:
     """Sans les mises en forme (abîmées), deux fins de cellule de suite finissent une rangée. La longueur ne change pas : les ancres comptent."""
-    return texte if _RANGEE in texte else re.sub("\x07{2,}", lambda fins: fins[0][1:] + _RANGEE, texte)
+    return texte if RANGEE in texte else re.sub("\x07{2,}", lambda fins: fins[0][1:] + RANGEE, texte)
 
 
 def _avec_ses_zones(corps: str, zones: str, ancres: bytes, places: bytes, numeros: List[Tuple[int, str]]) -> str:
@@ -252,18 +255,19 @@ def _sans_champs(texte: str) -> str:
     return texte
 
 
-def _en_lignes(texte: str) -> str:
+def en_lignes(texte: str) -> str:
+    """Un corps où les fins de paragraphe, de cellule et de rangée sont marquées (celui d'un .doc, ou d'un .rtf : `lecture_rtf.py`)."""
     lignes: List[str] = []
     for ligne in re.split(_LIGNES, _sans_champs(texte).translate(_SIGNES)):
-        *avec, reste = ligne.split(_SOUS_RANGEE)
+        *avec, reste = ligne.split(SOUS_RANGEE)
         dehors, dedans = [], []
         for partie in avec:                                 # la cellule jusqu'au tableau imbriqué, puis la rangée de celui-ci
-            coupe = max(partie.rfind(_CELLULE), partie.rfind(_PARAGRAPHE)) + 1
+            coupe = max(partie.rfind(CELLULE), partie.rfind(PARAGRAPHE)) + 1
             dehors.append(partie[:coupe])
             dedans.append(partie[coupe:])
-        lignes += rangee(_cellules("".join(dehors) + reste, _CELLULE))
+        lignes += rangee(_cellules("".join(dehors) + reste, CELLULE))
         for sous_rangee in dedans:
-            lignes += rangee(_cellules(sous_rangee, _SOUS_CELLULE))
+            lignes += rangee(_cellules(sous_rangee, SOUS_CELLULE))
     return "\n".join(lignes)
 
 

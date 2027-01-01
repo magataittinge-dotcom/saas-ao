@@ -43,6 +43,11 @@ def docx_image_distante(url: str) -> bytes:
         z.writestr("word/settings.xml", settings); z.writestr("word/_rels/settings.xml.rels", settings_rels)
     return b.getvalue()
 
+def rtf_image_distante(url: str) -> bytes:
+    champ = r'{\field{\*\fldinst INCLUDEPICTURE "%s/rtf.png" \\d}{\fldrslt }}' % url
+    return (r"{\rtf1\ansi{\fonttbl{\f0 Arial;}}\f0 Texte fictif.\par " + champ + r"\par}").encode("ascii")
+
+
 def odt_image_distante(url: str) -> bytes:
     content = ('<?xml version="1.0" encoding="UTF-8"?><office:document-content '
                'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '

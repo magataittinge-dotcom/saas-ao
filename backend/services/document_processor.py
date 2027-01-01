@@ -13,6 +13,7 @@ from services.pdf_lecture import ERREUR_MOT_DE_PASSE, PdfIllisible, lire_documen
 
 from services.garde_archives import controler_archive_office, controler_tableur
 from services.lecture_doc import texte_doc
+from services.lecture_rtf import est_un_rtf, texte_rtf
 from services.lecture_odt import lignes_odt, rangee
 from services.lecture_ods import texte_cellule
 from services.lecture_xls import feuilles_xls, ouvrir_xls
@@ -47,7 +48,7 @@ _EXTENSIONS_TABLEUR = (".xlsx", ".xlsm", ".xls", ".ods")
 # Texte d'un .ods envoyé à l'analyse, tous onglets confondus (revue de sécurité D1) : une DPGF de
 # 20 000 lignes pèse ≈ 2 Mo de texte ; au-delà, la lecture s'arrête et le dépôt le dit.
 _MAX_CARACTERES_TABLEUR = 5_000_000
-EXTENSIONS_TEXTE = (".docx", ".doc", ".odt")
+EXTENSIONS_TEXTE = (".docx", ".doc", ".odt", ".rtf")
 _MAX_DOC = 64 * 1024 * 1024        # un ancien Word se lit en entier
 _WARN_TEXTE_ILLISIBLE = (
     "Document non lisible en l'état (fichier abîmé, protégé ou d'avant 1997) — "
@@ -361,12 +362,12 @@ _DOCX_RELATIONS_MAX = 1024 * 1024
 
 
 def texte_word(source: Source) -> str:
-    """Le texte d'un .docx, d'un .doc ou d'un .odt, d'après ce que le fichier est : un .docx enregistré « .doc » se lit quand même."""
+    """Le texte d'un .docx, d'un .doc, d'un .odt ou d'un .rtf, d'après ce que le fichier est : un .docx enregistré « .doc » se lit quand même."""
     tete, taille = (source[:8], len(source)) if isinstance(source, (bytes, bytearray)) else _tete(source)
-    if tete == SIGNATURE_OLE2:
+    if tete == SIGNATURE_OLE2 or est_un_rtf(tete):
         if taille > _MAX_DOC:
             raise ValueError(f"ancien Word de {taille // (1024 * 1024)} Mo (max {_MAX_DOC // (1024 * 1024)} Mo)")
-        return texte_doc(_octets(source))
+        return (texte_rtf if est_un_rtf(tete) else texte_doc)(_octets(source))
     controler_archive_office(source)
     with zipfile.ZipFile(io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else source) as archive:
         if "content.xml" in archive.namelist():
