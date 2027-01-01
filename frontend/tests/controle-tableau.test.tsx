@@ -4,7 +4,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import StepExport from '@/routes/project/StepExport'
 import StepVerification from '@/routes/project/StepVerification'
-import type { ChecklistItem, Project, TableauDePrix } from '@/types'
+import LigneARemplir from '@/components/project/LigneARemplir'
+import type { ChecklistItem, Project, TableauDePrix, TableauPropose } from '@/types'
 import { ecran } from './outils/ecran'
 
 const ao = { id: 'ao', name: 'Groupe scolaire', status: 'en_cours', current_step: 4, completed_steps: { 3: true }, dossier_lu: true } as unknown as Project
@@ -53,6 +54,22 @@ test('un devis demandé sans tableau de l’acheteur s’établit et se dépose 
   // à côté d'un tableau de l'acheteur, la section garde sa consigne ; sans modèle, une DPGF se demande encore
   assert.match(pieces(ligne({ id: 'a' }), ligne({ id: 'b', ...devis })), /téléchargez la trame/)
   assert.match(pieces(ligne({ template_project_doc_id: undefined })), /Aucune trame repérée dans le dossier/)
+})
+
+test('sans trame, Synorix prépare un tableau : la ligne dit ce qu’il porte, et ce qui reste à y écrire', () => {
+  const sans = (lu: TableauPropose | null, over: Partial<ChecklistItem> = {}, tableauFourni?: string) =>
+    ecran(<LigneARemplir item={ligne({ template_project_doc_id: undefined, ...over })} tableauFourni={tableauFourni} />, lu ? [[['tableau-propose', 'ao', 'l'], lu]] : [])
+  const lu = { ouvrages: 24, quantites: 5, options: 2 }
+  const html = sans(lu)
+  assert.match(html, /Télécharger un tableau à remplir</)
+  assert.match(html, /Synorix vous prépare un tableau\s: 24 lignes reprises du cahier des charges, dont 5 avec leur quantité\. Les 2 options s’y chiffrent à part, hors du total\. Vérifiez ses lignes, complétez les quantités et vos prix\s: les totaux se calculent\. Puis déposez-le ici\./)
+  assert.match(sans({ ouvrages: 9, quantites: 1, options: 1 }), /9 lignes reprises du cahier des charges, dont 1 avec sa quantité\. L’option s’y chiffre à part/)
+  assert.match(sans({ ouvrages: 9, quantites: 0, options: 0 }), /9 lignes reprises du cahier des charges\. Vérifiez ses lignes/)
+  assert.match(sans({ ouvrages: 0, quantites: 0, options: 0 }), /Synorix vous prépare un tableau vierge\. Écrivez-y vos ouvrages, leurs quantités et vos prix/)
+  // pas encore lu, trame donnée, à demander à l'acheteur, autre tableau fourni, déjà déposé, écarté : rien à préparer
+  for (const autre of [sans(null), sans(lu, { template_project_doc_id: 'trame' }), sans(lu, { modele_acheteur: true }), sans(lu, {}, 'Tableau des prix'),
+    sans(lu, { completed_project_doc_id: 'd', depot_nom: 'Devis.xlsx', status: 'present' }), sans(lu, { status: 'non_applicable' }),
+    sans(lu, { document_type_required: 'bpu_template' })]) assert.doesNotMatch(autre, /vous prépare|tableau à remplir/)
 })
 
 test('le contrôle dit des faits : lignes, total lu, ce qui reste à remplir, ce qui n’a pas été compté', () => {

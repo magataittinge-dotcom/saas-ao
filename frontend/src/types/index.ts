@@ -403,6 +403,15 @@ export interface FormulairePrerempli {
   avance_a_cocher?: boolean
 }
 
+/** Ce que porte le tableau de prix que Synorix prépare quand le dossier n'a pas de trame (GET /projects/{id}/checklist/{ligne}/tableau-vierge/apercu). */
+export interface TableauPropose {
+  /** Les lignes à chiffrer reprises du cahier des charges ; 0 : le tableau est vierge. */
+  ouvrages: number
+  quantites: number
+  /** Chiffrées à part, hors du total. */
+  options: number
+}
+
 /** Le total des tableaux de prix déposés : écrit, ou non, dans l'acte d'engagement déposé (GET /checklist, GET /export/detail). */
 export interface MontantOffre {
   total_ht: number
