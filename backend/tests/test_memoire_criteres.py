@@ -179,6 +179,29 @@ def test_un_critere_precis_sans_sous_critere_est_une_unite():
     assert "partie_c.delai" in s["sections"]
 
 
+def _grille(*criteres):
+    return [{"nom": nom, "poids": poids, "sous_criteres": [{"nom": f"{nom} {n}", "poids": p} for n, p in enumerate(sous)]} for nom, poids, *sous in criteres]
+
+
+@pytest.mark.parametrize("grille, attendus", [
+    # « 50 % » de la valeur technique, qui en pèse 35 : 17,5 de la note, et l'écran disait « Pèse 50 % de la note »
+    ([("Prix", 55), ("Valeur technique", 35, 10, 30, 10, 50), ("Environnement", 10, 50, 50)], [3.5, 10.5, 3.5, 17.5, 5, 5]),
+    # cinq notes sur 4, ramenées à 20, pour deux critères qui ne pèsent pas pareil
+    ([("Technique", 30, 4, 4, 4, 4, 4), ("Environnement", 10, 4, 4, 4, 4, 4)], [6] * 5 + [2] * 5),
+    # le compte y est, à un arrondi près ; un sous-critère manque peut-être ; un poids n'est pas écrit : rien ne change
+    ([("Technique", 50, 11.1, 11.1, 16.7, 5.6, 5.6)], [11.1, 11.1, 16.7, 5.6, 5.6]), ([("Technique", 50, 15, 10, 10, 5)], [15, 10, 10, 5]),
+    ([("Technique", 40, 50, None)], [50, None]), ([("Technique", None, 10, 5)], [10, 5]),
+])
+def test_un_sous_critere_dit_ce_qu_il_pese_dans_la_note_entiere(grille, attendus):
+    assert [poids for _critere, _nom, poids in mc._unites(_grille(*grille))] == attendus
+
+
+def test_ramener_a_la_note_laisse_la_grille_recue():
+    grille = _grille(("Technique", 35, 50, 50))
+    assert mc.ramenes_a_la_note(grille)[0]["sous_criteres"][0]["poids"] == 17.5
+    assert grille == _grille(("Technique", 35, 50, 50)) and mc.ramenes_a_la_note(None) is None and mc.ramenes_a_la_note(["x", {"nom": "Y"}]) == ["x", {"nom": "Y"}]
+
+
 def test_entrees_absentes_ou_abimees():
     assert rattacher(TEXTE_VIDE, None) == {"sous_criteres": [], "a_couvrir": []}
     assert rattacher(TEXTE_VIDE, []) == {"sous_criteres": [], "a_couvrir": []}

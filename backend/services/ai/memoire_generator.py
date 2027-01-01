@@ -26,7 +26,7 @@ from services.forme_marche import pour_la_redaction
 from services.heure_paris import aujourdhui
 from services.journaux import motif
 from services.longueur_redaction import Longueur
-from services.memoire_criteres import _est_prix
+from services.memoire_criteres import _est_prix, ramenes_a_la_note
 from services.structure_memoire import A_REGENERER, MODELE, plan_range
 from services.version_de_piece import recentes_d_abord
 import logging
@@ -227,7 +227,7 @@ class MemoireGenerator:
 
         # ── 4. Critères de jugement block ─────────────────────────────────────
         criteres_block = ""
-        if criteres_jugement:
+        if criteres_jugement := ramenes_a_la_note(criteres_jugement):
             def _poids(critere) -> float:
                 return critere.get("poids") or 0          # un règlement peut les classer sans les pondérer
 

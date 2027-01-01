@@ -346,7 +346,7 @@ def test_une_partie_se_range_dans_le_chapitre_du_meme_sujet_sinon_des_memes_mots
 
 
 def _notes(*sous, critere="Valeur technique"):
-    return [{"nom": critere, "poids": 60, "sous_criteres": [{"nom": nom, "poids": 10} for nom in sous]}, {"nom": "Prix des prestations", "poids": 40}]
+    return [{"nom": critere, "poids": max(60, 10 * len(sous)), "sous_criteres": [{"nom": nom, "poids": 10} for nom in sous]}, {"nom": "Prix des prestations", "poids": 40}]
 
 
 def test_un_sous_critere_que_la_liste_du_reglement_ne_dit_pas_a_son_chapitre():
