@@ -81,6 +81,19 @@ def lignes_du_lot(pieces: Iterable, cible: LotCible | None) -> list[Ligne]:
     return lignes if _LIGNES_MIN <= sum(not ligne.section for ligne in lignes) and len(lignes) <= LIGNES_MAX else []
 
 
+def options_non_decrites(lignes: Iterable[Ligne], dites: Iterable[str]) -> list[str]:
+    """Des options que le règlement nomme, celles qu'aucun article ne décrit : « Parking Nord (option) » est « Réfection parking Nord »."""
+    decrites = [mots for ligne in lignes if ligne.option and (mots := _mots(ligne.titre))]
+    return [dite for dite in dict.fromkeys(dites) if not any(mots <= _mots(dite) or _mots(dite) <= mots for mots in decrites)]
+
+
+def _mots(texte: str) -> frozenset[str]:
+    return frozenset(mot for mot in re.findall(r"[a-z\d]{3,}", fond(texte)) if not _EN_OPTION.fullmatch(mot) and mot not in _MOTS_VIDES)
+
+
+_MOTS_VIDES = frozenset({"les", "des", "aux", "pour", "sur", "par", "avec", "sans", "sous", "dans"})
+
+
 def lignes_du_cahier(texte: str, lot: str | None = None) -> list[Ligne]:
     """Celles d'un seul cahier. ``lot`` : le numéro du lot, « 2 »."""
     articles, parties, fin = _articles(texte), [], -1

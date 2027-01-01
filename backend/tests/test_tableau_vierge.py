@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from services.ai.dtu_autorises import LotCible
-from services.tableau_vierge import LIGNES_MAX, lignes_du_cahier, lignes_du_lot
+from services.tableau_vierge import LIGNES_MAX, lignes_du_cahier, lignes_du_lot, options_non_decrites
 
 CAHIER = """COMMUNE DE SAINT-EXEMPLE
 LOT 1
@@ -137,3 +137,15 @@ def test_un_cahier_de_tous_dont_le_titre_du_lot_est_seul_sur_sa_ligne():
     lot2 = "LOT 2\nMENUISERIE\nCHAPITRE 2 - DESCRIPTION DES OUVRAGES\n1. Portes\nA.\n2. Fenêtres\nB.\n3. Volets\nC.\n4. Garde-corps\nD.\n" + remplissage
     lignes = lignes_du_lot([_piece(CAHIER + remplissage + lot2, lots=())], LOT1)
     assert "Béton désactivé" in _titres(lignes) and "Portes" not in _titres(lignes)
+
+
+def test_une_option_du_reglement_deja_decrite_ne_revient_pas():
+    lignes = lignes_du_cahier(CAHIER, "1")
+    dites = ["Option : Bande de guidage", "PSE 1 : Pose de la bande de guidage", "Option : Enrobé de synthèse", "Option : Enrobé de synthèse"]
+    assert options_non_decrites(lignes, dites) == ["Option : Enrobé de synthèse"]
+    assert options_non_decrites([], ["Option : Béton désactivé"]) == ["Option : Béton désactivé"]
+
+
+def test_une_option_du_reglement_reste_quand_seul_un_ouvrage_de_base_lui_ressemble():
+    """« Béton désactivé » est de base au cahier : l'option du règlement qui porte ce nom se chiffre à part."""
+    assert options_non_decrites(lignes_du_cahier(CAHIER, "1"), ["Option : Béton désactivé"]) == ["Option : Béton désactivé"]
