@@ -14,8 +14,9 @@ export function libelleBoutonLire(nbLots: number, nbLotsDetectes = 0): string {
   return nbLots <= 0 ? 'Analyser le dossier' : `Analyser ${nbLots} ${pluriel(nbLots)}`
 }
 
-/** La phrase de l'en-tête de l'écran Lots : la consigne, puis la règle de coût. */
-export function phraseCoutLots(nbLotsDetectes: number): string {
+/** La phrase de l'en-tête de l'écran Lots : la consigne, puis la règle de coût. `ailleurs` : des lots de l'opération sont dans une autre consultation. */
+export function phraseCoutLots(nbLotsDetectes: number, ailleurs = false): string {
+  if (nbLotsDetectes === 1 && ailleurs) return 'Cette consultation ne porte que sur un lot\u00a0: il est déjà coché.'
   if (nbLotsDetectes > 1) {
     return 'Choisissez le ou les lots sur lesquels votre entreprise répond\u00a0: Synorix n’analyse que ceux-là. Lire plusieurs lots ensemble coûte moins que les lire un par un.'
   }

@@ -260,6 +260,7 @@ export interface LotOption {
   confidence?: number    // 0–100 detection confidence (kept server-side; not displayed)
   sources?: string[]     // ["excel", "rc_text", "filename", "error"]
   tranches?: string[]    // ["Tranche ferme: Existant école", ...] (AMÉLIORATION 7)
+  hors_consultation?: boolean  // le règlement le liste, mais n'attribue pas ce lot dans cette consultation (backend/services/lots_consultes.py)
 }
 
 /** Un lot auquel l'entreprise répond : où il en est, et ce que Synorix en fait (backend/services/lots_suivis.py, `mes_lots`). */

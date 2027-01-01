@@ -7,6 +7,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { ClerkProvider } from '@clerk/clerk-react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import StepLotSelection from '@/routes/project/StepLotSelection'
+import { cartesDepot, faitsDepot } from '@/lib/depotDossier'
+import { resteUnLot } from '@/lib/lotsSuivis'
 import { delaiRelecture, etatDesLots, rechercheFinie, type EtatLots } from '@/lib/etatLots'
 import type { Project } from '@/types'
 import { lire, sansCommentaires } from './outils/sources'
@@ -33,11 +35,11 @@ test('l’écran relit la route tant que le serveur travaille, et s’arrête l�
 })
 
 const CLE = `pk_test_${Buffer.from('exemple.clerk.accounts.dev$').toString('base64')}`
-function ecran(etat: EtatLots): string {
+function ecran(etat: EtatLots, plus: object = {}): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   client.setQueryData(['project-documents', 'ao-1'], [{ file_name: 'RC.pdf', related_lots: null }])
   client.setQueryData(['projects', 'ao-1', 'lots'], etat)
-  const projet = { id: 'ao-1', name: 'AO inventé', status: 'en_cours', current_step: 2, lots_detectes: ANCIENS } as unknown as Project
+  const projet = { id: 'ao-1', name: 'AO inventé', status: 'en_cours', current_step: 2, lots_detectes: ANCIENS, ...plus } as unknown as Project
   return renderToStaticMarkup(
     <ClerkProvider publishableKey={CLE}><QueryClientProvider client={client}><MemoryRouter><StepLotSelection project={projet} /></MemoryRouter></QueryClientProvider></ClerkProvider>)
 }
@@ -92,4 +94,45 @@ test('la recherche finie, les pièces sont relues : elle vient de les ranger dan
   assert.equal(rechercheFinie(trouves, trouves), false)
   const lots = sansCommentaires(lire('src/routes/project/StepLotSelection.tsx'))
   assert.match(lots, /if \(rechercheFinie\([^\n]*etat\)\) \{\s*queryClient\.invalidateQueries\(\{ queryKey: \['project-documents', project\.id\] \}\)/)
+})
+
+const OPERATION = [1, 2, 3, 4, 5].map((n) => ({ id: `lot${n}`, nom: `Lot ${n} — Ouvrage inventé ${n}`, sources: ['rc_table'], ...(n === 2 || n === 4 ? {} : { hors_consultation: true }) }))
+const DIT = { hors_liste: 0, sans_intitule: 0, autre_consultation: { phrase: 'Seuls les lots 2 et 4 font l’objet de la présente consultation' } }
+
+test('le règlement n’attribue que deux des cinq lots de l’opération : eux seuls sont proposés, les autres repliés avec sa phrase', () => {
+  const html = ecran({ etat: 'trouves', lots: OPERATION, ecartes: DIT })
+  assert.match(html, /2 lots dans cette consultation · cochez au moins un lot/)
+  assert.match(html, /Ouvrage inventé 2/)
+  assert.match(html, /Ouvrage inventé 4/)
+  assert.doesNotMatch(html, /Ouvrage inventé [135]|Ou tout le dossier|dans le dossier de l’acheteur/)
+  assert.match(html, />Lots hors de cette consultation<\/h2>/)
+  assert.match(html, /Le règlement écrit\u00a0: «\u00a0Seuls les lots 2 et 4 font l’objet de la présente consultation\u00a0»/)
+  assert.match(html, /aria-expanded="false"[^>]*>Afficher ces 3 lots</)
+})
+
+test('la relance d’un seul lot : il est déjà coché, lui et pas tout le dossier', () => {
+  const html = ecran({ etat: 'trouves', lots: OPERATION.slice(0, 2), ecartes: DIT })
+  assert.match(html, /Cette consultation ne porte que sur un lot\u00a0: il est déjà coché\./)
+  assert.match(html, /data-lot="lot2"[^]*?aria-pressed="true"/)
+  assert.match(html, />Analyser 1 lot</)
+  assert.match(html, />Lot hors de cette consultation<[^]*>Afficher ce lot</)
+})
+
+test('un lot d’une autre consultation déjà suivi reste visible, et tout le dossier aussi s’il a été analysé', () => {
+  const suivi = (id: string, nom: string | null) => ({ id, nom, etape: 4, activite: null })
+  const html = ecran({ etat: 'trouves', lots: OPERATION, ecartes: null }, { selected_lot: 'lot5', mes_lots: [suivi('lot5', 'Lot 5 — Ouvrage inventé 5'), suivi('all', null)] })
+  assert.match(html, /Ouvrage inventé 1/)
+  assert.match(html, />Replier</)
+  assert.match(html, /Ou tout le dossier/)
+  assert.match(html, /Le règlement ne les attribue pas dans cette consultation\./)
+})
+
+test('le dépôt, l’accueil et la carte de l’AO ne comptent et ne nomment que les lots de cette consultation', () => {
+  const ao = { lots_detectes: OPERATION }
+  assert.match(faitsDepot([{ type: 'rc', file_size: 0 }], ao), /2 lots repérés, à choisir/)
+  assert.equal(cartesDepot([{ type: 'rc', file_size: 0 }], ao).at(-1)?.valeur, '2')
+  assert.equal(resteUnLot({ ...ao, mes_lots: [{ id: 'lot2' }, { id: 'lot4' }] } as unknown as Project), false)
+  assert.equal(resteUnLot({ ...ao, mes_lots: [{ id: 'lot2' }] } as unknown as Project), true)
+  assert.match(sansCommentaires(lire('src/lib/carteAO.ts')), /lotsConsultes\(projet\.lots_detectes\)/)
+  assert.match(sansCommentaires(lire('src/lib/intelligence/bulles.ts')), /lotsConsultes\(aLots\[0\]\.lots_detectes\)\.length/)
 })

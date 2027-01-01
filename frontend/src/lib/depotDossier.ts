@@ -1,5 +1,6 @@
 // Étape « Dépôt du dossier » : les cartes du résumé, tirées des pièces déjà reconnues — pur, sans réseau.
 import type { CarteResume } from '@/components/etape'
+import { lotsConsultes } from '@/lib/lotsSource'
 import { libelleType, reunit, valeurListe } from '@/lib/typesPieces'
 import { tailleFichier } from '@/lib/tailleFichier'
 import type { LotUnique } from '@/lib/lotUnique'
@@ -38,7 +39,7 @@ export function cartesDepot(documents: readonly Pick<ProjectDocument, 'type' | '
   // désignation (longue, au choix du maître d'ouvrage) en texte normal sous la valeur, deux lignes au plus.
   if (lotUnique) cartes.push({ libelle: 'Lots détectés', valeur: 'Lot unique', designation: lotUnique.designation, etat: 'neutre', detail: 'L’analyse se lance depuis cette page.' })
   else {
-    const lots = project?.lots_detectes?.length ?? 0
+    const lots = lotsConsultes(project?.lots_detectes).length
     if (lots > 0) cartes.push({ libelle: 'Lots détectés', valeur: String(lots), etat: 'neutre', detail: 'À choisir à l’étape suivante.' })
   }
   return cartes
@@ -73,7 +74,7 @@ export function faitsDepot(documents: readonly Pick<ProjectDocument, 'type' | 'f
   const total = documents.reduce((s, d) => s + (d.file_size || 0), 0)
   const additifs = documents.filter((d) => d.type === 'additif').length
   const reconnues = [...piecesReconnues(documents).map(({ nom }) => nom), ...(additifs ? [additifs > 1 ? `${additifs} additifs` : 'un additif'] : [])]
-  const lots = project?.lots_detectes?.length ?? 0
+  const lots = lotsConsultes(project?.lots_detectes).length
   const faits = [
     `${documents.length} ${documents.length > 1 ? 'fichiers' : 'fichier'}${total > 0 ? `, ${tailleFichier(total)}` : ''}`,
     reconnues.length > 0 ? `Synorix a reconnu ${enumerer(reconnues)}` : null,

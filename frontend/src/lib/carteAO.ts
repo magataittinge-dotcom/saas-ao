@@ -10,6 +10,7 @@
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { jourIsoParis, premierDuMois } from '@/lib/dateParis'
 import { comptesDetailles, phraseComptesUtiles, type ComptesPieces } from '@/lib/resumePieces'
+import { lotsConsultes } from '@/lib/lotsSource'
 import type { EntreeStatutPiece } from '@/lib/statutPiece'
 import { pourcent } from '@/lib/utils'
 import type { InfosMarche, SourceFait, StatutVisite, VisiteLue } from '@/types'
@@ -30,7 +31,7 @@ export interface ProjetCarte {
   echeance_dossier?: EcheanceSource | null
   maitre_ouvrage?: string | null
   selected_lot_name?: string | null
-  lots_detectes?: { nom: string }[] | null
+  lots_detectes?: { nom: string; hors_consultation?: boolean }[] | null
   criteres_jugement?: { nom: string; poids: number | null }[] | null
   infos_marche?: {
     objet?: string | null
@@ -187,7 +188,7 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
 
   const lots = texteNet(projet.selected_lot_name)
     || (infos.lots?.length ? infos.lots.map(texteNet).join(' · ') : '')
-    || (projet.lots_detectes?.length ? projet.lots_detectes.map((l) => texteNet(l.nom)).join(' · ') : '')
+    || lotsConsultes(projet.lots_detectes).map((l) => texteNet(l.nom)).join(' · ')
   if (lots) faits.push({ id: 'lots', libelle: (lots.includes(' · ') ? 'Lots' : 'Lot'), valeur: lots, large: lots.length > 50 })
 
   // Remise des offres : le champ lu dans le RC (avec sa source), sauf si l'échéance de l'AO est une autre date (reportée par
