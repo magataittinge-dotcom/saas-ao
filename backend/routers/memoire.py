@@ -1066,14 +1066,15 @@ def _debout(limite: dict | None, cadre) -> bool:
 def _qui_tiennent(visuels: list, carte: bool, limite: dict | None, contenu: dict, places: Sequence[float] = (),
                   planning_a_part: bool = False, caracteres: Caracteres = HABITUELS) -> tuple[list, bool, dict[str, str]]:
     """Les mêmes, sans ceux que ``limite`` (`limite_pages`) fait laisser de côté, et ces derniers. ``places`` : celles que laisse le cadre de
-    l'acheteur. Un chapitre qui a sa limite ne perd que les siens."""
+    l'acheteur. Un fichier de l'acheteur, ou un chapitre, qui a sa limite ne perd que les siens : les trois pages du mémoire environnemental
+    ne retirent rien au mémoire technique."""
     def de_trop_dans(borne: dict | None, siens: list, sa_carte: bool, place: float | None) -> dict[str, str]:
         prennent = {v.nom: part_de_page(v, caracteres) for v in siens} | ({CARTE: part_de_page(CARTE, caracteres)} if sa_carte else {})
         return dessins_de_trop(borne, prennent, place, planning_a_part=planning_a_part)
 
-    if limite and limite.get("chapitres"):
+    if bornes := [f for f in (limite or {}).get("fichiers") or () if f["pages"]]:
         de_trop = {}
-        for f, place in zip(limite["fichiers"], places or [f["pages"] for f in limite["fichiers"]]):
+        for f, place in zip(bornes, places or [f["pages"] for f in bornes]):
             siennes = {(p["partie"], p["sous_cle"]) for p in parties_suivies(contenu) or () if (chapitre_de(p) or {}).get("id") in f["chapitres"]}
             de_trop |= de_trop_dans(f, [v for v in visuels if v.section in siennes], carte and any(cle == PARTIE_DE_LA_CARTE for _, cle in siennes), place)
     else:

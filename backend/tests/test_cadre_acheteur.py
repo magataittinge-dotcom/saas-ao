@@ -407,6 +407,20 @@ def test_chaque_fichier_de_l_acheteur_a_sa_limite(client, deux_cadres, db_sessio
     assert _longueur(client)["depassement"].count("Annexe critère") == 2
 
 
+@pytest.mark.parametrize("technique, environnement, retires", [(20, 3, []), (3, 20, ["le dessin du planning"])])
+def test_la_limite_d_un_fichier_n_ote_rien_aux_dessins_de_l_autre(client, deux_cadres, db_session, technique, environnement, retires):
+    """Vingt pages pour le mémoire technique, trois pour l'environnemental : le planning dessiné du premier ne tenait pas dans le second."""
+    for nom, pages in zip(ANNEXES, (technique, environnement)):
+        _limiter(db_session, nom, phrase=DEUX_PAGES.replace("2 pages", f"{pages} pages"))
+    memoire = db_session.get(MemoireTechnique, MID)
+    partie = next(p for p in memoire.content_json["_plan"]["parties"] if "hasage" in p["titre"])
+    calendrier = "| Phase | Semaines |\n|---|---|\n" + "\n".join(f"| Façade {n} | S{n} à S{n + 1} |" for n in range(1, 13))
+    memoire.content_json = {**memoire.content_json, partie["partie"]: {**memoire.content_json[partie["partie"]], partie["sous_cle"]: calendrier}}
+    db_session.commit()
+    assert _longueur(client)["dessins_retires"] == retires
+    assert ["Façade 12 (S12 à S13".encode() in _corps(docx) for docx in _fichiers(word(client)).values()] == [not retires, False]
+
+
 @pytest.fixture
 def chapitre_limite(ao, db_session):
     """« 1. Moyens humains et matériels : 1 page maximum » ; l'acheteur ne limite pas les deux autres chapitres."""
