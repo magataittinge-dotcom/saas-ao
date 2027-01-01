@@ -35,7 +35,7 @@ test('testeur (a) et (b) : un échec de lancement se montre là où est le doigt
 test('testeur (c) : plusieurs fichiers à la fois dès la création de l\'AO, sans avoir à les zipper', () => {
   const zone = sansCommentaires(lire('src/components/onboarding/ZoneDepotAO.tsx'))
   assert.match(zone, /multiple: true/)
-  assert.match(zone, /fichiers\.find\(\(f\) => f\.name\.toLowerCase\(\)\.endsWith\('\.zip'\)\) \?\? fichiers\[0\]/, 'le nom de l’AO vient du dossier, du ZIP, sinon du premier fichier')
+  assert.match(zone, /fichiers\.find\(\(f\) => estArchive\(f\.name\)\) \?\? fichiers\[0\]/, 'le nom de l’AO vient du dossier, de l’archive, sinon du premier fichier')
   assert.match(depot, /const depot = takePendingUpload\(\)\s+if \(depot\) void onDrop\(depot\.fichiers, depot\.ecartes\)/)
 })
 
