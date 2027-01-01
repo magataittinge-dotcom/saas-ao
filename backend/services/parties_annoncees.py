@@ -196,7 +196,7 @@ _HORS_SUJET = re.compile(
 # méthodologiques décrivant : », « Établissement des plans d'exécution, fiches techniques, notes méthodologiques ». Sauf si la phrase
 # parle du candidat ou de son offre.
 _AU_CHANTIER = re.compile(
-    r"\bvisas?\b|\b(?:plans|etudes) d'execution\b|"
+    r"\bvisas?\b|\b(?:plans|etudes) d'execution\b|\bavant (?:[\w']+ ){0,2}?mise en (?:oe|œ)uvre\b|"
     r"\b(?:avant|des|pendant|durant|lors|cours|en|apres)\s+(?:[\w']+\s+){0,2}?"
     r"(?:demarrage|commencement|debut|periode de preparation|phase (?:de )?(?:preparation|d'execution|execution)|notification)\b")
 _DE_L_OFFRE = re.compile(r"\b(?:candidat|soumissionnaire|concurrent|offre)s?\b")
@@ -206,6 +206,7 @@ _REPRISE = re.compile(
     r"il\b|elle\b|celui[- ]ci|celle[- ]ci|ce dernier|cette derniere|on y\b|y\b|en particulier|notamment)")
 _CANDIDAT = re.compile(rf"\W*(?:(?:chaque|le|la|les|l')\s*(?:candidat|entreprise|soumissionnaire|entrepreneur|concurrent|societe)s?\b|"
                        rf"(?:les|ces)\s+{_CHOSES}\b|(?:cadre|trame|modele)\b)")
+_OUVRE_UNE_LISTE = re.compile(r":[^\S\n]*\n")
 _SIGNE = re.compile(r"[:;(]|[.!?](?=\s|$)|\n")
 
 
@@ -215,6 +216,15 @@ def _du_chantier(avant: str, apres: str) -> bool:
     verbe = _CONTENU.search(apres)
     phrase = f"{avant} {apres[:verbe.start()] if verbe else apres}"
     return bool(_AU_CHANTIER.search(phrase)) and not _DE_L_OFFRE.search(phrase)
+
+
+def _sous_une_liste_du_chantier(t: Texte, phrase: int) -> bool:
+    """« L'entrepreneur présentera au maître d'œuvre, un mois avant la mise en œuvre des produits : », puis, à sa troisième puce, « les
+    graves traitées (mémoire justificatif comportant : formulation, origine…) » : le dossier d'agrément d'un produit, pas le mémoire de l'offre."""
+    deux_points = None
+    for m in _OUVRE_UNE_LISTE.finditer(t.brut, max(0, phrase - 900), phrase):
+        deux_points = m.start()
+    return deux_points is not None and _du_chantier(" ".join(t.plie[debut_de_phrase(t, deux_points):deux_points].split()), "")
 
 
 def _dit_le_contenu(avant: str, apres: str) -> bool | None:
@@ -289,6 +299,8 @@ def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
     note = parent and "critere" in parent[0].genre                            # « Critère n° 2 – Mémoire technique (40 points) : » dit comment il est noté
     avant = " ".join(t.plie[phrase + len(ligne) - len(reste) if parent and not note else phrase:a].split())
     titre = bool(_SEUL.match(avant))
+    if parent and _sous_une_liste_du_chantier(t, phrase):
+        return
     debut, phrases, essais, i, limite = b, 0, 0, b, min(len(t.brut), b + 900)
 
     def dite_jusqu_a(fin: int) -> str:
