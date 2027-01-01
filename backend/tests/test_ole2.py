@@ -230,17 +230,18 @@ def test_un_classeur_qui_annonce_plus_de_textes_qu_il_n_en_contient_se_lit(texte
     for i in range(textes):
         feuille.write(i, 0, f"Ouvrage n{accent} {i}")
         feuille.write(i, 1, "ens")
+    feuille.write_rich_text(1, 2, [("Fourniture", xlwt.easyfont("bold true")), " et pose"])       # un texte à deux écritures
     sortie = io.BytesIO()
     classeur.save(sortie)
     octets = bytearray(sortie.getvalue())
-    ecrits = (2 * textes).to_bytes(4, "little") + (textes + 1).to_bytes(4, "little")
+    ecrits = (2 * textes + 1).to_bytes(4, "little") + (textes + 2).to_bytes(4, "little")
     assert octets.count(ecrits) == 1
     place = octets.index(ecrits) + 4
-    octets[place:place + 4] = (2 * textes).to_bytes(4, "little")
+    octets[place:place + 4] = (2 * textes + 1).to_bytes(4, "little")
     with pytest.raises(AssertionError):
         xlrd.open_workbook(file_contents=bytes(octets), logfile=io.StringIO())
 
     lues = next(feuilles_xls(ouvrir_xls(bytes(octets))))
     assert lues.nrows == textes
     assert [lues.cell_value(i, 0) for i in (0, textes - 1)] == [f"Ouvrage n{accent} 0", f"Ouvrage n{accent} {textes - 1}"]
-    assert lues.cell_value(textes - 1, 1) == "ens"
+    assert (lues.cell_value(textes - 1, 1), lues.cell_value(1, 2)) == ("ens", "Fourniture et pose")

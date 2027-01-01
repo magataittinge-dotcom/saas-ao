@@ -241,6 +241,16 @@ def test_sans_plan_demande_la_redaction_suit_les_criteres_notes(client, dossier)
     assert not any("chapitre" in p for p in _suivi(dossier))
 
 
+def test_les_points_notes_sous_un_critere_ont_leur_partie_sauf_ceux_des_autres_lots(client, dossier):
+    _notes(dossier, "Moyens humains", "Gestion des déchets", "Planning")
+    _piece(dossier, "rc", "RC 2.pdf", "Jugement des offres\n1.1 Moyens humains\n- Personne référente au chantier\n- CV de l'équipe\n"
+                                      "- Plongeurs, pour les lots 2 et 3\n20\n1.2 Gestion des déchets\n20\n")
+    plan = _parties(_suivi(dossier))
+    assert plan == _a_l_ecran(client)
+    titres = [titre for _cle, titre, chapitre in plan if chapitre == "Moyens humains"]
+    assert titres[:2] == ["Personne référente au chantier", "CV de l'équipe"] and "Plongeurs" not in str(titres)
+
+
 def test_un_plan_demande_par_le_dossier_passe_avant_les_criteres(client, avec_cadre):
     _notes(avec_cadre, "Moyens humains", "Gestion des déchets", "Visite sur site")
     vu = client.get(URL).json()

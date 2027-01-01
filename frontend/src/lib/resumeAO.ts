@@ -235,7 +235,8 @@ export function pointsAVerifier(
       precision: n.sans_elle ? 'Il peut aussi attribuer le marché sur les offres remises, sans négocier.' : undefined,
     })
   }
-  if (i.assurances_specifiques?.length) points.push({ id: 'assurances', libelle: 'Assurances demandées', valeur: i.assurances_specifiques.join('\u00a0; '), source: sourceParMots(exigences, /assurance/i) })
+  const assurances = (i.assurances_specifiques ?? []).filter((a) => !/sous-?\s?traitant/i.test(a)) // celles d'un sous-traitant n'engagent pas l'entreprise
+  if (assurances.length) points.push({ id: 'assurances', libelle: 'Assurances demandées', valeur: assurances.join('\u00a0; '), source: sourceParMots(exigences, /assurance/i) })
   return points
 }
 

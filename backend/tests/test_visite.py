@@ -677,6 +677,17 @@ def test_la_visite_exigee_pour_d_autres_lots_ne_l_est_pas_pour_celui_ci(lot, att
     assert champ["value"]["date"] == "2027-02-12" and "pour les lots" in champ["source"]["excerpt"] + "pour les lots" * (not attendu)
 
 
+def test_la_liste_coupee_par_un_bas_de_page_se_lit_jusqu_au_bout():
+    rc = [_piece("RC.pdf", "rc", POUR_CERTAINS_LOTS.partition("6. Pièces")[0])]
+    assert visite.pour_d_autres_lots(rc, "lot4") is None and visite.pour_d_autres_lots(rc, "lot3").lots == ["1", "2", "4"]
+
+
+def test_un_additif_qui_l_exige_l_emporte_sur_les_lots_du_reglement():
+    source = {"document": "Additif.pdf", "page": 1, "excerpt": "La visite du site est obligatoire."}
+    infos = {"visite_site": {"obligatoire": True, "date": "2027-02-12"}, "additifs": {"visite_site.obligatoire": {"avant": False, "source": source}}}
+    assert build_critical_fields(infos, None, [_piece("RC.pdf", "rc", POUR_CERTAINS_LOTS)], "lot12")["visite_site"]["value"]["statut"] == "obligatoire"
+
+
 @pytest.mark.parametrize("pieces", [
     [POUR_CERTAINS_LOTS + "\nLa visite du site est obligatoire.\n"],                                  # une autre phrase l'exige de tous
     ["Une visite du site est obligatoire pour tous les lots.\n"],

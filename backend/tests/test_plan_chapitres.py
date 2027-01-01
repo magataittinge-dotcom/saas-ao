@@ -678,7 +678,8 @@ def test_les_points_que_l_acheteur_note_sous_un_titre_ont_chacun_leur_partie():
 
 
 @pytest.mark.parametrize("texte", [
-    "- Moyens humains\n- Planning\n- Références\n",                                            # ses voisins, notés comme lui
+    "- Moyens humains\n- Qualité\n- Délais\n",                                               # ses voisins
+    "Moyens humains\n- Planning\n- Références\n",                                            # notés comme lui
     "Moyens humains\n- Planning (10 points)\n- Délais 5 %\n",                                  # ils ont leurs propres points
     "Moyens humains\n- Sous-critère 2 : les engins\n- Critère prix\n",
     "Moyens humains\nLes offres sont classées.\n- Encadrement\n- Ouvriers\n",                  # une phrase les sépare
