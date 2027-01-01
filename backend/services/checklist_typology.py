@@ -289,6 +289,8 @@ _ASSURANCES_NOMMEES = tuple((code, re.compile(rf"(?:une |l['’])?(?:attestation
                             for code, motif in (("rc_civile", r"(?:responsabilite civile|rc)(?: (?:professionnelle|pro|exploitation|generale))?"),
                                                 ("decennale", r"(?:(?:garantie|responsabilite|rc) (?:civile )?)?decennale")))
 
+_DECOMPOSITION = re.compile(r"(?:la )?decomposition (?:detaillee )?(?:du |des )?prix (?:global(?: et)? )?forfaitaires?(?: \(?d\.?p\.?g\.?f\.?\)?| ou (?:un )?devis(?: detaille)?| par ouvrages?| detaillee)*")
+
 
 def classer(exigence) -> Classification:
     """La pièce que demande une exigence : celle que l'analyse y a lue, à défaut celle que trouvent les mots-clés."""
@@ -303,6 +305,8 @@ def classer(exigence) -> Classification:
         return replace(tiers, **moment)
     if type_ == "autre" and _BILANS_COMPTABLES.search(_norm(piece.get("nom"))):
         type_ = "chiffre_affaires"                      # le code que l'IA donne d'ordinaire aux bilans
+    if type_ == "autre" and _DECOMPOSITION.fullmatch(_norm(piece.get("nom"))):
+        type_ = "dpgf"                                  # « La décomposition détaillée du prix global et forfaitaire ou devis »
     if type_ == "autre":
         type_ = next((code for code, motif in _ASSURANCES_NOMMEES if motif.fullmatch(_norm(piece.get("nom")))), type_)
     groupe, libelle = PIECES.get(type_, ("fournir", ""))
@@ -514,7 +518,7 @@ def _cle(lue: Classification) -> Optional[str]:
         return lue.canonical_type
     nom = _nom_seul(lue.label)
     commun = next((dit for motif, dit in _LES_MEMES if motif.fullmatch(nom)), nom)
-    return f"autre:{commun}" if lue.quand else None
+    return f"autre:{_sans_accord(commun)}" if lue.quand else None
 
 
 _ANNEXE = re.compile(r"\(?\s*\bannexes?\s+(?:n\s?[°o]\s?)?(\d{1,2}|[a-z])\b(?:\s+(?:du|de la|de l'|au|a la|a l')\s*(?:rc|ccap|cctp|ccp|ae|dce|reglement|acte d'engagement)\b)?\s*\)?")
@@ -611,7 +615,7 @@ def _reunir_les_articles(plan: ChecklistPlan) -> None:
             premiere.label = f"Attestations visées aux articles {', '.join(articles[:-1])} et {articles[-1]} {dite[2][:3]}{dite[2][3:].upper()}"
 
 
-_ASSURANCES = re.compile(r"(?:les |l['’]|une |des )?(?:attestations?|polices?|certificats?|justificatifs?)(?: d['’]| de l['’]| des )assurances?(?: en cours de validite| a jour| professionnelles?)*"
+_ASSURANCES = re.compile(r"(?:les |l['’]|une |des )?(?:attestations?|polices?|certificats?|justificatifs?)(?: d['’]| de l['’]| des )assurances?(?: en cours de validite| a jour| professionnelles?| necessaires? a l['’]execution (?:du marche|des travaux|du contrat))*"
                          r"(?: avec (?:la |les )?(?:mentions? (?:de |des |de la )?)?mises? a jour (?:de |des |de leurs )?cotisations?)?")
 
 

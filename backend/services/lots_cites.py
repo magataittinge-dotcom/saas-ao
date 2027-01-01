@@ -106,14 +106,20 @@ _SAUF = re.compile(rf"(?:\blots? |\b(?=\w+ {_ARTICLE}lots? ))(?:sauf|hors|except
 _EN_TETE = re.compile(
     rf"[ *•-]*(?P<pour>pour |concernant )?(?:{_ARTICLE}(?P<vises>lots?(?:\(s\))? ?{_LISTE})"
     rf"|(?:(?:tous )?{_ARTICLE}(?:autres )?lots,? )?(?:sauf|hors|excepte|(?:autres )?que|> l['’]exception) {_ARTICLE}(?P<exclus>lots? ?{_LISTE}))"
-    r"(?: (?:uniquement|seulement|exclusivement))?(?: ?[(-][^:]{0,160})? ?(?P<fin>[:,])", re.IGNORECASE)
+    r"(?: (?:uniquement|seulement|exclusivement))?(?P<nom> ?[(-][^:]{0,160})? ?(?P<fin>[:,])", re.IGNORECASE)
+_D_AUTRES_LOTS = re.compile(r"\blots?\b|(?:,|\bet|\bou) ?\d{1,2} ?[(-]", re.IGNORECASE)      # « Lot 6 (Fluides) et lots comportant de l'isolation : … »
+
+# « Lots 1 (Désamiantage) et 4 (Couverture) : … », « Lot 01 – Désamiantage et 04 – Couverture : … » : le nom de chacun s'ôte, la liste reste.
+_NOM_ENTRE_DEUX = re.compile(r"(?<=\d)(?: ?\([^():]{1,200}\)(?= ?(?:,|;|et\b|ou\b|&|/) ?(?:les? )?(?:lots? )?\d)|"
+                             r" ?- ?[^\d:;()]{3,60}?(?= ?(?:,|\bet|\bou|&) ?(?:les? )?(?:lots? )?\d{1,2} ?- ?[^\W\d_]))")
 
 
 def en_tete(phrase: Optional[str]) -> Optional[EnTete]:
     """Les lots à qui cette phrase s'adresse, quand elle commence par eux, avec leur nom ou sans. None : à tous, ou on ne sait pas
     (« Le lot 1 installe la base vie : … » concerne aussi les autres)."""
-    lu = _EN_TETE.match(_a_plat(phrase or ""))
-    if lu is None or (lu["fin"] == "," and not lu["pour"]):
+    tete, deux_points, suite = _a_plat(phrase or "").partition(":")
+    lu = _EN_TETE.match(_NOM_ENTRE_DEUX.sub("", tete) + deux_points + suite)
+    if lu is None or (lu["fin"] == "," and not lu["pour"]) or _D_AUTRES_LOTS.search(lu["nom"] or ""):
         return None
     liste = re.sub(r" ?(?:\bou\b|/) ?", " et ", lu["vises"] or lu["exclus"])
     lots = lots_cites(liste)

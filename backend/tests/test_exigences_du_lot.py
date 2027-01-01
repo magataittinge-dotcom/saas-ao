@@ -32,7 +32,11 @@ Article 14 : Tous les lots : fournir l'attestation d'assurance décennale"""
     ("Lots 1 à 4 : x", ["1", "2", "3", "4"], False), ("Lots 1, 2 ou 3 : x", ["1", "2", "3"], False), ("LOT N° 03 — Étanchéité : x", ["3"], False),
     ("Pour le lot n°3 (étanchéité), fournir", ["3"], False), ("Lot 1a : x", ["1a"], False), ("Lot B : x", ["2"], False), ("• Lot(s) 4 : x", ["4"], False),
     ("Lots autres que le lot 2 : x", ["2"], True), ("Tous les lots sauf le lot 2 : x", ["2"], True), ("À l'exception des lots 2 et 3 : x", ["2", "3"], True),
-    ("Hors lot 2 : x", ["2"], True), ("Lot 1 uniquement : DPGF", ["1"], False), ("Lots 1 et 3 seulement (façades) : x", ["1", "3"], False)])
+    ("Hors lot 2 : x", ["2"], True), ("Lot 1 uniquement : DPGF", ["1"], False), ("Lots 1 et 3 seulement (façades) : x", ["1", "3"], False),
+    # Le nom de chacun entre deux numéros : vu sur un vrai règlement, un certificat réservé aux lots 1 et 4 était demandé au lot 6.
+    ("Lots 1 (Dépose) et 4 (Couverture) : x", ["1", "4"], False), ("Pour le lot 01 – Dépose et 04 – Couverture ardoise : x", ["1", "4"], False),
+    ("Lots 00 (Dépose), 01 (VRD/terrassement), 02 (Installation de chantier, démolition, gros œuvre et maçonnerie, ravalement enduit, planchers) et 03 (Zinc) : x",
+     ["0", "1", "2", "3"], False), ("Lot 2 – Menuiseries et 2 portes : x", ["2"], False), ("Tous les lots sauf les lots 1 (Gros œuvre) et 2 (Bois) : x", ["1", "2"], True)])
 def test_les_lots_qu_une_exigence_nomme_d_abord(phrase, lots, sauf):
     assert en_tete(phrase) == EnTete(lots, sauf)
 
@@ -101,7 +105,8 @@ def test_la_relecture_ne_cherche_jamais_un_sous_critere_de_prix():
 
 @pytest.mark.parametrize("phrase", [
     None, "", "Tous les lots : x", "Lots concernés : 3", "Lot unique : x", "Remettre la DPGF du lot 3 : x", "Lot 3, assurer l'étanchéité : x",
-    "Le lot 1 installe la base vie : les autres lots s'y raccordent", "Lot 3 et réception : x", "Lots 1 à douze : x", "Lot 4, 2 : x", "Fournir le DC1 (lot 3)"])
+    "Le lot 1 installe la base vie : les autres lots s'y raccordent", "Lot 3 et réception : x", "Lots 1 à douze : x", "Lot 4, 2 : x", "Fournir le DC1 (lot 3)",
+    "Lots 5 (Menuiseries), 6 (Fluides) et lots comportant de l'isolation : x"])
 def test_sans_lot_en_tete_elle_vaut_pour_tous(phrase):
     assert en_tete(phrase) is None
 

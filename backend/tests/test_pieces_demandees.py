@@ -238,11 +238,24 @@ def test_les_cv_de_l_equipe_ne_se_demandent_qu_une_fois(autre, combien):
     assert len(lignes) == combien and lignes[0][1] == "Curriculums vitae des intervenants"
 
 
+def test_la_decomposition_des_prix_et_la_copie_du_jugement_ne_se_disent_qu_une_fois():
+    """Vu sur un vrai dossier : « les bordereaux DPGF », « la décomposition détaillée ou devis », puis, au CCAP, celle « par ouvrage »."""
+    prix = [_demande(nom, _piece(type_, nom)) for type_, nom in (
+        ("dpgf", "Décomposition du Prix Global et Forfaitaire (DPGF)"), ("autre", "Décomposition détaillée du prix global et forfaitaire ou devis"),
+        ("autre", "Décomposition du prix global et forfaitaire par ouvrage"))]
+    assert [type_ for type_, *_ in _lignes(*prix)] == ["dpgf"]
+    for a_part in ("Décomposition en tantièmes du prix global et forfaitaire", "Devis détaillé"):
+        assert _lignes(*prix, _demande(a_part, _piece("autre", a_part)))[1][1] == a_part
+    jugements = [_demande(nom, _piece("autre", nom, quand=quand, si="autre")) for nom, quand in (
+        ("Copie des jugements de redressement judiciaire", "attribution"), ("Copie du jugement de redressement judiciaire", "depot"))]
+    assert [(nom, quand) for _, nom, quand, _ in _lignes(*jugements)] == [("Copie des jugements de redressement judiciaire", "depot")]
+
+
 def test_les_attestations_d_assurance_sont_la_rc_et_la_decennale():
     """Le règlement les demande en bloc, le CCAP une à une : trois lignes pour deux fichiers."""
     rc, decennale = (_demande(t, _piece(t, quand="attribution"), extrait=t) for t in ("rc_civile", "decennale"))
     for nom in ("Attestations d'assurance", "Les attestations d’assurances en cours de validité", "attestation des assurances professionnelles",
-                "Attestations d'assurances avec mise à jour des cotisations"):
+                "Attestations d'assurances avec mise à jour des cotisations", "Attestations d’assurances nécessaires à l’exécution du marché"):
         generale = _demande("Produire les attestations d'assurance", _piece("autre", nom), extrait="Les attestations d'assurance")
         plan = plan_checklist([rc, generale, decennale])
         # demandées au dépôt par le règlement : les deux y passent, avec son passage
