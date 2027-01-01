@@ -717,6 +717,7 @@ _NUMERO, _INTITULE = r"(?:n|no|numero)", r"(?:intitule|designation|nom|libelle|o
 CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?(?:et adresse )?(?:sociale )?(?:du |de l |de la )?"
                               r"(?:candidat|entreprise|societe|soumissionnaire|raison sociale)(?: candidate?| soumissionnaire)?$")),
            ("siret", re.compile(r"(?:n |no |numero )?(?:de )?siret$")),
+           ("representant", re.compile(r"(?:(?:nom|identite) (?:et (?:qualite|fonction) )?(?:du |de son )?)?representant(?: legal)?(?: (?:du |de l |de la )(?:candidat|entreprise|societe|soumissionnaire))?$")),
            ("adresse", re.compile(r"adresse(?: (?:du |de l |de la )(?:candidat|entreprise|societe|siege))?$")),
            ("lot", re.compile(rf"(?:offre |(?:(?:le |ce )?cadre (?:de (?:reponse|memoire) )?)?concerne )?(?:pour )?(?:le )?lot(?: concerne| vise)?(?: {_NUMERO} et {_INTITULE})?$|"
                               rf"(?:{_NUMERO} et {_INTITULE}|{_INTITULE} et {_NUMERO}) (?:de |du )?lot(?: concerne| vise)?$")),
@@ -953,8 +954,10 @@ def _a_la_largeur(blocs: Iterable, largeur: float) -> Iterator:
 
 
 def _places_dessous(el) -> list:
-    """« [À compléter par l'entreprise] », seul sous le titre ou la consigne : la réponse le remplace."""
-    return [p for p in takewhile(lambda suivant: suivant.tag == _P and _vierge(suivant), el.itersiblings()) if not _rien(_texte(p))]
+    """« [À compléter par l'entreprise] », seul sous le titre ou la consigne : la réponse le remplace. La puce vide qui finissait la liste de
+    l'acheteur s'en va aussi : elle se lirait seule, sous la réponse."""
+    return [p for p in takewhile(lambda suivant: suivant.tag == _P and _vierge(suivant), el.itersiblings())
+            if not _rien(_texte(p)) or p.find(f"{qn('w:pPr')}/{qn('w:numPr')}") is not None and not _texte(p).strip() and not _porte(p)]
 
 
 def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption: str | None) -> None:

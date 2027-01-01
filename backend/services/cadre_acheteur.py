@@ -14,6 +14,7 @@ from typing import Any, NamedTuple, Optional
 from sqlalchemy.orm import Session
 
 from models.document import Document
+from models.memoire_config import MemoireConfig
 from services import cadre_rempli, file_storage, pages_cadre
 from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.dpgf_ouvrages import est_tableur
@@ -159,7 +160,11 @@ def _libelles(parties) -> dict[str, str]:
 
 def candidat(org, db: Session) -> list[tuple[str, str]]:
     """Ce que l'entreprise écrit là où un cadre la fait se nommer."""
-    return [("nom", nom_entreprise_effectif(org, db)), ("adresse", org.address or ""), ("siret", org.siret or "")] if org else []
+    if not org:
+        return []
+    profil = db.query(MemoireConfig.gerant_nom, MemoireConfig.gerant_titre).filter(MemoireConfig.organization_id == org.id).first()
+    return [("nom", nom_entreprise_effectif(org, db)), ("adresse", org.address or ""), ("siret", org.siret or ""),
+            ("representant", ", ".join(filter(None, ((dit or "").strip() for dit in profil))) if profil and (profil[0] or "").strip() else "")]
 
 
 def annexes(db: Session, project, memoire) -> list[str]:

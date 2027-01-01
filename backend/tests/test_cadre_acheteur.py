@@ -642,3 +642,17 @@ def test_un_vrai_ancien_word_rempli_puis_en_pdf(client, ao, tmp_path):
     texte = " ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(r.content)).pages).split())
     for mots in ("Décrire l'équipe.", EFFECTIF, "Nous suivons trois phases.", "3. Démarche environnementale", "Notre engagement."):
         assert mots in texte, mots
+
+
+def test_le_representant_vient_de_mon_entreprise(db_session, test_org):
+    def dit() -> str:
+        return dict(cadre_acheteur.candidat(test_org, db_session))["representant"]
+    db_session.query(MemoireConfig).filter(MemoireConfig.organization_id == test_org.id).delete()
+    assert dit() == ""
+    profil = MemoireConfig(organization_id=test_org.id, gerant_titre="Gérante")
+    db_session.add(profil)
+    db_session.flush()
+    assert dit() == ""                              # une fonction sans nom ne nomme personne
+    profil.gerant_nom = " Alix Exemple "
+    db_session.flush()
+    assert dit() == "Alix Exemple, Gérante"
