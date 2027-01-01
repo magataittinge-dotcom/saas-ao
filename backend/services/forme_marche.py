@@ -48,6 +48,9 @@ _FOIS = tuple(re.compile(motif) for motif in (
 # « Durée maximale de l'accord-cadre : quatre ans, reconductions comprises » n'est pas la période ferme.
 _INITIALE = re.compile(rf"\b(?:periode|duree)\b(?!\s+(?:maxim|total|global))[^.;,(]{{0,60}}?(?:\bde|\ba|\bd'|:)\s*{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b")
 _EN_TOUT = re.compile(rf"\bduree\s+(?:maxim|total|global)\w*\b[^.;,(]{{0,60}}?(?:\bde|\ba|:)\s*{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b[^.;]{{0,40}}?\breconductions?\b")
+# « Quelle que soit la date de commencement, il se terminera le 31 décembre 2027. Il est reconductible trois fois. »
+_JUSQU_AU = re.compile(r"\b(?:se\s+termin\w+|prend\w*\s+fin|s.acheve\w*|expire\w*|arrive\w*\s+a\s+echeance|jusqu.au)\s+(?:le\s+|au\s+)?"
+                       r"(?P<jour>\d{1,2}(?:er)?\s+(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\s+20\d\d|\d\d/\d\d/20\d\d)\b")
 _CONCLU = re.compile(r"\b(?:conclus?e?s?|passee?s?|etablie?s?)\b[^.;]{0,60}?\b(?=(?:periode|duree)\b)")
 # « Une durée maximale de reconduction de 3 ans » n'est pas la durée totale.
 _TOTALE = re.compile(rf"\b(?:total\w*|maxim\w+|globale|exced\w+|depass\w+|comprises?|soit)\b(?:(?!\breconduct)[^.;]){{0,60}}?\b{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b")
@@ -58,8 +61,9 @@ _AUTOUR = 320                                 # la durée et ses reconductions t
 _MONTANT = r"(?P<montant>\d{1,3}(?:[ .\u00a0\u202f]\d{3})+(?:,\d{2})?|\d{4,9}(?:,\d{2})?)\s*(?:€|euros?)(?:\s*(?P<taxe>h\.?t|ttc|t\.t\.c))?"
 _UN_MONTANT = re.compile(_MONTANT)
 _SANS_MINIMUM = re.compile(r"\b(?:sans|aucun|pas\s+de)\s+(?:montant\s+)?(?:minimum|mini)\b")
-_MINIMUM = re.compile(rf"\b(?:montant\s+minim\w+|minimum)\b[^.;€]{{0,80}}?{_MONTANT}")
-_MAXIMUM = re.compile(rf"\b(?:montants?\s+maxim\w+|maximum)\b[^.;€]{{0,120}}?{_MONTANT}")
+# « Les montants minimum et maximum sont les suivants : ⏎ - Montant minimum annuel : 250 000 € » : chaque montant est à son propre mot
+_MINIMUM = re.compile(rf"\b(?:montant\s+minim\w+|minimum)\b(?:(?!\bmaxim)[^.;€]){{0,80}}?{_MONTANT}")
+_MAXIMUM = re.compile(rf"\b(?:montants?\s+maxim\w+|maximum)\b(?:(?!\bminim)[^.;€]){{0,120}}?{_MONTANT}")
 _PAR_AN = re.compile(r"\b(?:annuels?|par\s+an|par\s+periode)\b")
 _MAXIMUM_PAR_LOT = re.compile(r"\bmaxim\w+\b[^.;€]{0,80}?\blots?\b")
 # « attribué à trois opérateurs économiques au maximum », « nombre maximal de titulaires : 3 », « un maximum de 4 titulaires »
@@ -127,11 +131,14 @@ def _dites(t: Texte, motif: re.Pattern[str]) -> Iterator[re.Match]:
 def _duree_et_reconductions(t: Texte) -> tuple[dict, Optional[re.Match]]:
     """(la durée ferme, si elle se reconduit, combien de fois, la durée totale, où c'est écrit)"""
     for m in islice(_dites(t, _RECONDUIRE), _PASSAGES):
-        zone = t.plie[max(0, m.start() - _AUTOUR):m.end() + _AUTOUR]
-        if initiale := _INITIALE.search(zone):
+        debut = max(0, m.start() - _AUTOUR)
+        zone = t.plie[debut:m.end() + _AUTOUR]
+        initiale = _INITIALE.search(zone)
+        if terme := initiale or _JUSQU_AU.search(zone):
             fois = next((f for motif in _FOIS if (f := motif.search(zone))), None)
-            return {"duree": _duree(initiale), "reconductible": True, "reconductions": fois and _chiffre(fois),
-                    "duree_totale": _duree(_TOTALE.search(zone, initiale.end()) or _EN_TOUT.search(t.plie))}, m
+            duree = _duree(initiale) if initiale else f"jusqu’au {t.brut[debut + terme.start('jour'):debut + terme.end('jour')]}"
+            return {"duree": duree, "reconductible": True, "reconductions": fois and _chiffre(fois),
+                    "duree_totale": _duree(_TOTALE.search(zone, terme.end()) or _EN_TOUT.search(t.plie))}, m
     for m in islice(_CONCLU.finditer(t.plie), _PASSAGES):
         if initiale := _INITIALE.match(t.plie, m.end()):
             return {"duree": _duree(initiale), "reconductible": False}, initiale
@@ -146,8 +153,12 @@ def _maximums(t: Texte) -> dict:
             seul = not any(_UN_MONTANT.search(t.plie, x.end(), max(x.end(), t.plie.find("\n", x.end()))) for x in lignes)
             return {"maximums": {f"lot{int(x['lot'])}": _montant(x) for x in lignes}} if seul else {}
     if m := _MAXIMUM.search(t.plie):
-        return {"maximum": _montant(m) + (" par an" if _PAR_AN.search(t.plie, m.start(), m.end() + 30) else "")}
+        return {"maximum": _par_an(t, m)}
     return {}
+
+
+def _par_an(t: Texte, m: re.Match) -> str:
+    return _montant(m) + (" par an" if _PAR_AN.search(t.plie, m.start(), m.end() + 30) else "")
 
 
 def _titulaires(t: Texte) -> dict:
@@ -161,7 +172,7 @@ def _accord_cadre(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
         if m := next(_dites(t, motif), None):
             duree, ou = _duree_et_reconductions(t)
             sans, minimum = _SANS_MINIMUM.search(t.plie), _MINIMUM.search(t.plie)
-            return {"forme": forme, **duree, **_maximums(t), **_titulaires(t), "sans_minimum": bool(sans), "minimum": _montant(minimum) if minimum and not sans else None}, ou or m
+            return {"forme": forme, **duree, **_maximums(t), **_titulaires(t), "sans_minimum": bool(sans), "minimum": _par_an(t, minimum) if minimum and not sans else None}, ou or m
     return None, None
 
 
@@ -184,13 +195,18 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
     """(ce que le règlement, à défaut le CCAP, dit de la forme du marché, où il le dit) ; (None, None) pour un marché ordinaire.
 
     Un formulaire national écrit « marché ou accord-cadre » pour tout le monde : l'acte d'engagement n'est pas lu."""
-    ordinaire = False
+    ordinaire, accord_cadre, source = False, None, None
     for type_ in ("rc", "ccap"):
         for piece in pieces:
             texte = getattr(piece, "extracted_text", None)
             if (getattr(piece, "type", "") or "") not in types_portant(type_) or not texte:
                 continue
             t = Texte(texte)
+            if accord_cadre:                          # le reste de ce qui l'engage est parfois dans une autre pièce
+                lu, ou = _accord_cadre(t)
+                if lu and lu["forme"] == accord_cadre["forme"] and _completer(accord_cadre, lu):
+                    source = _source(piece, t, ou)
+                continue
             ordinaire = ordinaire or any(_dites(t, _ORDINAIRE))
             lu, ou = (None, None) if ordinaire else _accord_cadre(t)
             if lu is None and (ou := next(_dites(t, _TRANCHES), None)):
@@ -199,9 +215,27 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
                 par_lot, tableau = _par_lot(t)
                 if par_lot:
                     lu, ou = {"forme": TRANCHES, "optionnelles": None, "par_lot": par_lot}, tableau
+            if lu and lu["forme"] == TRANCHES:
+                return lu, _source(piece, t, ou)
             if lu:
-                return lu, {"document": piece.file_name, "page": None, "excerpt": phrase_entiere(t, ou.start(), ou.end())[0]}
-    return None, None
+                accord_cadre, source = lu, _source(piece, t, ou)
+    return accord_cadre, source
+
+
+def _source(piece, t: Texte, ou: re.Match) -> dict:
+    return {"document": piece.file_name, "page": None, "excerpt": phrase_entiere(t, ou.start(), ou.end())[0]}
+
+
+def _completer(accord_cadre: dict, autre: dict) -> bool:
+    """Ce que la première pièce ne dit pas, la suivante le dit ; vrai quand c'est là qu'il faut aller lire (la durée, à défaut les montants)."""
+    sans_duree = not accord_cadre.get("duree")
+    sans_maximum = not accord_cadre.keys() & {"maximum", "maximums"}
+    sans_minimum = not (accord_cadre["sans_minimum"] or accord_cadre["minimum"])
+    groupes = [(sans_duree, ("duree", "reconductible", "reconductions", "duree_totale")), (sans_maximum, ("maximum", "maximums")),
+               (sans_minimum, ("sans_minimum", "minimum")), (not accord_cadre.get("plusieurs"), ("plusieurs", "titulaires"))]
+    pris = {cle: autre[cle] for manque, cles in groupes if manque for cle in cles if autre.get(cle)}
+    accord_cadre.update(pris)
+    return "duree" in pris or sans_duree and bool(pris)
 
 
 _CADRE_REDACTION = (
