@@ -1,9 +1,9 @@
 """Un tableau de prix à remplir, quand l'acheteur en demande un sans donner de trame.
 
 Une petite commune demande souvent un « devis détaillé valant DPGF » et ne joint aucun tableau. Les lignes viennent alors des articles de son
-cahier des charges, dans son ordre et avec ses mots : seuls les chapitres qui se disent « description des ouvrages » (ou des travaux) en
-donnent, jamais les généralités. Une quantité n'est reprise que si l'article la dit telle (« Surface indicative : 110 m² ») et n'en dit qu'une.
-Ce qui se dit en option se chiffre à part, hors du total. Aucun prix, aucun taux de TVA : ce sont ceux de l'entreprise. Dans le doute, pas de
+cahier des charges, dans son ordre et avec ses mots : les chapitres qui se disent « description des ouvrages » (ou des travaux) ; sans eux, et
+si le cahier n'est qu'à ce lot, tous, sauf les généralités. Une quantité n'est reprise que si l'article la dit telle (« Surface indicative : 110 m² ») et n'en dit qu'une. Ce
+qui se dit en option se chiffre à part, hors du total. Aucun prix, aucun taux de TVA : ce sont ceux de l'entreprise. Dans le doute, pas de
 ligne : le tableau sort avec des lignes vides.
 
 Module pur : ni base, ni fichier, ni modèle."""
@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable
-from itertools import pairwise
+from itertools import groupby, pairwise
 from typing import NamedTuple
 
 from models.project import types_portant
@@ -25,18 +25,19 @@ from services.lots_cites import lots_cites
 _TITRE = re.compile(
     r"^[ \t]{0,12}(?:[a-z\d]{1,2}\)[ \t]{1,3})?(?:(?P<mot>chapitre|article|art\.|titre|partie)\s{1,3})?(?P<rang>\d{1,2}(?:[.\-]\d{1,2}){0,5})[ \t]{0,3}[.)]?[ \t]{0,3}"
     r"(?:[-–—:][ \t]{0,3})?(?P<titre>[^\W\d_][^\n]{2,150})$", re.IGNORECASE | re.MULTILINE)
-_DECRIT = re.compile(r"\b(?:descripti(?:on|f)s?|designations?)\b(?:\s+\w+){0,2}?\s+(?:des?|du|d)\b.{0,12}\b(?:ouvrages?|travaux|prestations?)\b")
+_DECRIT = re.compile(r"\b(?:descripti(?:on|f)s?|designations?)\b(?! d\w* limites?\b)(?:\s+\w+){0,2}?\s+(?:des?|du|d)\b.{0,12}\b(?:ouvrages?|travaux|prestations?)\b")
 # Un article qui ne décrit aucun ouvrage se reconnaît à son premier mot : « massifs d'éclairage (interface lot 2) » en est un. Dans le doute, il reste.
 _GENERAL = re.compile(
     r"(?:(?:les?|la|l)\s)?(?:generalites?|limites?|textes?|normes?|normalisations?|reglementations?|documents?|objets?|exigences?|prescriptions?|qualites?|"
     r"etendues?|principes?|hypotheses?|remarques?|nota|consistance|presentation|preambule|definitions?|conditions|obligations?|responsabilites?|garanties?|"
-    r"receptions?|references?|rappels?|contexte|coordination|interfaces?|phasage|delais?|planning|sommaire|loi|regles?|connaissances?|conformites?|decompositions?|zones? d|bases? d\w+ calculs?|prestations? a la charge)\b")
+    r"receptions?|references?|rappels?|contexte|coordination|interfaces?|phasage|delais?|planning|sommaire|loi|regles?|connaissances?|conformites?|decompositions?|zones? d|bases? d\w+ calculs?|"
+    r"prestations? a la charge|dispositions?|diagnostics?|sujetions?|provenances?|specifications?|comptes? prorata|tenue de chantier|prise de possession)\b")
 # Ce qu'un article dit de son ouvrage, sous un titre à lui : l'ouvrage est au-dessus.
 _ATTRIBUT = re.compile(
     r"(?:localisations?|emplacements?|situations?|mise en (?:oeuvre|œuvre)|pose|fixations?|mode de metre|metres?|unites?|descripti(?:on|f)s?(?: techniques?)?(?: detaillee?s?)?(?: d\w+ (?:ouvrages?|travaux|prestations?))?(?: et localisations?)?|caracteristiques?.*|"
     r"materiaux|materiels?|finitions?|dimensions?|composition|nature|performances?|entretien|execution|support|essais?|controles?|marque|type|teintes?|coloris|"
     r"quincailleries?|accessoires|fourniture|dosages?|epaisseurs?)\s*:?")
-_EN_OPTION = re.compile(r"\b(?:options?|optionnel(?:le)?s?|pse|variantes?)\b")
+_EN_OPTION = re.compile(r"\b(?:options?|optionnel(?:le)?s?|pse|variantes?|prestations?(?:\(s\))? supp?lementaires?)\b")
 _QUANTITE = re.compile(
     r"\b(?:surface|lin[ée]aire|quantit[ée]|volume|longueur|nombre)s?(?:\s+(?:indicati\w+|estim[ée]e?s?|pr[ée]visionnel\w*|approximati\w+|totale?s?|environ)){0,2}\s*:\s*"
     r"(?:environ\s+)?(?P<n>\d{1,3}(?:[ \u00a0]\d{3})+|\d{1,6})(?P<d>[.,]\d{1,3})?\s*(?P<u>m2|m²|m3|m³|ml|m|u|ens|kg|t|ha)(?![\w²³])", re.IGNORECASE)
@@ -74,9 +75,15 @@ def lignes_du_lot(pieces: Iterable, cible: LotCible | None) -> list[Ligne]:
     for piece in separer(pieces, cible):
         if piece.type not in _CAHIERS or not (texte := piece.extracted_text or ""):
             continue
-        chapitre = chapitre_du_lot(texte, cible)
-        if lignes := lignes_du_cahier(texte[slice(*chapitre)] if chapitre else texte, cible and cible.numero):
-            lus[d_un_seul_lot(piece.related_lots)].append(lignes)
+        au_lot = d_un_seul_lot(piece.related_lots)
+        chapitre, numero = chapitre_du_lot(texte, cible), cible and cible.numero
+        # son chapitre dans un cahier de tous ; dans le sien, ce chapitre peut n'en être que le début, ou ce qui suit une page de garde trompeuse
+        textes = [texte[slice(*chapitre)]] if chapitre else []
+        textes += [texte] if au_lot or not chapitre else []
+        for tout in (False, True) if au_lot else (False,):
+            if lignes := max((lignes_du_cahier(t, numero, tout) for t in textes), key=len):
+                lus[au_lot].append(lignes)
+                break
     lignes = [ligne for du_cahier in lus[True] for ligne in du_cahier] or (lus[False][0] if len(lus[False]) == 1 else [])
     return lignes if _LIGNES_MIN <= sum(not ligne.section for ligne in lignes) and len(lignes) <= LIGNES_MAX else []
 
@@ -94,8 +101,9 @@ def _mots(texte: str) -> frozenset[str]:
 _MOTS_VIDES = frozenset({"les", "des", "aux", "pour", "sur", "par", "avec", "sans", "sous", "dans"})
 
 
-def lignes_du_cahier(texte: str, lot: str | None = None) -> list[Ligne]:
-    """Celles d'un seul cahier. ``lot`` : le numéro du lot, « 2 »."""
+def lignes_du_cahier(texte: str, lot: str | None = None, tout: bool = False) -> list[Ligne]:
+    """Celles d'un seul cahier. ``lot`` : le numéro du lot, « 2 ». ``tout`` : aucun chapitre ne se dit « description des ouvrages », et le cahier
+    n'est qu'à ce lot ; ce qui n'est pas une généralité est un ouvrage."""
     articles, parties, fin = _articles(texte), [], -1
     decrivent = [i for i, a in enumerate(articles) if _DECRIT.search(fond(a.titre)) and not ((cites := lots_cites(a.titre)) and lot and lot not in cites)]
     if len({(articles[i].numero, fond(articles[i].titre)) for i in decrivent}) < len(decrivent):
@@ -105,14 +113,21 @@ def lignes_du_cahier(texte: str, lot: str | None = None) -> list[Ligne]:
         if i <= fin:
             continue
         dedans = [a for a in articles[i + 1:] if a.chapitre == article.chapitre and (not article.rang or a.rang[:len(article.rang)] == article.rang)]
-        if 2 * sum(a.revient for a in dedans) > len(dedans):
-            return []
         if dedans:
             fin = articles.index(dedans[-1])
-            parties.append((article, _en_lignes(texte, dedans)))
-    parties = [(titre, lignes) for titre, lignes in parties if lignes]
-    return [ligne for titre, lignes in parties
-            for ligne in (*([Ligne(titre.numero, titre.titre, True, False)] if len(parties) > 1 else []), *lignes)]
+            parties.append((article, dedans))
+    if not decrivent and tout:
+        for _, du_chapitre in groupby(articles, key=lambda a: a.chapitre):
+            premier, *autres = du_chapitre
+            if premier.rang:
+                parties.append((None, [premier, *autres]))
+            elif not _GENERAL.match(fond(premier.titre)):
+                parties.append((premier, autres))
+    if any(2 * sum(a.revient for a in dedans) > len(dedans) for _, dedans in parties):
+        return []
+    lues = [(titre, lignes) for titre, dedans in parties if (lignes := _en_lignes(texte, dedans))]
+    return [ligne for titre, lignes in lues
+            for ligne in (*([Ligne(titre.numero, titre.titre, True, False)] if titre and len(lues) > 1 else []), *lignes)]
 
 
 def _articles(texte: str) -> list[_Article]:
@@ -195,9 +210,12 @@ _TITRE_LONG, _SUITE_MAX = 50, 120
 _LOCALISATION = re.compile(r"\s+Localisation\s*:?\s*$")
 
 
+_DANS_UNE_RUE = re.compile(r"(?:bis|ter|quater)\b", re.IGNORECASE)      # « 2 bis, avenue des Lilas »
+
+
 def _est_un_titre(titre: str, rang: tuple[int, ...], mot: str) -> bool:
     titre = titre.strip()
-    if len(titre) > 60 and titre[-1] in ".;,":
+    if len(titre) > 60 and titre[-1] in ".;," or _DANS_UNE_RUE.match(titre):
         return False
     return bool(mot) or len(rang) > 1 or titre[0].isupper() and not titre.endswith((".", ";", ","))
 

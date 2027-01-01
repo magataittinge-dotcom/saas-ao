@@ -149,3 +149,51 @@ def test_une_option_du_reglement_deja_decrite_ne_revient_pas():
 def test_une_option_du_reglement_reste_quand_seul_un_ouvrage_de_base_lui_ressemble():
     """« Béton désactivé » est de base au cahier : l'option du règlement qui porte ce nom se chiffre à part."""
     assert options_non_decrites(lignes_du_cahier(CAHIER, "1"), ["Option : Béton désactivé"]) == ["Option : Béton désactivé"]
+
+
+SANS_TITRE = """LOT 1 VOIRIE ET RESEAUX
+2 bis, rue de l'Exemple
+1. GENERALITES
+1.1 Objet du marché
+Le présent cahier.
+2. TRAVAUX DE TERRASSEMENT
+2.1 Limites de prestations
+Hors démolitions.
+2.2 Décapage
+Surface : 300 m²
+2.3 Remblais
+Matériaux du site.
+3. COMPTE PRORATA
+Selon la norme.
+4. MOBILIER
+4.1 Bancs
+En bois.
+4.2 Corbeilles
+En acier.
+5. PRESTATION(S) SUPPLEMENTAIRE(S) EVENTUELLE(S)
+5.1 Arceaux pour vélos
+En acier.
+"""
+
+
+def test_le_cahier_d_un_seul_lot_sans_chapitre_de_description_donne_tout_sauf_les_generalites():
+    lignes = lignes_du_lot([_piece(SANS_TITRE)], LOT1)
+    assert [(ligne.numero, ligne.section, ligne.option) for ligne in lignes] == [
+        ("2", True, False), ("2.2", False, False), ("2.3", False, False), ("4", True, False), ("4.1", False, False), ("4.2", False, False),
+        ("5", True, True), ("5.1", False, True)]
+    assert lignes_du_lot([_piece(SANS_TITRE, lots=())], LOT1) == []            # d'un cahier de tous, rien ne dit que ces articles sont du lot
+
+
+def test_par_chapitres_celui_des_generalites_est_laisse_entier():
+    texte = "CHAPITRE 1 - GENERALITES\n1. Hygiène\nA.\n2. Accès\nB.\nCHAPITRE 2 - VOIRIE\n1. Bordures\nC.\n2. Enrobés\nD.\nCHAPITRE 3 - MOBILIER\n1. Bancs\nE.\n2. Bornes\nF.\n"
+    assert _titres(lignes_du_lot([_piece(texte)], LOT1)) == ["VOIRIE", "Bordures", "Enrobés", "MOBILIER", "Bancs", "Bornes"]
+
+
+def test_le_chapitre_des_limites_de_prestations_ne_decrit_pas_les_ouvrages():
+    texte = SANS_TITRE.replace("3. COMPTE PRORATA", "3. DESCRIPTION DES LIMITES DE PRESTATIONS\n3.1 Électricité\nHors lot.")
+    assert _titres(lignes_du_lot([_piece(texte)], LOT1))[:2] == ["TRAVAUX DE TERRASSEMENT", "Décapage"]
+
+
+def test_les_memes_articles_deux_fois_ne_disent_pas_lesquels_chiffrer():
+    """Un cahier par bâtiment, l'un après l'autre : les siens, ou ceux des deux ?"""
+    assert lignes_du_lot([_piece(SANS_TITRE + SANS_TITRE)], LOT1) == []
