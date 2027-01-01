@@ -102,7 +102,7 @@ def test_les_phases_saisies_passent_avant_celles_du_texte():
     contenu = {"partie_c": {"delai": CALENDRIER}}
     assert du_memoire(contenu, {"gantt_phases": saisies}).phases == saisies
     assert len(du_memoire(contenu, {"gantt_phases": []}).phases) == 3
-    assert du_memoire({}, {"gantt_phases": saisies}) == (saisies, [])
+    assert du_memoire({}, {"gantt_phases": saisies}) == (saisies, [], False)
 
 
 def test_les_tableaux_dates_suivent_avec_leur_intertitre():
