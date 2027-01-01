@@ -75,3 +75,19 @@ def test_il_part_quand_les_dessins_prennent_trop_de_place_ou_que_le_memoire_est_
     def de_trop(pages, **places):
         return list(dessins_de_trop({"pages": pages, "sans": []}, {PLANNING_ECRIT: 0.5, **places}, pages))
     assert (de_trop(20), de_trop(3), de_trop(10, carte=2.4)) == ([], [PLANNING_ECRIT], ["carte"])
+
+
+@pytest.mark.parametrize("phrase, espacees", [
+    ("Ce sont des semaines de travaux non consécutives, placées dans les créneaux du planning enveloppe.", True),
+    ("Nos trois interventions ne sont pas continues.", True), ("Ces semaines ne se suivent pas.", True),
+    ("Les semaines sont consécutives.", False), ("Nous tenons les semaines. Les lots non consécutifs attendent.", False), ("", False)])
+def test_des_semaines_non_consecutives_le_disent_sous_le_dessin(phrase, espacees):
+    """Morlaix : six semaines réparties de mai à octobre, et un dessin qui disait « S1 = première semaine ; 1 mois = 4,3 semaines »."""
+    [dessin] = _plannings(_memoire(partie_c__delai=("Planning", f"{TROIS}\n\n{phrase}")))
+    assert ("de travaux, non consécutives" in dessin.svg, "non consécutives" in dessin.texte_alt) == (espacees, espacees)
+    assert ("1 mois = 4,3 semaines" in dessin.svg, "Mois 1" in dessin.svg) == (not espacees, not espacees), "des mois ne se comptent que sur des semaines qui se suivent"
+
+
+def test_un_dessin_sans_mois_n_explique_pas_le_mois():
+    [dessin] = _plannings(_memoire(partie_c__delai=("Planning", CINQ)))
+    assert "S1 = première semaine." in dessin.svg and "mois" not in dessin.svg

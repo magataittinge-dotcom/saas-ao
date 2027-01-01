@@ -37,6 +37,7 @@ _PIECE = re.compile(r"\b(?:planning|calendrier|gantt)", re.I)
 class Planning(NamedTuple):
     phases: list[dict[str, Any]]            # celles que `visuels/gantt.py` dessine
     tableaux: list[md.Bloc]                 # avec leurs intertitres
+    espacees: bool = False                  # des semaines de travaux qui ne se suivent pas
 
 
 def demande(db: Session, project_id: str, lot: str | None) -> bool:
@@ -56,11 +57,12 @@ def du_memoire(contenu: dict[str, Any] | None, variables: dict[str, Any] | None)
     """Ce que le mémoire dit du calendrier, là où il en parle. None : ni phase, ni semaine, ni date."""
     textes, ecrit = calendrier_ecrit.textes(contenu), calendrier_ecrit.du_memoire(contenu)
     phases = (variables or {}).get("gantt_phases")
+    espacees = False
     if not phases_valides(phases):
-        phases = ecrit.phases if ecrit else []
+        phases, espacees = (ecrit.phases, ecrit.espacees) if ecrit else ([], False)
     ordre = sorted(textes, key=lambda section: not ecrit or section != ecrit.section)          # d'abord celui que montre le dessin
     tableaux = next(filter(None, (list(_tableaux(textes[section])) for section in ordre)), [])
-    return Planning(phases, tableaux) if phases or tableaux else None
+    return Planning(phases, tableaux, espacees) if phases or tableaux else None
 
 
 def _tableaux(texte: str) -> Iterator[md.Bloc]:
@@ -100,15 +102,15 @@ def en_word(planning: Planning, *, nom: str, marche: str, lot: str | None, org_n
         exporteur.titre_imprime(1, nom),
         md.Paragraphe([md.Segment(marche, gras=True), md.Segment(f", {lot}" if lot else "")]),
         md.Paragraphe([md.Segment("Candidat : "), md.Segment(candidat, gras=True)]),
-        *_dessin(planning.phases, logo_image),
+        *_dessin(planning, logo_image),
         *planning.tableaux,
     ])
     doc.paragraphs[0].paragraph_format.space_before = Pt(0)
     return enregistrer(doc)
 
 
-def _dessin(phases: list[dict[str, Any]], logo_image: bytes | None) -> Iterator[Visuel]:
+def _dessin(planning: Planning, logo_image: bytes | None) -> Iterator[Visuel]:
     theme = Theme(couleur_dominante_logo(logo_image) if logo_image else ACCENT_PAR_DEFAUT)
-    if dessine := gantt_svg(phases, theme, paysage=True):
+    if dessine := gantt_svg(planning.phases, theme, paysage=True, espacees=planning.espacees):
         svg, texte_alt, _paysage, largeur_cm = dessine
         yield Visuel(HOTES["gantt"][0].split("."), svg, texte_alt, "", largeur_cm)

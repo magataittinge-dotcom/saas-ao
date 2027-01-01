@@ -155,6 +155,12 @@ def test_il_porte_la_marque_et_ne_nomme_ni_le_memoire_ni_l_outil():
     assert "Planning détaillé — Réfection de la cour" in textes
 
 
+@pytest.mark.parametrize("phrase, espacees", [("Ces semaines ne sont pas consécutives.", True), ("", False)])
+def test_des_semaines_non_consecutives_le_disent_aussi_dans_le_fichier(phrase, espacees):
+    assert du_memoire({"partie_c": {"delai": f"{CALENDRIER}\n{phrase}"}}, None).espacees is espacees
+    assert du_memoire({"partie_c": {"delai": f"{CALENDRIER}\n{phrase}"}}, {"gantt_phases": [{"nom": "La mienne", "duree_semaines": 2}]}).espacees is False
+
+
 def test_sans_raison_sociale_le_candidat_reste_a_completer():
     assert _texte(Word(io.BytesIO(_word(org_name=""))).paragraphs[2]) == "Candidat : À compléter : raison sociale"
 
