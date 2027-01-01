@@ -119,7 +119,7 @@ _MOTS_RETROUVES = 0.75                      # l'analyse abrège parfois son nom 
 
 
 _PUCE = re.compile(rf"(?:[{CLASSE_PUCES}]|o(?=\s))\s*(?=\w)")
-_UN_LOT, _UN_CRITERE = re.compile(r"\blots?\b", re.I), re.compile(r"(?:le |sous[- ]?)?crit[eè]re\b", re.I)
+_UN_LOT, _UN_CRITERE = re.compile(r"\blots?\b(?:[\s\d,]|\b(?:et|ou|à)\b)*", re.I), re.compile(r"(?:le |sous[- ]?)?crit[eè]re\b", re.I)
 _SON_TITRE = re.compile(r"\W*(?:(?:sous[- ]?)?crit[eè]re\b|\d)", re.I)            # « 1.3 Techniques et fiches produits », et non « - Fiches techniques des produits »
 
 
@@ -131,7 +131,7 @@ def _dit_dessous(note: str, lignes: list[str], noms: list[frozenset[str]], lot: 
         if puce := _PUCE.match(ligne):
             dit = ligne[puce.end():]
             racines = _racines(dit)
-            if puce[0][0] == note[:1] or _POINTS.search(dit) or _UN_CRITERE.match(dit) or any(len(r & racines) >= _MOTS_RETROUVES * len(r) for r in noms):
+            if puce[0][0] == note[:1] or _POINTS.search(_UN_LOT.sub("", dit)) or _UN_CRITERE.match(dit) or any(len(r & racines) >= _MOTS_RETROUVES * len(r) for r in noms):
                 break
             dits.append(dit)
         elif dits and re.match(r"[a-zà-öø-ÿ(]", ligne):              # la suite de la puce
