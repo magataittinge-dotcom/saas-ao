@@ -2,7 +2,7 @@
 import io
 import re
 from pathlib import Path
-from struct import unpack_from
+from struct import pack, unpack_from
 from typing import Iterator, Optional
 
 from services.ole2 import SIGNATURE, Ole2
@@ -22,7 +22,65 @@ def ouvrir_xls(source):
         octets = Ole2(octets).flux("Workbook", "Book")
         if not octets:
             raise xlrd.XLRDError("no workbook in this OLE2 container")
-    return xlrd.open_workbook(file_contents=octets, logfile=io.StringIO(), on_demand=True, ragged_rows=True)
+
+    def ouvrir(octets: bytes):
+        return xlrd.open_workbook(file_contents=octets, logfile=io.StringIO(), on_demand=True, ragged_rows=True)
+
+    try:
+        return ouvrir(octets)
+    except AssertionError:
+        return ouvrir(_textes_bien_comptes(octets))
+
+
+_TEXTES, _SUITE = 0x00FC, 0x003C
+
+
+def _textes_bien_comptes(octets: bytes) -> bytes:
+    """Le même classeur, qui annonce autant de textes qu'il en contient.
+
+    Certains logiciels d'économiste y écrivent le nombre de cases de texte au lieu du nombre de textes différents. Excel et LibreOffice n'en
+    tiennent pas compte ; xlrd cherche les textes annoncés après le dernier, et refuse tout le classeur."""
+    position, blocs, debut = 0, [], None
+    while position + 4 <= len(octets):
+        genre, longueur = unpack_from("<HH", octets, position)
+        if debut is None and genre == _TEXTES:
+            debut, blocs = position + 4, [octets[position + 4:position + 4 + longueur]]
+        elif debut is not None:
+            if genre != _SUITE:
+                break
+            blocs.append(octets[position + 4:position + 4 + longueur])
+        position += 4 + longueur
+    if debut is None or len(blocs[0]) < 8:
+        return octets
+    return octets[:debut + 4] + pack("<I", _nombre_de_textes(blocs)) + octets[debut + 8:]
+
+
+def _nombre_de_textes(blocs: list[bytes]) -> int:
+    """Combien de textes ces blocs contiennent. Un texte peut passer d'un bloc au suivant : la suite redit alors comment il est écrit."""
+    nombre, rang, position = 0, 0, 8
+    while True:
+        while rang < len(blocs) and position >= len(blocs[rang]):
+            rang, position = rang + 1, position - len(blocs[rang])
+        if rang == len(blocs) or position + 3 > len(blocs[rang]):
+            return nombre
+        reste, options = unpack_from("<HB", blocs[rang], position)
+        position += 3
+        mises_en_forme = annexe = 0
+        if options & 0x08:
+            mises_en_forme, position = unpack_from("<H", blocs[rang], position)[0], position + 2
+        if options & 0x04:
+            annexe, position = unpack_from("<I", blocs[rang], position)[0], position + 4
+        while reste:
+            largeur = 2 if options & 0x01 else 1
+            lus = min(reste, (len(blocs[rang]) - position) // largeur)
+            reste, position = reste - lus, position + lus * largeur
+            if reste:
+                rang, position = rang + 1, 1
+                if rang == len(blocs) or not blocs[rang]:
+                    return nombre
+                options = blocs[rang][0]
+        position += 4 * mises_en_forme + annexe
+        nombre += 1
 
 
 def feuilles_xls(classeur) -> Iterator:
