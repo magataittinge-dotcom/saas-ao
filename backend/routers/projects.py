@@ -1,12 +1,14 @@
 import asyncio
 import logging
+import math
 import zipfile
 import re
 import tempfile
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from functools import partial
 from types import SimpleNamespace
 from typing import IO, Annotated, List, NamedTuple, Optional, Any
@@ -34,7 +36,7 @@ from services.pieces_lues import depuis_l_analyse
 from services.plan_dossier import plan_enregistre
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots, est_commune, lots_de_la_piece
-from services import activite_ao, allotissement, ancres_projet, extraction_processus, lecture_pieces, lots_consultes, piece_ecourtee, pieces_numerisees, pieces_numerotees, pipeline_tracker, points_eclaircir, titre_de_piece, type_de_piece
+from services import activite_ao, allotissement, ancres_projet, archive_convertie, extraction_processus, lecture_pieces, lots_consultes, piece_ecourtee, pieces_numerisees, pieces_numerotees, pipeline_tracker, points_eclaircir, titre_de_piece, type_de_piece
 from services.ai import appels
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
@@ -53,8 +55,8 @@ logger = logging.getLogger(__name__)
 UPLOADS_ROOT = FilePath(__file__).parent.parent / "uploads"
 
 # Upload limits — DCE archives can legitimately reach ~1.5 GB on big projects.
-_ALLOWED_EXTENSIONS = {".pdf", ".docx", ".doc", ".odt", ".rtf", ".xlsx", ".xlsm", ".xls", ".ods", ".zip", ".png", ".jpg", ".jpeg"}
-_FORMATS_DCE = "PDF, DOCX, DOC, ODT, RTF, XLSX, XLSM, XLS, ODS, ZIP, PNG ou JPG"
+_ALLOWED_EXTENSIONS = {".pdf", ".docx", ".doc", ".odt", ".rtf", ".xlsx", ".xlsm", ".xls", ".ods", ".zip", ".7z", ".rar", ".png", ".jpg", ".jpeg"}
+_FORMATS_DCE = "PDF, DOCX, DOC, ODT, RTF, XLSX, XLSM, XLS, ODS, ZIP, 7Z, RAR, PNG ou JPG"
 _MAX_UPLOAD_SIZE = 2 * 1024 * 1024 * 1024     # 2 GB
 _UPLOAD_CHUNK_SIZE = 4 * 1024 * 1024          # 4 MB per chunk
 _UPLOAD_SPOOL_THRESHOLD = 10 * 1024 * 1024    # spill to disk past 10 MB
@@ -77,7 +79,7 @@ class ZipBombError(Exception):
 
 class _ZipBudget:
     """Compteurs partagés à travers la récursion des archives imbriquées,
-    + traces (fichiers écrits, docs commis) pour le cleanup en cas de rejet.
+    + traces (fichiers écrits, docs commis) pour le cleanup en cas de rejet, et ce que la barre d'avancement en dit.
     `place` : ce que l'entreprise peut encore déposer, comparé à ce que l'archive va écrire."""
 
     def __init__(self, place: Optional[stockage.Place] = None):
@@ -85,6 +87,9 @@ class _ZipBudget:
         self.entries = 0
         self.declared_bytes = 0
         self.a_ecrire = 0
+        self.a_lire = 0
+        self.avance = 0.0
+        self.dit_le = 0.0
         self.place = place
         self.written_bytes = 0
         self.written_paths: list = []
@@ -105,7 +110,7 @@ def _check_zip_archive_budget(zf: "zipfile.ZipFile", budget: _ZipBudget) -> None
     members = [m for m in zf.infolist() if not m.is_dir()]
 
     budget.entries += len(members)
-    budget.files += sum(FilePath(m.filename).suffix.lower() in (*_ZIP_ALLOWED, ".zip") for m in members)
+    budget.files += sum(FilePath(m.filename).suffix.lower() in (*_ZIP_ALLOWED, *_ARCHIVES) for m in members)
     if budget.files > _ZIP_MAX_FILES:
         raise ZipBombError(
             f"Archive rejetée : plus de {_ZIP_MAX_FILES} documents à lire "
@@ -631,7 +636,7 @@ async def upload_project_document(
     spool: tempfile.SpooledTemporaryFile = tempfile.SpooledTemporaryFile(
         max_size=_UPLOAD_SPOOL_THRESHOLD, mode="w+b",
     )
-    if filename_lower.endswith(".zip"):
+    if ext in _ARCHIVES:
         # Sous-phase « préparation » (relecture du multipart) : libellé publié
         # pour ne jamais laisser la barre muette entre réception et extraction.
         try:
@@ -676,7 +681,7 @@ async def upload_project_document(
         print(f"[TIMING] streamed upload: {_time.monotonic()-_t0:.2f}s ({file_size/1024/1024:.1f} MB)", flush=True)
 
         # ── ZIP handling — pass the spool, never load full bytes ─────────────
-        if filename_lower.endswith(".zip"):
+        if ext in _ARCHIVES:
             from services import pipeline_tracker as _pt
             project = _get_project_or_404(project_id, user.organization_id, db)
             project.processing_status, project.activite_lots = "extracting_zip", None
@@ -718,7 +723,7 @@ async def upload_project_document(
                 _pt.fail_pipeline(project_id, "zip_extraction_failed")
                 raise HTTPException(
                     status_code=500,
-                    detail="Échec du traitement de l'archive ZIP — réessayez.",
+                    detail="Échec du traitement de l'archive — réessayez.",
                 ) from e
             print(f"[TIMING] _handle_zip_upload ({len(docs)} docs): {_time.monotonic()-_t1:.2f}s (total: {_time.monotonic()-_t0:.2f}s)", flush=True)
 
@@ -1349,6 +1354,7 @@ def _ecrire_la_lecture(doc_id: str, avant, lue: pieces_numerisees.Lue) -> None:
 
 
 _ZIP_ALLOWED = {".pdf", ".docx", ".doc", ".odt", ".rtf", ".xlsx", ".xlsm", ".xls", ".ods"}
+_ARCHIVES = {".zip", *archive_convertie.EXTENSIONS}
 _DOSSIERS_LUS, _DOSSIER_LU = 8, 120      # par chemin ; lettres
 
 
@@ -1375,7 +1381,13 @@ def _extract_zip_members(
     import time as _time
     debut = _time.monotonic()
     extraits: dict[Piece, _Extrait] = {}
-    _deballer(source, project_id, dossier, budget, extraits, (FilePath(archive).stem,))
+    try:
+        with _en_zip(source, FilePath(archive).suffix.lower(), project_id, budget) as ouverte:
+            _deballer(ouverte, project_id, dossier, budget, extraits, (FilePath(archive).stem,))
+    except archive_convertie.ArchiveNonOuverte as e:
+        constat = "est protégée par un mot de passe" if e.raison == "protegee" else "ne s’ouvre pas ici"
+        raise HTTPException(status_code=400, detail=f"Cette archive {constat}. Décompressez-la sur votre appareil, puis déposez le "
+                                                    "dossier obtenu.")
     if not extraits and not dossier.ecartes:
         dossier.ecarter(archive, "vide")
 
@@ -1397,6 +1409,49 @@ def _extract_zip_members(
     return docs
 
 
+@contextmanager
+def _en_zip(source: IO[bytes], extension: str, project_id: str, budget: _ZipBudget) -> Iterator[IO[bytes]]:
+    """L'archive telle que `_deballer` la lit : un .7z ou un .rar est d'abord rouvert comme un ZIP, sous les mêmes plafonds."""
+    if extension not in archive_convertie.EXTENSIONS:
+        yield source
+        return
+    source.seek(0, 2)
+    plafond = min(_ZIP_MAX_TOTAL_UNCOMPRESSED - budget.declared_bytes, max(_ZIP_RATIO_MIN_DECLARED, _ZIP_MAX_RATIO * source.tell()))
+    disque = budget.place.disque - budget.a_ecrire if budget.place is not None else math.inf
+    try:
+        with archive_convertie.en_zip(source, max(1, int(min(plafond, disque))),
+                                      pendant=lambda octets: _avancer(project_id, budget, ouverts=octets)) as ouverte:
+            if budget.place is not None:        # le temps de la lire, ce ZIP prend sa part du disque
+                budget.place = replace(budget.place, disque=budget.place.disque - ouverte.seek(0, 2))
+            yield ouverte
+    except archive_convertie.ArchiveNonOuverte as e:
+        if e.raison == "attente":
+            raise HTTPException(status_code=503, detail="Cette archive n’a pas pu être ouverte tout de suite. Déposez-la de nouveau dans une minute.")
+        if e.raison == "demesuree":
+            if disque < plafond:
+                budget.place.verifier(math.inf)
+            raise ZipBombError("Archive rejetée : une fois ouverte, elle est trop lourde. Décompressez-la sur votre appareil, puis déposez "
+                               "les pièces du marché.")
+        raise
+
+
+def _avancer(project_id: str, budget: _ZipBudget, ouverts: Optional[int] = None) -> None:
+    """La barre suit les OCTETS écrits, au plus trois fois par seconde : un tick par fichier la figeait pendant l'écriture d'un gros
+    plan (83 Mo sur un disque lent). Le libellé suit aussi : jamais de phase muette."""
+    import time as _time
+    maintenant = _time.monotonic()
+    if maintenant - budget.dit_le < 0.3:
+        return
+    budget.dit_le = maintenant
+    budget.avance = max(budget.avance, min(budget.written_bytes / max(budget.a_lire, 1), 0.99))     # une archive de plus : sans reculer
+    detail = (f"{budget.written_bytes / 1048576:.0f} / {budget.a_lire / 1048576:.0f} Mo enregistrés" if ouverts is None
+              else f"Ouverture de l’archive, {ouverts / 1048576:.0f} Mo")
+    try:
+        pipeline_tracker.update_step_progress(project_id, budget.avance, detail=detail)
+    except Exception:
+        pass
+
+
 def _deballer(
     source: IO[bytes],
     project_id: str,
@@ -1408,7 +1463,6 @@ def _deballer(
 ) -> None:
     """Écrit au disque les fichiers d'une archive et de celles qu'elle contient (deux niveaux), au fil de l'eau : jamais un fichier
     entier en mémoire."""
-    import time as _time
     try:
         source.seek(0)
         _verifier_annonce(source, budget)       # avant que zipfile ne charge le répertoire
@@ -1430,32 +1484,13 @@ def _deballer(
         budget.prevoir(sum(m.info.file_size for m in membres
                            if FilePath(m.nom).suffix.lower() in _ZIP_ALLOWED and m.info.header_offset not in presumes))
 
-        # Progression par OCTETS écrits (throttlée) — le tick par fichier
-        # figeait la barre pendant l'écriture d'un gros plan (83 Mo sur un
-        # disque lent = plusieurs secondes muettes). Le libellé suit aussi
-        # (« x/y Mo enregistrés ») : jamais de phase muette.
-        annonces = max(sum(m.info.file_size for m in membres), 1)
-        dernier = 0.0
-
-        def _avancer() -> None:
-            nonlocal dernier
-            maintenant = _time.monotonic()
-            if maintenant - dernier < 0.3 or profondeur:
-                return
-            dernier = maintenant
-            try:
-                pipeline_tracker.update_step_progress(
-                    project_id,
-                    min(budget.written_bytes / annonces, 0.99),
-                    detail=f"{budget.written_bytes / 1048576:.0f} / {annonces / 1048576:.0f} Mo enregistrés",
-                )
-            except Exception:
-                pass
+        budget.a_lire += sum(m.info.file_size for m in membres if FilePath(m.nom).suffix.lower() in (*_ZIP_ALLOWED, *_ARCHIVES))
+        avancer = partial(_avancer, project_id, budget)
 
         for info, place, nom, lots in membres:
-            _avancer()
+            avancer()
             extension = FilePath(nom).suffix.lower()
-            if extension != ".zip" and extension not in _ZIP_ALLOWED:
+            if extension not in _ZIP_ALLOWED and (extension not in _ARCHIVES or extension != ".zip" and not archive_convertie.disponible()):
                 dossier.ecarter(nom, "format")
                 continue
             if info.file_size == 0:
@@ -1464,15 +1499,16 @@ def _deballer(
 
             # Archive imbriquée : copie bornée dans un fichier temporaire (RAM au plus 10 Mo, puis disque). Un membre qui ment sur
             # sa taille déclarée est rejeté avant de saturer le disque.
-            if extension == ".zip":
+            if extension in _ARCHIVES:
                 if profondeur == 2:
                     dossier.ecarter(nom, "illisible")
                     continue
                 try:
                     with tempfile.SpooledTemporaryFile(max_size=_UPLOAD_SPOOL_THRESHOLD) as dedans:
                         with zf.open(info) as src:
-                            _copy_zip_member_bounded(src, dedans, info.file_size, budget)
-                        _deballer(dedans, project_id, dossier, budget, extraits, (*place, FilePath(nom).stem), profondeur + 1)
+                            _copy_zip_member_bounded(src, dedans, info.file_size, budget, on_chunk=avancer)
+                        with _en_zip(dedans, extension, project_id, budget) as ouverte:
+                            _deballer(ouverte, project_id, dossier, budget, extraits, (*place, FilePath(nom).stem), profondeur + 1)
                 except (ZipBombError, HTTPException):
                     raise
                 except Exception as e:
@@ -1494,7 +1530,7 @@ def _deballer(
                 chemin.parent.mkdir(parents=True, exist_ok=True)
                 budget.written_paths.append(chemin)
                 with zf.open(info) as src, open(chemin, "wb") as dst:
-                    _copy_zip_member_bounded(src, dst, info.file_size, budget, on_chunk=_avancer)
+                    _copy_zip_member_bounded(src, dst, info.file_size, budget, on_chunk=avancer)
             except (ZipBombError, HTTPException):
                 raise
             except Exception as e:

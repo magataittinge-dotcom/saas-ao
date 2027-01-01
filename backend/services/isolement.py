@@ -18,7 +18,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Optional
+from typing import IO, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -91,12 +91,13 @@ def _tuer_groupe(pid: int) -> None:
 
 
 def executer(cmd: list, env: dict, base: Path, delai: float, *, chaque_s: Optional[float] = None,
-             pendant: Optional[Callable[[], None]] = None) -> int:
+             pendant: Optional[Callable[[], None]] = None, entree: Optional[IO[bytes]] = None) -> int:
     """Lance ``cmd`` dans son propre groupe de processus ; au délai, TOUT le groupe est tué et ``subprocess.TimeoutExpired``
-    est levée. Renvoie le code de sortie. ``pendant`` est appelé toutes les ``chaque_s`` secondes, dans le fil de l'appelant."""
+    est levée. Renvoie le code de sortie. ``pendant`` est appelé toutes les ``chaque_s`` secondes, dans le fil de l'appelant.
+    ``entree`` : le fichier que le programme lit par son entrée standard."""
     fin = time.monotonic() + delai
     with open(base / "stderr.txt", "wb") as err:
-        p = subprocess.Popen(cmd, env=env, cwd=str(base), stdin=subprocess.DEVNULL,
+        p = subprocess.Popen(cmd, env=env, cwd=str(base), stdin=subprocess.DEVNULL if entree is None else entree,
                              stdout=subprocess.DEVNULL, stderr=err, start_new_session=True,
                              close_fds=True)
         try:

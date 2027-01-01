@@ -47,6 +47,7 @@ def extension_of(filename: str) -> str:
 # Signatures (magic bytes) par famille de type autorisé.
 _OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"          # ancien Office (.doc/.xls)
 _RTF_MAGIC = b"{\\rtf"
+_7Z_MAGIC, _RAR_MAGIC = b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07"
 _ZIP_MAGICS = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")  # OOXML (.docx/.xlsx) = ZIP
 
 
@@ -74,6 +75,10 @@ def sniff_matches_extension(head: bytes, ext: str) -> bool:
         return head[:8] == _OLE2_MAGIC or head[:4] in _ZIP_MAGICS or ext == ".doc" and head[:5] == _RTF_MAGIC
     if ext == ".rtf":
         return head[:5] == _RTF_MAGIC
+    if ext == ".7z":
+        return head[:6] == _7Z_MAGIC
+    if ext == ".rar":
+        return head[:6] == _RAR_MAGIC
     return False
 
 
