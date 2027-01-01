@@ -64,8 +64,9 @@ class Compter(Protocol):
 @dataclass(frozen=True)
 class Longueur:
     """La longueur que doit avoir un mémoire."""
-    limite: dict                            # ``limite_pages.limite_retenue``
+    limite: dict | None                     # ``limite_pages.limite_retenue`` ; None : seules les notes en ont une
     mots: dict[str, tuple[int, int]]        # au moins et au plus, par section : « preambule », « partie_c.methodologie »
+    notes: tuple[dict, ...] = ()            # ``limite_des_notes`` : celles que le dossier tire de ce mémoire, et qui le resserrent
 
     def au_plus(self, sections: Iterable[str]) -> int:
         return sum(self.mots[section][1] for section in sections)
@@ -203,6 +204,25 @@ def longueur_a_tenir(limite: dict | None, plan: list[dict] | None, compter: Comp
         serre = serre or tenus is not None
         mots |= tenus or (_mots_au_large(siennes, ouvre=not mots) if siennes else {})
     return Longueur(limite, mots) if serre else None
+
+
+def avec_les_notes(longueur: Longueur | None, plan: list[dict], notes: Iterable[tuple[dict, list[dict], Compter]]) -> Longueur | None:
+    """``longueur``, quand le règlement veut aussi certaines parties dans une note à part qui a sa limite (``limite_des_notes``) : ces parties-là
+    tiennent dans la note, les autres gardent leur place. ``notes`` : (sa limite, ses parties du plan, de quoi compter ses pages)."""
+    mots: dict[str, tuple[int, int]] = {}
+    serrees = []
+    for limite, siennes, compter in notes:
+        tenus = siennes and _mots_a_tenir(limite, siennes, compter, ouvre=False) or {}
+        plus_courts = {s: f for s, f in tenus.items() if all(f[1] < autre[s][1] for autre in (mots, longueur.mots if longueur else {}) if s in autre)}
+        if plus_courts:
+            serrees.append(limite)
+            mots |= plus_courts
+    if not mots:
+        return longueur
+    if longueur:
+        return Longueur(longueur.limite, longueur.mots | mots, tuple(serrees))
+    libres = [p for p in plan if cle_entiere(p) not in mots]
+    return Longueur(None, (_mots_au_large(libres, ouvre=True) if libres else {PREAMBULE: _fourchette(_PREAMBULE[1])}) | mots, tuple(serrees))
 
 
 def _chapitre_par_chapitre(limite: dict, plan: list[dict], compter: Compter) -> Longueur | None:

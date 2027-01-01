@@ -131,13 +131,27 @@ def _sources_des_notes(noms: list[str], textes: Iterable[dict]) -> list[dict]:
     return [{**source, "type": NOTE} for _rang, source in trouves]
 
 
+_ENTRE_PARENTHESES = re.compile(r"\(([^()]{20,})\)?\s*$")
+_ENUMERES, _ENUMERE_LONG = range(3, _MAX_SOUS_A_PUCES + 1), 90
+
+
+def points_enumeres(nom: str) -> list[str]:
+    """« Organisation des travaux (reconnaissance du chantier, identification des contraintes, méthodologie, planning prévisionnel…) » : ce que
+    celui qui note cherche sous ce titre, point par point. Une parenthèse qui précise un mot (« commerces, circulation, écoles ») n'en est pas."""
+    m = _ENTRE_PARENTHESES.search(nom)
+    dits = [dit for brut in re.split(r"[,;]", m[1]) if (dit := libelle(brut.strip(" .…")))] if m else []
+    if len(dits) not in _ENUMERES or any(len(dit) > _ENUMERE_LONG or re.search(r"\d", dit) for dit in dits) or 2 * sum(bool(sujets(dit)) for dit in dits) < len(dits):
+        return []
+    return dits
+
+
 def liste_des_notes(criteres: Any, textes: Iterable[dict] = ()) -> dict:
     """Les sous-critères que le règlement note, hors prix, à la forme d'une liste de ``parties_annoncees.listes_du_memoire`` : ils font le
     plan quand ils détaillent l'essentiel de la note (``plan``). ``textes`` : ceux du règlement et de ses additifs, où l'acheteur les écrit."""
     unites = unites_precises(criteres)[:MAX_CHAPITRES]
     parties = {(i := id_du_critere(critere, nom)): {
         "id": i, "libelle": libelle(sans_etiquette(nom)) or nom[:MAX_TITRE], "numero": "", "details": "", "poids": poids, "source": source,
-        "sous": []} for (critere, nom, poids), source in zip(unites, _sources_des_notes([nom for _c, nom, _p in unites], textes))}
+        "sous": [{"id": f"{i}_{rang}", "libelle": dit, "numero": "", "details": "", "case": False, "source": source} for rang, dit in enumerate(points_enumeres(nom), 1)]} for (critere, nom, poids), source in zip(unites, _sources_des_notes([nom for _c, nom, _p in unites], textes))}
     en_sous_criteres = any(n >= 2 for n in Counter(critere for critere, nom, _poids in unites if nom != critere).values())
     return {"cadre": False, "plan": en_sous_criteres and len(parties) >= _MIN_RUBRIQUES and detailles(criteres), "memoire": True, "jointes": False, "notes": True,
             "parties": list(parties.values())}

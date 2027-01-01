@@ -306,3 +306,13 @@ def test_les_references_cochees_d_avance_viennent_du_meme_plan(client, dossier):
     assert choix_du_plan(dossier, projet, "lot1") == ChoixDuPlan()
     _piece(dossier, "rc", "RC 2.pdf", "Le mémoire technique est limité à 12 pages, avec vos références.")
     assert choix_du_plan(dossier, projet, "lot1").references is not None
+
+
+@pytest.mark.parametrize("piece, type_, donne", [("CCAP.pdf", "ccap", False), ("CCTP.pdf", "cctp", False), ("Annexe au règlement.pdf", "autre", True)])
+def test_une_clause_du_contrat_ne_donne_pas_le_plan(client, dossier, piece, type_, donne):
+    """« Le titulaire remettra un mémoire comprenant… » lu au CCAP se demande à celui qui a le marché : les critères notés gardent leur plan."""
+    _piece(dossier, type_, piece, "Article 1.")
+    dossier.add(_exigence("exi-clause", "Le mémoire technique comprendra : la gestion des déchets ; les nuisances sonores ; la protection des eaux ; "
+                                        "le planning des travaux ; les moyens humains.", piece))
+    dossier.commit()
+    assert bool(client.get(URL).json()["chapitres"]) is donne

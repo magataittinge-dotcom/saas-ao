@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { construireCarteAO } from '@/lib/carteAO'
-import { cartesResumeAO, pointsAVerifier, texteACopier, libelleDateQuestions, sourceParMots, type DateQuestions } from '@/lib/resumeAO'
+import { cartesResumeAO, pointsAVerifier, texteACopier, libelleDateQuestions, sourceParMots, type DateQuestions, type ChampNegociation } from '@/lib/resumeAO'
 import { PointsAEclaircirVue } from '@/components/project/PointsAEclaircir'
 import AVerifierAvantEngagement from '@/components/project/AVerifierAvantEngagement'
 import { BandeResume } from '@/components/etape'
@@ -93,6 +93,14 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
     pointsAVerifier({ variantes: { value: { autorisees, sur }, source: null } }, { variantes_autorisees: true }, []).map((p) => p.valeur)
   assert.deepEqual(variantes(false), ['Les variantes ne sont pas autorisées pour ce lot.'], 'le règlement les permet à un autre lot')
   assert.deepEqual(variantes(true, ['Structures de chaussée', 'Bordures']), ['Les variantes sont autorisées pour ce lot\u00a0: Structures de chaussée, Bordures.'])
+  const duTableau = pointsAVerifier({ variantes: { value: { autorisees: true, sur: [], condition: 'Une seule variante par candidat.', base: true }, source: null } }, {}, [])[0]
+  assert.deepEqual([duTableau.valeur, duTableau.precision], ['Les variantes sont autorisées pour ce lot.', 'Une seule variante par candidat. L’offre de base reste obligatoire.'])
+  const negociation = (value: NonNullable<ChampNegociation['value']>) => pointsAVerifier({ negociation: { value, source: null } }, {}, []).map((p) => [p.libelle, p.valeur, p.precision])[0]
+  assert.deepEqual(negociation({ regime: 'prevue', avec: 'les 3 candidats sélectionnés', sans_elle: true }),
+    ['Négociation', 'L’acheteur prévoit de négocier avec les 3 candidats sélectionnés.', 'Il peut aussi attribuer le marché sur les offres remises, sans négocier.'])
+  assert.deepEqual(negociation({ regime: 'reservee', avec: null, sans_elle: false }), ['Négociation', 'L’acheteur se réserve la possibilité de négocier.', undefined])
+  for (const avec of [null, 'les candidats'])
+    assert.deepEqual(negociation({ regime: 'exclue', avec, sans_elle: false }), ['Négociation', 'Le règlement n’en prévoit pas.', undefined])
   assert.equal(par.visite.valeur, 'Obligatoire, le jeudi 5 novembre 2026')
   const [limitee] = pointsAVerifier({ visite_site: { value: { statut: 'facultative', date: null, limites: [
     { quoi: 'demande', delai: '8 jours calendaires', jours: 8 }, { quoi: 'visite', date: '2027-01-15' }] }, source: null } }, {}, [])

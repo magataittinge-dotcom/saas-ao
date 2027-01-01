@@ -24,13 +24,14 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Optional, Sequence
 
 from services.accords import accord
 from services.ai.dtu_autorises import trouver_dtu
 from services.informations_memoire import attendues
 from services.memoire_criteres import _est_prix
 from services.passages_memoire import Memoire, Section, mots_du_sujet, noms_des_sections, sections_du_memoire
+from services.plan_chapitres import points_enumeres
 
 A_COUVRIR = "À couvrir"
 A_VERIFIER = "À vérifier"
@@ -104,11 +105,21 @@ _JUGE = r"(?:ad[ée]quation|pertinence|coh[ée]rence|qualit[ée]|clart[ée]|pr[�
 _JUGEMENT = re.compile(rf"\A\s*(?:(?:la|l['’])\s*)?{_JUGE}(?:\s*(?:,|et|/)\s*(?:(?:la|l['’])\s*)?{_JUGE})*\s+(?:du|des|de\s+la|de\s+l['’]|de|d['’]|entre)\b\s*", re.I)
 
 
+def _points_notes(criteres: Any) -> Iterable[tuple[str, str]]:
+    """(ce qui le contient, ce que le mémoire doit aborder) : un sous-critère, ou chacun des points qu'il énumère entre parenthèses, qu'aucun
+    passage ne dirait tous."""
+    for critere, nom in sous_criteres_du_rc(criteres):
+        if points := points_enumeres(nom):
+            yield from ((nom.partition("(")[0].strip(), point) for point in points)
+        else:
+            yield critere, nom
+
+
 def _controle_sous_criteres(contenu: Any, criteres: Any, source: Optional[dict]) -> list[dict]:
     memoire = Memoire(contenu)
     lignes: list[dict] = []
     deja: set[frozenset[str]] = set()
-    for critere, nom in sous_criteres_du_rc(criteres):
+    for critere, nom in _points_notes(criteres):
         mots = mots_du_sujet(_JUGEMENT.sub("", nom)) or mots_du_sujet(nom)
         if not mots or mots in deja:
             continue
@@ -177,8 +188,8 @@ def _controle_dtu(sections: list[Section], autorises: set[str]) -> list[dict]:
 
 # ── 5. Longueur ────────────────────────────────────────────────────────────────
 
-def _controle_longueur(depassement: Optional[str], source: Optional[dict]) -> list[dict]:
-    return [_ligne("longueur", A_RESSERRER, depassement, "preambule", source)] if depassement else []
+def _controle_longueur(depassements: Iterable[tuple[Optional[str], Optional[dict]]]) -> list[dict]:
+    return [_ligne("longueur", A_RESSERRER, dit, "preambule", source) for dit, source in depassements if dit]
 
 
 # ── Assemblage ─────────────────────────────────────────────────────────────────
@@ -213,6 +224,7 @@ def relire_memoire(
     pieces: Iterable[dict] = (),
     dtu_autorises: Iterable[str] = (),
     depassement: Optional[str] = None,
+    notes_trop_longues: Sequence[tuple[str, Optional[dict]]] = (),
     source_limite: Optional[dict] = None,
     raison_sociale_vide: bool = False,
 ) -> Relecture:
@@ -226,7 +238,7 @@ def relire_memoire(
         + _controle_pieces(sections, pieces, noms)
         + _controle_a_completer(sections, raison_sociale_vide)
         + _controle_dtu(sections, set(dtu_autorises))
-        + _controle_longueur(depassement, source_limite)
+        + _controle_longueur([(depassement, source_limite), *notes_trop_longues])
     )
     for ligne in lignes:
         for place in (ligne, *ligne.get("places", ())):

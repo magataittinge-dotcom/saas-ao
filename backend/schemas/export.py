@@ -75,6 +75,14 @@ class CaracteresImposes(BaseModel):
     source: SourceLimite
 
 
+class NoteAPart(BaseModel):
+    """Une note que le règlement veut à côté du mémoire, avec sa limite de pages (`services/limite_des_notes.py`)."""
+    nom: str
+    pages: int
+    limite: LimitePages
+    depassement: Optional[str] = None        # « « Mémoire environnemental » : 10 pages pour 8 au plus »
+
+
 class LongueurMemoire(BaseModel):
     """La longueur du Word face à celle qu'il doit tenir : la même pour Rédiger, la relecture et l'export."""
     pages: int                               # toutes celles du Word
@@ -83,6 +91,7 @@ class LongueurMemoire(BaseModel):
     limite_dossier: Optional[LimitePages] = None
     depassement: Optional[str] = None        # « 25 pages pour 20 au plus » ; None : le mémoire tient dans la limite
     caracteres: Optional[CaracteresImposes] = None      # None : rien n'est demandé, ou le mémoire est écrit dans le cadre de l'acheteur
+    notes: list[NoteAPart] = []              # celles que le dossier en tire, quand l'acheteur limite leurs pages
     dessins_retires: list[str] = []          # « la page de garde », « la carte » : ce que le Word laisse de côté quand la limite est très courte
 
 

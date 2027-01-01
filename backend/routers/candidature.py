@@ -36,7 +36,7 @@ from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse, FormulairePrerempli, TotauxAVerifier
 from services import (
-    cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_preremplis, formulaires_remplis, image_en_pdf, montant_offre,
+    autre_marche, cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_preremplis, formulaires_remplis, image_en_pdf, montant_offre,
     pieces_ajoutees, stockage,
 )
 from services.ancres_projet import chemin_pdf, sur_le_disque
@@ -358,9 +358,10 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
         autre_format = _autre_format(db, project_id, ligne_id, safe_name)
         trame = _du_modele(db, project_id, ligne_id, ProjectDocument.extracted_text) if type_ == montant_offre.ACTE else None
         modele = _du_modele(db, project_id, ligne_id, ProjectDocument.file_url)
+        marche = formulaires_remplis.marche_de(db, project_id) if type_ in (*autre_marche.DC, montant_offre.ACTE) else None
         rendre_connexion(db)                            # la lecture peut durer : la connexion ne l'attend pas
         controle = formulaires_remplis.controler(abs_path, type_, raison_sociale=raison_sociale, siret=siret, trame=trame or "",
-                                                modele=sur_le_disque(modele))
+                                                modele=sur_le_disque(modele), marche=marche)
         if autre_format:
             controle = {**(controle or {}), "motif": autre_format}      # le bon fichier d'abord : le reste se relira sur lui
         ligne = formulaires_remplis.deposer(db, project_id, ligne_id, user, url=url, nom=safe_name, taille=file_size, controle=controle)

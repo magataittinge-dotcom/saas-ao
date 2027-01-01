@@ -542,6 +542,10 @@ _PAR_LOT = ("Les prix sont révisables par application des formules suivantes :\
             "02 - 913 26 97 Cn = 25.0% + 75.0% (BT46 (n) / BT46 (o))\n04 - 913 26 99 Cn = 25.0% + 75.0% (BT01 (n) / BT43 (o))\n")
 
 
+_A_LA_LIGNE = ("Les prix sont révisés mensuellement par application des formules suivantes :\nLot(s) Formules\n01 Cn = 15.0% + 85.0% [(60.0% TP01 (n) / TP01 (o)) + (30.0%\n"
+               "TP09 (n) / TP09 (o)) + (10.0% TP10f (n) / TP10f (o))]\n02 Cn = 15.0% + 85.0% (TP10f (n) / TP10f (o))\nselon les dispositions suivantes :\n")
+
+
 @pytest.mark.parametrize("texte, lot, formule", [
     (_PAR_LOT, "lot1", "Cn = 25.0% + 75.0% (BT18a (n) / BT01 (o))"), (_PAR_LOT, "lot2", "Cn = 25.0% + 75.0% (BT46 (n) / BT46 (o))"),
     (_PAR_LOT, "lot3", None), (_PAR_LOT, None, None),                         # celle d'un autre lot tromperait
@@ -550,6 +554,10 @@ _PAR_LOT = ("Les prix sont révisables par application des formules suivantes :\
      "08 Cn = 15.0% + 85.0% [(0,50 BT38 (n) / BT38 (o)) + (0,50 BT41 (n) / BT41 (o))] Tous les prix", "lot8",
      "Cn = 15.0% + 85.0% [(0,50 BT38 (n) / BT38 (o)) + (0,50 BT41 (n) / BT41 (o))]"),
     ("Les prix sont révisables : P = P0 (0,15 + 0,85 BT01/BT01o) x K", None, "P = P0 (0,15 + 0,85 BT01/BT01o) x K"),
+    (_A_LA_LIGNE, "lot1", "Cn = 15.0% + 85.0% [(60.0% TP01 (n) / TP01 (o)) + (30.0% TP09 (n) / TP09 (o)) + (10.0% TP10f (n) / TP10f (o))]"),
+    (_A_LA_LIGNE, "lot2", "Cn = 15.0% + 85.0% (TP10f (n) / TP10f (o))"),
+    ("Les prix sont révisables : P = P0 (0,15 + 0,85 BT01/BT01o\nL'index est lu\nau Moniteur\ndu mois\nconsidéré\n(série 2010)).", None,
+     "P = P0 (0,15 + 0,85 BT01/BT01o"),                                        # jamais refermée : sa ligne, rien de la suite
     ("Article 12\nLes prix sont révisables par la formule :\nP = P0 (0,15 + 0,85 BT01/BT01o)\n13 pages\nCn = 0,15 + 0,85 (BT01/BT01o)", "lot2",
      "P = P0 (0,15 + 0,85 BT01/BT01o)")])
 def test_chaque_lot_a_sa_formule_de_revision(texte, lot, formule):

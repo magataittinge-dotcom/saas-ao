@@ -60,7 +60,10 @@ _UPLOAD_CHUNK_SIZE = 4 * 1024 * 1024          # 4 MB per chunk
 _UPLOAD_SPOOL_THRESHOLD = 10 * 1024 * 1024    # spill to disk past 10 MB
 
 # Anti-zip-bomb (C21) — caps cumulés sur TOUTES les profondeurs d'archive.
-_ZIP_MAX_FILES = 1000                              # nb max de membres (fichiers) extraits
+_ZIP_MAX_FILES = 1000                              # nb max de pièces lues et d'archives ouvertes
+# Tous les fichiers annoncés, ceux qui restent dehors compris : un acheteur joint parfois sa charte graphique entière (mille
+# photos, des centaines de DWG, deux fois). Ils ne coûtent que leur ligne au répertoire.
+_ZIP_MAX_ENTRIES = 20_000
 _ZIP_MAX_TOTAL_UNCOMPRESSED = 4 * 1024 * 1024 * 1024  # 4 GB décompressés cumulés
 _ZIP_MAX_RATIO = 100                               # ratio décompressé/compressé max
 # Le ratio n'est vérifié qu'au-delà de ce plancher déclaré : les petites archives
@@ -79,6 +82,7 @@ class _ZipBudget:
 
     def __init__(self, place: Optional[stockage.Place] = None):
         self.files = 0
+        self.entries = 0
         self.declared_bytes = 0
         self.a_ecrire = 0
         self.place = place
@@ -100,10 +104,11 @@ def _check_zip_archive_budget(zf: "zipfile.ZipFile", budget: _ZipBudget) -> None
     pendant le streaming (_copy_zip_member_bounded). Fail closed."""
     members = [m for m in zf.infolist() if not m.is_dir()]
 
-    budget.files += len(members)
+    budget.entries += len(members)
+    budget.files += sum(FilePath(m.filename).suffix.lower() in (*_ZIP_ALLOWED, ".zip") for m in members)
     if budget.files > _ZIP_MAX_FILES:
         raise ZipBombError(
-            f"Archive rejetée : plus de {_ZIP_MAX_FILES} fichiers contenus "
+            f"Archive rejetée : plus de {_ZIP_MAX_FILES} documents à lire "
             "(archives imbriquées comprises)."
         )
 
@@ -127,17 +132,17 @@ def _verifier_annonce(zip_source, budget: _ZipBudget) -> None:
     ratio annoncés par la fin et le répertoire de l'archive, lus sans zipfile.
 
     zipfile charge tout le répertoire à l'ouverture : une archive de quelques
-    dizaines de Mo d'entrées vides pèserait des centaines de Mo en mémoire. Mêmes
-    plafonds et messages que _check_zip_archive_budget, qui reste appliqué après
-    ouverture (budget cumulé des archives imbriquées)."""
+    dizaines de Mo d'entrées vides pèserait des centaines de Mo en mémoire. Les
+    plafonds de taille et de ratio sont aussi ceux de _check_zip_archive_budget,
+    qui compte après l'ouverture les documents à lire."""
     from services.garde_archives import ArchiveDemesuree, annonce_archive
     try:
         fichiers, declares, compresses = annonce_archive(zip_source)
     except ArchiveDemesuree as e:
         raise ZipBombError(f"Archive rejetée : {e}.")
-    if budget.files + fichiers > _ZIP_MAX_FILES:
+    if budget.entries + fichiers > _ZIP_MAX_ENTRIES:
         raise ZipBombError(
-            f"Archive rejetée : plus de {_ZIP_MAX_FILES} fichiers contenus "
+            f"Archive rejetée : plus de {_ZIP_MAX_ENTRIES} fichiers contenus "
             "(archives imbriquées comprises)."
         )
     if budget.declared_bytes + declares > _ZIP_MAX_TOTAL_UNCOMPRESSED:
@@ -280,7 +285,7 @@ def _membres(zf: zipfile.ZipFile, racine: Dossiers) -> List[_Membre]:
         # Un chemin forgé porte des milliers de dossiers, longs de milliers de lettres : les plus proches et leur début suffisent.
         place = (*racine, *filter(None, (_propre(d[:_DOSSIER_LU]) for d in dossiers[-_DOSSIERS_LUS:])))
         nom = _propre(nom) or "fichier_sans_nom"
-        membres.append(_Membre(info, place, nom, lots_de(nom, place)))
+        membres.append(_Membre(info, place, nom, lots_de(nom, place) if FilePath(nom).suffix.lower() in _ZIP_ALLOWED else set()))
     return membres
 
 

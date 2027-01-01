@@ -96,7 +96,7 @@ export function cartesResumeAO(
 // ── À vérifier avant de vous engager ─────────────────────────────────────────
 
 export interface PointAVerifier {
-  id: 'ia' | 'signature' | 'forme' | 'prestations' | 'options' | 'variantes-exigees' | 'insertion' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'assurances'
+  id: 'ia' | 'signature' | 'forme' | 'prestations' | 'options' | 'variantes-exigees' | 'insertion' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'negociation' | 'assurances'
   libelle: string
   valeur: string
   /** Sous la valeur, en plus petit : ce qu'une autre pièce en dit. */
@@ -115,9 +115,28 @@ interface ChampsAVerifier extends ChampsCritiquesCarte {
   prestations_supplementaires?: ChampPrestations
   options?: ChampPrestations
   variantes_exigees?: ChampPrestations
-  /** Ce que le règlement dit des variantes à ce lot (`services/variantes_permises.py`) ; `sur` : ce qu'elles peuvent changer. */
-  variantes?: { value: { autorisees: boolean; sur: string[] } | null; source: SourceFait | null }
+  variantes?: ChampVariantes
+  negociation?: ChampNegociation
   insertion?: ChampInsertion
+}
+
+/** Ce que le règlement dit des variantes à ce lot (`services/variantes_permises.py`) ; `sur` : ce qu'elles peuvent changer, `condition` : ce que
+ *  l'acheteur écrit dans la case du lot, `base` : l'offre de base reste obligatoire. */
+export interface ChampVariantes {
+  value: { autorisees: boolean; sur: string[]; condition?: string; base?: boolean } | null
+  source: SourceFait | null
+}
+
+/** Ce que le règlement dit de la négociation (`services/negociation.py`) ; `sans_elle` : il peut attribuer sur les offres remises. */
+export interface ChampNegociation {
+  value: { regime: 'prevue' | 'reservee' | 'exclue'; avec: string | null; sans_elle: boolean } | null
+  source: SourceFait | null
+}
+
+const NEGOCIATION = {
+  prevue: 'L’acheteur prévoit de négocier',
+  reservee: 'L’acheteur se réserve la possibilité de négocier',
+  exclue: 'Le règlement n’en prévoit pas',
 }
 
 export interface ExigenceCitee { exigence_text: string; source_document?: string | null; source_page?: number | null; source_excerpt?: string | null }
@@ -191,6 +210,7 @@ export function pointsAVerifier(
     points.push({
       id: 'variantes', libelle: 'Variantes', source: champs?.variantes?.source ?? null,
       valeur: duLot.autorisees ? `Les variantes sont autorisées pour ce lot${duLot.sur.length ? `\u00a0: ${duLot.sur.join(', ')}` : ''}.` : 'Les variantes ne sont pas autorisées pour ce lot.',
+      precision: [duLot.condition, duLot.base && 'L’offre de base reste obligatoire.'].filter(Boolean).join(' ') || undefined,
     })
   } else if (typeof i.variantes_autorisees === 'boolean') {
     points.push({ id: 'variantes', libelle: 'Variantes', valeur: i.variantes_autorisees ? 'Les variantes sont autorisées.' : 'Les variantes ne sont pas autorisées.', source: source('variantes_autorisees', /variante/i) })
@@ -206,6 +226,14 @@ export function pointsAVerifier(
   const validite = champs?.validite_offres
   if (typeof i.validite_offres_jours === 'number') {
     points.push({ id: 'validite', libelle: 'Validité de l’offre', valeur: validite?.value ?? `${i.validite_offres_jours} jours`, source: validite?.source ?? source('validite_offres_jours', /validit[ée] des offres|d[ée]lai de validit/i) })
+  }
+  const n = champs?.negociation?.value
+  if (n) {
+    points.push({
+      id: 'negociation', libelle: 'Négociation', source: champs?.negociation?.source ?? null,
+      valeur: `${NEGOCIATION[n.regime]}${n.avec && n.regime !== 'exclue' ? ` avec ${n.avec}` : ''}.`,
+      precision: n.sans_elle ? 'Il peut aussi attribuer le marché sur les offres remises, sans négocier.' : undefined,
+    })
   }
   if (i.assurances_specifiques?.length) points.push({ id: 'assurances', libelle: 'Assurances demandées', valeur: i.assurances_specifiques.join('\u00a0; '), source: sourceParMots(exigences, /assurance/i) })
   return points

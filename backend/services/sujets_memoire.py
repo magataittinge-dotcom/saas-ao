@@ -54,8 +54,8 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
            rf"\bmoyens (?:techniques|logistiques|d'execution)\b|{_MOYENS}", "partie_c.materiels", jumelles="partie_a.materiel",
            proches="partie_a.vehicules partie_a.fournisseurs"),
     _sujet(r"\bvehicules?\b|\bflotte\b", "partie_a.vehicules"),
-    _sujet(r"\bmethodolog|\bmethodes?\b|\bmodes? operatoires?\b|\bprocedes?\b|\bmise en oeuvre\b|\bderoulement\b|"
-           r"^(?:l')?execution des (?:travaux|ouvrages|prestations)|^(?:la |notre |votre )?demarche(?= propos| reten| d'exec|$)",
+    _sujet(r"\bmethodolog|\bmethodes?\b|\bmodes? operatoires?\b|\bprocedes?\b(?! (?:a (?:faible|moindre) impact|respectueux))|\bmise en oeuvre\b|\bderoulement\b|"
+           r"^(?:l')?execution des (?:travaux|ouvrages|prestations)(?! dans le respect)|^(?:la |notre |votre )?demarche(?= propos| reten| d'exec|$)",
            "partie_c.methodologie", proches="partie_b.demarrage"),
     # un marché d'entretien : ses travaux se commandent un par un
     _sujet(r"\b(?:gestion|prise en charge|traitement) (?:des? |de l'|d')(?:interventions?|commandes?|bons? de commande|demandes?|urgences?)\b|"
@@ -91,7 +91,7 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
            r"\bliste d(?:e|es|') (?:chantiers|travaux|realisations|references)", "partie_a.references"),
     _sujet(r"\bfournisseurs?\b|\bfabricants?\b|(?<!livraison des )\b(?:fournitures?|materiaux|produits?)\b|\bfiches? techniques?\b|\bprovenances?\b|"
            r"\bapprovisionnements?\b|(?<! et des )(?<! ou des )\bsous-? ?trait\w+", "partie_a.fournisseurs"),
-    _sujet(r"\bparfait achevement\b|\bgpa\b|\bgaranties?\b|\bservice apres[- ]vente\b|\bsav\b|\blevees? d(?:es|e) reserves\b|\bmaintenance\b|"
+    _sujet(r"\bparfait achevement\b|\bgpa\b|\bgaranties?\b(?! (?:des? |sur les |du )(?:fournitures?|materiaux|fabricants?)\b)|\bservice apres[- ]vente\b|\bsav\b|\blevees? d(?:es|e) reserves\b|\bmaintenance\b|"
            r"\bentretien\b", "partie_c.gpa"),
     _sujet(r"\binterlocuteurs?\b|\bcommunication\b|\b(?:relations?|organisation de l'entreprise) avec\b|\breunions?\b|\bcoordination\b|\bcoactivite\b", "partie_b.interlocuteur"),
     _sujet(r"\binformatiques?\b|\blogiciels?\b|\bbim\b|\bnumeriques?\b", "partie_a.moyens_informatiques"),

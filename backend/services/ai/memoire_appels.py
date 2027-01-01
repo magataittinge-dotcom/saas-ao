@@ -243,8 +243,14 @@ def _decrites(plan: list[dict], voulues: list[dict]) -> list[str]:
 def consigne_de_longueur(longueur: Longueur) -> str:
     """La limite de pages, pour tous les appels."""
     limite = longueur.limite
+    notes = " ; ".join(f"{accord(n['pages'], 'page', 'pages')} au plus pour « {n['nom']} », que le dossier remet à part avec les parties du "
+                       "mémoire qui en parlent" for n in longueur.notes)
+    if not limite:
+        return (f"{notes}. L'acheteur fixe {'ces limites' if len(longueur.notes) > 1 else 'cette limite'}. La consigne de l'appel donne à chaque partie "
+                "son nombre de mots : il remplace toute autre taille écrite dans les consignes générales et les référentiels.")
     chapitres = " ; ".join(f"{accord(c['pages'], 'page', 'pages')} au plus pour le chapitre « {c['nom']} »" for c in limite.get("chapitres") or ())
     dite = chapitres or f"{limite['pages']} pages au plus pour tout le mémoire{', ' + limite['precision'] if limite['precision'] else ''}"
+    dite += f" ; {notes}" if notes else ""
     qui = ("L'entreprise a choisi cette longueur." if not limite["source"] else
            f"L'acheteur conseille {'ces longueurs' if chapitres else 'cette longueur'}." if limite["conseil"] else
            f"L'acheteur fixe {'ces limites' if chapitres else 'cette limite'} : plus long, le mémoire peut faire écarter l'offre.")

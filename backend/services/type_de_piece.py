@@ -138,6 +138,8 @@ _PRIX_D_UN_TABLEUR = _regles(
 _CADRE = _regles(("cadre_reponse",
                   r"cadre.{0,8}(?:reponse|memoire)| c[rm]t | (?:trame|modele|canevas) (?:\w+ ){0,2}memoire "
                   r"| memoire (?:technique|justificatif) (?:type|vierge|modele|trame|cadre|a (?:completer|remplir|renseigner)) "))
+# « CRT » abrège aussi le « cahier des réalisations techniques » que range une charte graphique (`titre_de_piece.apres_lecture`).
+_SIGLE_DU_CADRE = re.compile(r" c[rm]t ")
 _MEMOIRE = _regles(("cadre_reponse", r" memoire (?:technique|justificatif) "))
 # La « fiche visiteur » d'un site gardé demande l'accès : elle se renvoie avant la visite, l'attestation après.
 _VISITE = _regles(("attestation_visite_template",
@@ -152,7 +154,7 @@ _INFORMATIONS = _regles(
     ("pgc_sps", r" pgc | pgc ?sps |plan.{0,8}general.{0,8}coordination|coordination.{0,8}sps"),
     ("diagnostic", r"diagnos|geotechni|apave|socotec|qualiconsult|veritas|bureau.{0,4}controle|controle.{0,4}technique|etude.{0,4}structure"
                    r"| (?:diag|dat|crep|raat|rict|rit|rct|dta|sondages?) | g2 ?(?:pro|avp|aps|g[12])?(?![a-z0-9])| (?:etudes?|rapports?) (?:de |des |du |d )?sols? "
-                   r"| etudes? (?:hydro ?)?geo\w* "
+                   r"| etudes? (?:hydro ?)?geo\w* | itv | inspections? (?:tele(?:visuelles?|visees?)|video) "
                    r"| (?:reperages?|rapports?|dossiers?|constats?) (?:\w+ ){0,3}(?:amiante|plomb) | (?:reperages?|amiante|plomb) avant "),
     ("cctp", r" notices? (?:descriptives?|techniques?) (?:des? |du )?(?:travaux|ouvrages?|lots?) "),
     ("notice", r" notices? "),
@@ -166,8 +168,10 @@ _CALENDRIER = _regles(
     ("planning", r" (?:calendriers?|phasages?|gantt|chronogrammes?) "))
 _AMIANTE = _regles(("diagnostic", r" (?:amiante|plomb) "))
 # Ce que l'acheteur a déposé en mairie avant le marché : ses formulaires, ses récépissés, sa réponse. Le CCTP en reprend ce qui oblige.
+_IMPACT = r" etudes? (?:d )?impacts? "
+_VOIRIE = r" dpv | (?:demandes? (?:de )?)?permissions? (?:de )?voirie "           # « DPV » : le sigle du téléservice qui les envoie aux mairies
 _URBANISME = r" permis (?:de )?(?:construire|demolir|amenager) | declarations? prealables? (?!de sous ?traitance )| autorisations? (?:d )?urbanisme "
-_AUTORISATIONS = _regles(("information", rf" cerfa |{_URBANISME}| recepisses? (?:de |du )?depot | non opposition "))
+_AUTORISATIONS = _regles(("information", rf" cerfa |{_URBANISME}| recepisses? (?:de |du )?depot | non opposition |{_IMPACT}|{_VOIRIE}"))
 
 # Le CCTP d'un lot, « lot 01 Demolition_DCE.pdf » ou « DCE-GO01.pdf », et les carnets de détails ou de menuiseries.
 _CCTP_D_UN_LOT = _regles(("cctp", r" lots? ?(?:n )?\d.* dce $|carnet.{0,4}(?:de.{0,4})?(?:detail|menuiserie|plan)"
@@ -203,7 +207,7 @@ def d_apres_le_nom(nom: str, dossiers: Sequence[str] = ()) -> str:
     if de_l_existant(nom):
         return "information"
     trouve, mots = _d_apres_ses_mots(nom), en_mots(nom)
-    if trouve == "autre" and dossiers:
+    if dossiers and (trouve == "autre" or trouve == "cadre_reponse" and _SIGLE_DU_CADRE.search(mots) and "information" in map(d_apres_un_dossier, dossiers)):
         trouve = _d_apres_ses_dossiers(nom, dossiers)
     if trouve == "autre" and not est_tableur(nom) and _CAHIER_D_UN_LOT.search(mots) and any(map(lots_cites, (nom, *dossiers))):
         trouve = "cctp"
@@ -279,11 +283,11 @@ _DOSSIER_DE_CLAUSES = _regles(
 _DOSSIER_D_INFORMATIONS = _regles(
     ("pgc_sps", r" pgc | plan general (?:simplifie )?de coordination | c?sps "),
     ("diagnostic", r" (?:diag(?:nostics?|nostiques?)?|geotechniques?|reperages?|dta|raat|rict|crep) | (?:etudes?|rapports?|analyses?) (?:de |des |du |d )?sols? "
-                   r"| (?:etudes?|dossiers?) prealables? | pollutions? "),
+                   r"| (?:etudes?|dossiers?) prealables? | pollutions? | itv | inspections? (?:tele(?:visuelles?|visees?)|video|(?:des )?reseaux) "),
     ("dt", r" dict "),
     ("planning", r" (?:plannings?|calendriers?) "),
     ("notice", r" notices? (?!descriptives? |techniques? )"),
-    ("information", rf" chartes? (?!(?:de |du )?chantier )|{_URBANISME}|^ (?:\d+ )*(?:ft|fiches? techniques?) "),          # « FT Résinéo/Brochure.pdf » : des produits
+    ("information", rf" chartes? (?!(?:de |du )?chantier )|{_URBANISME}|{_IMPACT}|{_VOIRIE}|^ (?:\d+ )*(?:ft|fiches? techniques?) "),          # « FT Résinéo/Brochure.pdf » : des produits
     ("plan", r" plans (?!d eau )|^ (?:\d+ )*(?:(?:carnets?|dossiers?) (?:de |des )?)?plan (?!d eau |de (?:relance|prevention|retrait|sauvegarde) |general |local |velo )"
              r"| (?:pieces?|documents?|dossiers?) (?:graphiques?|dessinees?) | dw[gf] "))
 _OBLIGE = re.compile(r" chantier | (?:a|pour) (?:completer|remplir|renseigner|signer) ")

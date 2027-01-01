@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ClerkProvider } from '@clerk/clerk-react'
-import { carteLongueur, phraseLongueur, resteDeLaPlace, type CaracteresImposes, type LimitePages, type LongueurMemoire } from '@/lib/longueurMemoire'
+import { carteLongueur, depassements, phraseLongueur, phraseNotes, resteDeLaPlace, type CaracteresImposes, type LimitePages, type LongueurMemoire, type NoteAPart } from '@/lib/longueurMemoire'
 import { versLeDossier, type SourcePlan } from '@/lib/planMemoire'
 import ChapitrePlan from '@/components/plan/ChapitrePlan'
 import LongueurPlan from '@/components/plan/LongueurPlan'
@@ -16,9 +16,10 @@ import { lire, sansCommentaires } from './outils/sources'
 const RC: SourcePlan = { type: 'champ', document: 'RC', page: 7, extrait: 'Le mémoire technique ne dépassera pas 20 pages.' }
 const limite = (plus: Partial<LimitePages> = {}): LimitePages => ({ pages: 20, conseil: false, precision: '', source: RC, chapitres: [], ...plus })
 const longueur = (plus: Partial<LongueurMemoire> = {}): LongueurMemoire =>
-  ({ pages: 18, pages_comptees: 18, limite_pages: limite(), limite_dossier: plus.limite_pages ?? limite(), depassement: null, caracteres: null, dessins_retires: [], ...plus })
+  ({ pages: 18, pages_comptees: 18, limite_pages: limite(), limite_dossier: plus.limite_pages ?? limite(), depassement: null, caracteres: null, notes: [], dessins_retires: [], ...plus })
 const ARIAL: CaracteresImposes = { police: 'Arial', corps: 9.5, source: { document: 'RC', page: null, extrait: 'police Arial, taille 9,5' } }
 const TROP = { pages: 26, pages_comptees: 25, limite_pages: limite({ precision: 'hors page de garde' }), depassement: '25 pages pour 20 au plus, hors page de garde' }
+const NOTE: NoteAPart = { nom: 'Mémoire environnemental', pages: 6, limite: limite({ pages: 8 }), depassement: null }
 /** Le dossier ne dit rien. */
 const LIBRE = { limite_pages: null, limite_dossier: null }
 
@@ -81,6 +82,19 @@ test('la case de Rédiger : « Prêt » dans la limite, « À vérifier » au-de
   assert.equal(case_({}).source?.libelle, 'RC · page 7')
   case_({}).source?.onVoir?.()
   assert.deepEqual(vus, [RC])
+})
+
+test('une note remise à part a sa propre limite : dite dans la case, à vérifier quand elle la dépasse', () => {
+  const note = NOTE, longue = { ...note, pages: 10, depassement: '« Mémoire environnemental » : 10 pages pour 8 au plus' }
+  const dit = (...notes: NoteAPart[]) => phraseNotes({ notes }).replace(/\u00a0/g, ' ')
+  assert.equal(dit(note), '« Mémoire environnemental », remis à part : 6 pages pour 8 au plus.')
+  assert.equal(dit(longue), '« Mémoire environnemental » : 10 pages pour 8 au plus.')
+  assert.equal(dit(), '')
+  const case_ = (plus: Partial<LongueurMemoire>) => carteLongueur(longueur(plus), false, () => {})
+  assert.deepEqual([case_({ notes: [note] }).etat, case_({ notes: [longue] }).etat, case_({ ...LIBRE, notes: [note] }).etat], ['pret', 'a-verifier', 'pret'])
+  assert.equal(case_({ ...LIBRE, notes: [note] }).source?.libelle, 'RC · page 7')
+  assert.match(case_({ notes: [note] }).detail ?? '', /^Limite du dossier.: 20 pages\. «.Mémoire environnemental/)
+  assert.deepEqual(depassements({ depassement: TROP.depassement, notes: [note, longue] }), [TROP.depassement, longue.depassement])
 })
 
 test('les dessins laissés de côté dans un mémoire très court : dits dans la case, après la limite, et là seulement', () => {
@@ -177,18 +191,21 @@ test('Export : un mémoire trop long n’est pas « Prêt », et sa section dit 
   assert.match(exporter({}), /Mémoire technique Prêt 18 pages .* 18 pages, 20 sections · rédigé le 20 déc\. Prêt Mémoire en Word .* Dossier prêt pour le dépôt/)
   assert.match(exporter(TROP), /Mémoire technique À vérifier 26 pages .* rédigé le 20 déc\. 25 pages pour 20 au plus, hors page de garde Mémoire en Word .* Avant le dépôt : mémoire technique à resserrer/)
   assert.match(exporter(TROP, 3), /rédigé le 20 déc\. 3 passages à compléter avant le dépôt 25 pages pour 20 au plus, hors page de garde Mémoire en Word .* : mémoire technique à compléter et à resserrer/)
+  const noteLongue = { ...NOTE, pages: 10, depassement: '« Mémoire environnemental » : 10 pages pour 8 au plus' }
+  assert.match(exporter({ notes: [noteLongue] }), /rédigé le 20 déc\. « Mémoire environnemental » : 10 pages pour 8 au plus Mémoire en Word .* : mémoire technique à resserrer$/)
   assert.match(exporter({}, 3), /Mémoire technique À vérifier 18 pages .* rédigé le 20 déc\. 3 passages à compléter avant le dépôt Mémoire en Word .* : mémoire technique à compléter$/)
 })
 
 test('la relecture dit la longueur sous sa liste, sauf trop longue : la liste le dit déjà', () => {
   assert.match(sansCommentaires(lire('src/components/memoire/RelectureMemoire.tsx')),
-    /\{!data\.depassement && <p [^>]*>Longueur&nbsp;: \{nbPages\(data\.pages\)\}\. \{phraseLongueur\(data\)\}<\/p>\}/)
+    /\{depassements\(data\)\.length === 0 && <p [^>]*>Longueur&nbsp;: \{nbPages\(data\.pages\)\}\. \{phraseLongueur\(data\)\} \{phraseNotes\(data\)\}<\/p>\}/)
 })
 
 test('les champs lus ici sont ceux que le serveur envoie', () => {
   const schemas = lire('../backend/schemas/export.py')
   const champs = (classe: string) => [...(schemas.split(`class ${classe}(BaseModel):`)[1] ?? '').split('\nclass ')[0].matchAll(/^ {4}(\w+):/gm)].map((m) => m[1])
   assert.deepEqual(champs('LongueurMemoire'), Object.keys(longueur()))
+  assert.deepEqual(champs('NoteAPart'), Object.keys(NOTE))
   assert.deepEqual(champs('LimitePages'), Object.keys(limite()))
   assert.deepEqual(champs('CaracteresImposes'), Object.keys(ARIAL))
   assert.deepEqual(champs('SourceLimite'), Object.keys(RC).filter((c) => c !== 'type'))

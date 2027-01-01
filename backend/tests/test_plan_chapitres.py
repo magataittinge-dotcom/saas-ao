@@ -96,6 +96,10 @@ def _gardees(plan):
     ("Durée des travaux", ["partie_c.delai"]),
     ("Préparation des supports", []), ("Préparation superficielle des sols", []), ("Préparation du chantier", ["partie_b.demarrage"]),
     ("La période de préparation", ["partie_b.demarrage"]),
+    ("Pertinence de matériaux ou procédés à faible impact environnemental", ["partie_a.fournisseurs", "partie_c.mesures_environnementales"]),
+    ("Exécution des travaux dans le respect de l'environnement", ["partie_c.mesures_environnementales"]),
+    ("Procédés d'exécution", ["partie_c.methodologie"]), ("Exécution des travaux", ["partie_c.methodologie"]),
+    ("Garantie des fournitures", ["partie_a.fournisseurs"]), ("Garantie de parfait achèvement", ["partie_c.gpa"]),
 ])
 def test_de_quoi_parle_une_rubrique(titre, cles):
     assert [s.principale for s in sujets(titre)] == cles
@@ -554,6 +558,29 @@ def test_ce_qui_donne_le_plan_du_plus_imperatif_au_moins():
 def test_quand_les_criteres_notes_font_le_plan(criteres, plan):
     liste = pc.liste_des_notes(criteres)
     assert liste["plan"] is plan and (pc.liste_du_plan([liste]) is liste) is plan
+
+
+def test_les_points_ecrits_entre_parentheses_font_les_parties_du_chapitre():
+    """Un règlement de voirie (30e dossier joué) : le sous-critère à 15 points dit ce que l'acheteur y cherche."""
+    note = ("Organisation du programme de travaux (reconnaissance du chantier et reportage photographique, identification des contraintes, "
+            "méthodologie, planning prévisionnel…)")
+    criteres = _notes("Moyens humains et matériel", note, "Gestion des déchets")
+    plan = pc.proposer(criteres, [pc.liste_des_notes(criteres)])
+    chapitres = dict(_gardees(plan))
+    assert [t for _c, t in chapitres["Organisation du programme de travaux"]] == [
+        "Reconnaissance du chantier et reportage photographique", "Identification des contraintes", "Méthodologie", "Planning prévisionnel"]
+    vue = pm.vue(plan, criteres, parties_des_listes([pc.liste_des_notes(criteres)]), None)
+    assert vue["a_couvrir"] == [] and vue["resume"]["sous_criteres_servis"] == 3
+
+
+@pytest.mark.parametrize("note", [
+    "Gestion des nuisances (riverains, commerces, écoles)",                               # des exemples, pas des parties
+    "Moyens humains et matériels (encadrement, 2 équipes de 4, engins)",                  # un nombre : une consigne
+    "Méthodologie (modes opératoires, planning)", "Méthodologie et planning",
+    "Organisation (méthodologie, planning, moyens que l'entreprise affecte au chantier et manière dont elle les fait varier d'une phase à l'autre)",   # une phrase
+])
+def test_une_parenthese_qui_precise_un_mot_ne_fait_pas_de_parties(note):
+    assert [p["sous"] for p in pc.liste_des_notes(_notes(note))["parties"]] == [[]]
 
 
 def test_les_memes_mots_sous_deux_criteres_font_deux_chapitres():

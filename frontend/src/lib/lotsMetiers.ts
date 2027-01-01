@@ -4,7 +4,7 @@
 import type { LotOption } from '@/types'
 
 const MOTS_PAR_METIER: Record<string, RegExp> = {
-  gros_oeuvre: /gros.?(?:œ|oe)uvre|ma[cç]onnerie|b[ée]ton|fondation|terrassement|structure/i,
+  gros_oeuvre: /gros.?(?:œ|oe)uvre|ma[cç]onnerie|b[ée]ton|fondation|structure|^(?!.*(?:voirie|\bvrd\b|r[ée]seau)).*terrassement/i,
   cvc: /chauffage|ventilation|climatisation|\bcvc\b|g[ée]nie climatique|thermique/i,
   cfo_cfa: /courants? faibles?|\bcfa\b|t[ée]l[ée]com|r[ée]seaux? informatiques?|s[ée]curit[ée] incendie/i,
   menuiseries: /menuiser|vitrerie|huisserie|fen[êe]tre|porte/i,
@@ -13,7 +13,7 @@ const MOTS_PAR_METIER: Record<string, RegExp> = {
   plomberie: /plomberie|sanitaire/i,
   electricite: /[ée]lectricit[ée]|courants? forts?|\bcfo\b/i,
   couverture: /charpente|couverture|zinguerie|toiture/i,
-  vrd: /\bvrd\b|voirie|r[ée]seaux divers|am[ée]nagements? ext[ée]rieurs?/i,
+  vrd: /\bvrd\b|voirie|terrassement|assainissement|enrob[ée]|r[ée]seaux? (?:divers|humides?)|r[ée]seaux?\b.*\beaux?\b|\baep\b|am[ée]nagements? ext[ée]rieurs?/i,
   demolition: /d[ée]molition|d[ée]samiantage|d[ée]construction|curage/i,
   etancheite: /[ée]tanch[ée]it[ée]/i,
   carrelage: /carrelage|rev[êe]tements? (?:de sols?|souples?)|sols? (?:durs?|souples?)|parquet|fa[ïi]ence/i,

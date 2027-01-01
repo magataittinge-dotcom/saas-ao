@@ -40,7 +40,7 @@ def test_un_outil_de_tous_les_metiers_reste():
     ("Installation de chantier et protection du site", []), ("Toiture-terrasse", [COUVERTURE]),
     # Un trait d'union, une ligature, un sigle à points, un pluriel.
     ("GROS-ŒUVRE", [GROS_OEUVRE]), ("Gros œuvre", [GROS_OEUVRE]), ("Reprise en sous-œuvre", [GROS_OEUVRE]), ("V.R.D.", [VRD]), ("I.T.E.", [FACADES]),
-    ("Réseaux divers", [VRD]), ("SOLS SOUPLES", [PEINTURE]), ("C.V.C.", [PLOMBERIE]), ("Fenêtres et volets", [MENUISERIES]),
+    ("Réseaux divers", [VRD]), ("Réseaux : eau potable - eaux usées - eaux pluviales", [VRD]), ("Réseaux d'eaux usées", [VRD]), ("Lot 2 - AEP", [VRD]), ("Réseau de chauffage", [PLOMBERIE]), ("SOLS SOUPLES", [PEINTURE]), ("C.V.C.", [PLOMBERIE]), ("Fenêtres et volets", [MENUISERIES]),
     ("Enduits extérieurs", [FACADES]), ("Enduits intérieurs", [PEINTURE]),
     # Les mots les plus longs l'emportent à la même place.
     ("Revêtement de façade", [FACADES]), ("Revêtements muraux", [PEINTURE]), ("Revêtement de chaussée", [VRD]),

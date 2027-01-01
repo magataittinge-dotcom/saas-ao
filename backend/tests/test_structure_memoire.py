@@ -151,10 +151,15 @@ def test_le_word_suit_les_chapitres_les_numeros_et_les_titres_de_l_acheteur():
         (1, "1. Moyens humains et matériels"),
         (2, "1.1 Équipe dédiée au chantier"), (2, "1.2 Matériel mis à disposition"),
         (1, "2. Méthodologie d'exécution"),             # une seule partie, sous le même titre : pas de sous-titre qui le répète
-        (2, "Préparation"),                             # un intertitre du texte vient droit dessous
+        (3, "Préparation"),                             # un intertitre du texte : sans numéro, il ne prend pas le rang de « 1.1 » au sommaire
         (1, "4. Délais et qualité"),                    # son cadre passe de 2 à 4 : ses numéros restent
         (2, "4.1 Délais"), (2, "4.2 Autocontrôles"),
     ]
+
+
+def test_sans_aucune_partie_numerotee_les_intertitres_font_le_sommaire():
+    contenu = _contenu(_plan={"parties": sm.numeroter(_parties()[2:3], NUMEROS)})
+    assert _titres_word(contenu) == [(1, "Préambule"), (1, "2. Méthodologie d'exécution"), (2, "Préparation")]
 
 
 def test_l_introduction_d_un_chapitre_a_plusieurs_parties_garde_ses_intertitres_sous_elle():

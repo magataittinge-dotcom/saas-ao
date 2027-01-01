@@ -76,7 +76,7 @@ _MATERIEL = re.compile(r"^(?:marques?|references?|modeles?|types?|fabricants?)(?
 _A_L_ENTREPRISE = re.compile(r"\ba (?:completer|remplir|renseigner|preciser|indiquer) par (?:l (?:entreprise|entrepreneur)|le (?:candidat|soumissionnaire|fournisseur|titulaire))\b")
 _ERREUR = re.compile(r"#\S.*|Err\s?:\s?\d+")
 _SOMME_ECRITE = re.compile(r"\d\s*(?:€|eur)", re.IGNORECASE)                  # « [Non totalisé] 270.60 € »
-_PAS_UNE_UNITE = re.compile(r"\b(?:signature|cachet|signe|bon pour|lu et approuve|fait a|recapitulati\w*|a reporter|report)\b")
+_PAS_UNE_UNITE = re.compile(r"\b(?:signature|cachet|signe|bon pour|[lv]u et (?:approuve|accepte|verifie)|fait a|recapitulati\w*|a reporter|report)\b|^(?:le|date|fait|nom)\b[\s.:_…]*$")
 _NOMBRE_ECRIT = re.compile(r"[-+]?\d[\d\s.,]*(?=\s*(?:€|eur|h\.?\s?t\b|/|$))", re.IGNORECASE)
 
 

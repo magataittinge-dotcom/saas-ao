@@ -847,3 +847,13 @@ def test_le_total_d_une_option_se_compare_aux_seules_options(controle):
     """La formule de l'acheteur y ajoutait le prix unitaire : la somme donnée en face est celle de l'option, sans rien de la base."""
     assert [w.replace("\u00a0", " ") for w in controle(_sous_le_prix_unitaire(605))["warnings"]] == [
         "Ligne 17 : le total affiché (605,00 €) n'est pas la somme de ses lignes (550,00 €)"]
+
+
+@pytest.mark.parametrize("bas", [
+    [[None, "Vu et accepté", "Lu et accepté"], [None, "Le          ", "Le          "]], [[None, "L'entreprise", "Date :"], [None, "Le maître d'ouvrage", "Lu et vérifié"]]])
+def test_le_bas_d_un_bordereau_ou_l_on_signe_n_est_pas_a_chiffrer(controle, bas):
+    """Le cartouche de signature tient dans la colonne des unités : ses deux lignes passaient pour « sans prix » sur un bordereau bien rempli."""
+    bordereau = [["N° Prix", "Désignation", "Unité", "Prix H.T. en €"], ["A001", "INSTALLATION DE CHANTIER"], [None, None, "LE FORFAIT", 2500],
+                 ["A002", "SCIAGE DE REVÊTEMENT"], [None, None, "LE METRE", 4.5], ["A003", "ENGAZONNEMENT"], [None, None, "L'ARE", 60]]
+    rapport = controle([*bordereau, *bas])
+    assert (rapport["warnings"], rapport["nb_lignes"]) == ([], 3)

@@ -871,6 +871,11 @@ def a_un_contenu(content_json: dict[str, Any], section: Section, visuels: Sequen
     return bool(texte_de(content_json, section)) or any(v.section == (section.partie, section.cle) for v in visuels)
 
 
+def _parties_numerotees(content_json: dict[str, Any]) -> bool:
+    """Un chapitre de l'acheteur a ses parties, « 2.1 », au sommaire : les intertitres d'un autre, qui n'en a pas, n'y prennent pas leur rang."""
+    return any(s.intitule for chapitre in chapitres_du_memoire(content_json) if not chapitre.habituel for s in chapitre.sections)
+
+
 def derouler_section(content_json: dict[str, Any], chapitre: Chapitre, section: Section, *, carte: bool, visuels: Sequence,
                      avec_titre: bool = True, avec_numero: bool = True) -> Iterator:
     """Le titre d'une section, son texte, ses visuels. Rien si elle n'a ni texte ni visuel."""
@@ -885,7 +890,7 @@ def derouler_section(content_json: dict[str, Any], chapitre: Chapitre, section: 
         yield titre_imprime(2, section.intitule if avec_numero else section.intitule.partition(" ")[2])
     avec_carte = carte and section.cle == PARTIE_DE_LA_CARTE
     yield from _blocs_du_texte(retirer_gabarits(text, ses_visuels), section.intitule or "", chapitre.titre, carte=avec_carte,
-                               niveau_base=2 if section.intitule or len(chapitre.sections) > 1 else 1)
+                               niveau_base=2 if section.intitule or len(chapitre.sections) > 1 or _parties_numerotees(content_json) else 1)
     if avec_carte:
         yield CARTE
     yield from ses_visuels
