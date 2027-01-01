@@ -1,8 +1,8 @@
 """
 Skill loader — reads backend/ai_skills/ SKILL.md files and injects them into backend prompts.
 
-backend/ai_skills/ holds the *product* domain-knowledge skills (DCE analysis, mémoire
-generation references). They were relocated here from .claude/skills/ (which is gitignored
+backend/ai_skills/ holds the *product* domain-knowledge skills read when a mémoire is written. The
+analysis reads none: its whole instruction is in services/ai/prompts.py. They were relocated here from .claude/skills/ (which is gitignored
 and therefore not deployed) so the enrichment actually ships with the backend.
 """
 
@@ -46,37 +46,3 @@ def load_skill_reference(skill_name: str, ref_filename: str) -> str:
     if not ref_path.is_file():
         return ""
     return ref_path.read_text(encoding="utf-8")
-
-
-@functools.lru_cache(maxsize=64)
-def load_skill_section(skill_name: str, section_header: str) -> str:
-    """Extract a specific markdown section from a skill by header match.
-
-    Finds a heading (any level) containing *section_header* (case-insensitive)
-    and returns everything until the next heading at the same or higher level.
-    """
-    full = load_skill(skill_name)
-    if not full:
-        return ""
-
-    lines = full.split("\n")
-    header_lower = section_header.lower()
-
-    capturing = False
-    capture_level = 0
-    result_lines: list[str] = []
-
-    for line in lines:
-        if line.startswith("#"):
-            level = len(line) - len(line.lstrip("#"))
-            if capturing and level <= capture_level:
-                break  # next section at same or higher level
-            if not capturing and header_lower in line.lower():
-                capturing = True
-                capture_level = level
-            if capturing:
-                result_lines.append(line)
-        elif capturing:
-            result_lines.append(line)
-
-    return "\n".join(result_lines).strip()

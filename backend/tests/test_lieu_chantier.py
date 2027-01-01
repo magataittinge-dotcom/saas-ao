@@ -140,11 +140,8 @@ def test_legende_cite_la_source_du_chantier():
 
 
 def test_prompt_d_analyse_demande_le_lieu_sourcé_sans_appel_payant():
-    for prompt in (prompts.DCE_PASS1_SYSTEM, prompts.DCE_ANALYSIS_SYSTEM):
-        assert '"lieu_execution"' in prompt
-        assert '"document": "RC" | "CCAP"' in prompt
-        assert "extrait" in prompt
     regle = prompts.DCE_PASS1_SYSTEM
+    assert '"lieu_execution"' in regle and '"document": "RC" | "CCAP"' in regle and "extrait" in regle
     assert "UNIQUEMENT si le RC ou le CCAP donne explicitement" in regle
     assert "Jamais déduit" in regle and "null" in regle
     # la passe technique ne l'extrait pas

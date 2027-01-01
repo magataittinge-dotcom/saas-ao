@@ -24,14 +24,13 @@ FAUX = re.compile(
 )
 
 
-@pytest.mark.parametrize("nom", ["DCE_ANALYSIS_SYSTEM", "DCE_PASS1_SYSTEM"])
+@pytest.mark.parametrize("nom", ["DCE_PASS1_SYSTEM", "DCE_PASS2_SYSTEM"])
 def test_aucune_signature_imposee_par_defaut(nom):
     texte = getattr(prompts, nom)
     assert not FAUX.findall(texte), FAUX.findall(texte)
 
 
-@pytest.mark.parametrize("nom", ["DCE_ANALYSIS_SYSTEM", "DCE_PASS1_SYSTEM"])
-def test_la_vraie_regle_est_dite(nom):
-    texte = getattr(prompts, nom)
+def test_la_vraie_regle_est_dite():
+    texte = prompts.DCE_PASS1_SYSTEM
     assert "se signe à l'attribution" in texte
     assert "sauf si le RC" in texte

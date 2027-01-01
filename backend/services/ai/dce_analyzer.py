@@ -3,7 +3,7 @@
 Orchestre l'analyse IA (modèles des rôles d'analyse) du DCE : classification des pièces, extraction
 des exigences administratives/techniques/critères, détection des pièges, synthèse.
 Applique le chunking anti-troncature (CCAP/CCTP entiers + dedup) pour ne pas amputer
-les gros documents. Skills domaine chargés depuis `ai_skills/` via `skill_loader`.
+les gros documents. Les consignes tiennent toutes dans `prompts.py` : aucun référentiel ne s'y ajoute.
 """
 import re
 import asyncio
@@ -17,11 +17,9 @@ from config import get_settings
 from services.jetons import transmettre  # la collecte des jetons suit les fils (S-01)
 from services import garde_cout  # 1c — plafond de coût du run, vérifié avant chaque appel
 from services.additifs import lire_entete
-from services.corps_metier import en_mots, un_de
 from schemas.compliance import RequirementFromAI
 from schemas.marche import chiffre, criteres_lus, faits_lus
-from .prompts import DCE_ANALYSIS_SYSTEM, DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
-from services.skill_loader import load_skill, load_skill_section
+from .prompts import DCE_PASS1_SYSTEM, DCE_PASS2_SYSTEM
 from services.ai import appels
 from services.ai.redites import sans_redites
 from services.journaux import mot_cle, motif
@@ -64,85 +62,6 @@ class ClaudeAuthenticationError(Exception):
     """B9 — clé API refusée (révoquée, invalide), sans SYNORIX_ANALYSE_DEMO :
     l'analyse échoue proprement et l'unité est rendue. Jamais de jeu de
     démonstration renvoyé comme une vraie analyse."""
-
-# ── Mapping lot keywords → DTU section headers in normes-dtu-btp ────────────
-_DTU_SECTION_KEYWORDS: list[tuple[re.Pattern[str], str]] = [
-    (un_de("facade", "ravalement", "bardage", "enduit ext*"), "Façades / Ravalement"),
-    (un_de("ite", "isolation ext*", "isolation thermique"), "Isolation thermique / ITE"),
-    (un_de("gros oeuvre", "maconnerie", "beton", "fondation", "structure"), "Gros œuvre / Maçonnerie"),
-    (un_de("peinture", "revetement", "sol souple", "papier peint", "enduit int*", "carrelage"), "Peinture / Revêtements"),
-    (un_de("electricite", "electrique", "courant", "cfo", "cfa"), "Électricité"),
-    (un_de("vrd", "voirie", "assainissement", "reseau divers", "enrobe", "terrassement"), "VRD"),
-    (un_de("plomberie", "sanitaire"), "Plomberie / Sanitaire"),
-    (un_de("chauffage", "cvc", "ventilation", "climatisation"), "Chauffage / Climatisation"),
-    (un_de("etancheite", "couverture", "toiture", "terrasse"), "Couverture"),
-    (un_de("menuiserie", "fenetre", "porte ext*", "baie", "volet", "fermeture"), "Menuiserie / Fermeture"),
-    (un_de("charpente", "bois"), "Charpente / Structure bois"),
-    (un_de("platrerie", "cloison", "placo*", "platre"), "Plâtrerie / Cloisons"),
-]
-
-# Skills always loaded for DCE analysis
-_ALWAYS_LOAD_DCE = ["analyse-dce-expert", "reglementation-marches-publics", "pieges-dce-detecteur"]
-
-
-def _build_dce_skills(selected_lot_name: str | None = None) -> tuple[str, list[str]]:
-    """Build DCE skills supplement per-call, loading only relevant DTU sections.
-
-    Returns (combined_text, list_of_skill_names_loaded).
-    """
-    skills_loaded: list[str] = []
-    parts: list[str] = []
-
-    # Always load core skills
-    for name in _ALWAYS_LOAD_DCE:
-        content = load_skill(name)
-        if content:
-            parts.append(f"━━━ RÉFÉRENTIEL : {name} ━━━\n{content}")
-            skills_loaded.append(name)
-
-    # Conditionally load normes-dtu-btp sections matching the lot
-    if selected_lot_name:
-        lot = en_mots(selected_lot_name)
-        dtu_sections: list[str] = []
-        matched_names: list[str] = []
-        seen: set[str] = set()
-        for keywords, section_header in _DTU_SECTION_KEYWORDS:
-            if section_header in seen:
-                continue
-            if keywords.search(lot):
-                section = load_skill_section("normes-dtu-btp", section_header)
-                if section:
-                    dtu_sections.append(section)
-                    matched_names.append(section_header)
-                    seen.add(section_header)
-
-        # Always include transversal regulations when loading partial DTU
-        transversal = load_skill_section("normes-dtu-btp", "Réglementation transversale")
-        if transversal:
-            dtu_sections.append(transversal)
-
-        if dtu_sections:
-            dtu_text = "\n\n".join(dtu_sections)
-            parts.append(f"━━━ RÉFÉRENTIEL : normes-dtu-btp (sections pertinentes) ━━━\n{dtu_text}")
-            skills_loaded.append(f"normes-dtu-btp[{', '.join(matched_names)}]")
-        else:
-            # No match found → load full DTU as fallback
-            content = load_skill("normes-dtu-btp")
-            if content:
-                parts.append(f"━━━ RÉFÉRENTIEL : normes-dtu-btp ━━━\n{content}")
-                skills_loaded.append("normes-dtu-btp")
-    else:
-        # No lot specified → load full DTU
-        content = load_skill("normes-dtu-btp")
-        if content:
-            parts.append(f"━━━ RÉFÉRENTIEL : normes-dtu-btp ━━━\n{content}")
-            skills_loaded.append("normes-dtu-btp")
-
-    combined = "\n\n".join(parts)
-    total_chars = len(combined)
-    logger.info(f"Skills chargés : {skills_loaded} — {total_chars:,} chars")
-    print(f"[DCE Analyzer] Skills chargés : {skills_loaded} — {total_chars:,} chars", flush=True)
-    return combined, skills_loaded
 
 _PLACEHOLDER_KEY = "sk-ant-placeholder"
 
@@ -436,7 +355,6 @@ class DCEAnalyzer:
         pass1_text: str,
         pass2_text: str | None,
         lot_header: str = "",
-        selected_lot_name: str | None = None,
         on_pass1_done: callable = None,
         on_pass1_results: callable = None,  # reçoit le dict passe 1 (persistance fil de l'eau)
         project_id: str | None = None,
@@ -446,13 +364,10 @@ class DCEAnalyzer:
         if self._demo_mode:
             return _DEMO_RESULT
 
-        # Build skills supplement once for both passes (context-aware)
-        skills_ref, _ = _build_dce_skills(selected_lot_name)
-
         # ── Pass 1: RC + CCAP (administrative) — chunké si volumineux ────────
         result1 = await asyncio.to_thread(
             self._run_pass_chunked, pass1_text, DCE_PASS1_SYSTEM, "passe1-admin",
-            skills_ref, project_id, lot_header, "Analyse des pièces administratives",
+            project_id, lot_header, "Analyse des pièces administratives",
         )
 
         # Notify caller that pass 1 is done (for progress tracking +
@@ -470,7 +385,7 @@ class DCEAnalyzer:
         if pass2_text:
             result2 = await asyncio.to_thread(
                 self._run_pass_chunked, pass2_text, DCE_PASS2_SYSTEM, "passe2-technique",
-                skills_ref, project_id, lot_header, "Analyse des pièces techniques",
+                project_id, lot_header, "Analyse des pièces techniques",
                 role=ROLE_PASSE_2,
             )
 
@@ -479,7 +394,7 @@ class DCEAnalyzer:
         partial = result1.get("partial_analysis") or result2.get("partial_analysis")
 
         if len(reqs) < 15 and len(reqs) > 0:
-            logger.warning(f"Seulement {len(reqs)} exigences au total (attendu 40-80+)")
+            logger.warning(f"Seulement {len(reqs)} exigences au total")
             print(f"[DCE Analyzer] ⚠ Faible nombre d'exigences total: {len(reqs)}", flush=True)
 
         p1_count = len(result1.get("requirements", []))
@@ -512,7 +427,6 @@ class DCEAnalyzer:
         pass_text: str,
         system_prompt: str,
         label: str,
-        skills_ref: str = "",
         project_id: str | None = None,
         lot_header: str = "",
         detail_label: str = "Analyse",
@@ -527,8 +441,8 @@ class DCEAnalyzer:
         Corrige la troncature : 100 % de chaque document est analysé, sans perte
         silencieuse. Si > 1 tranche, un avertissement est loggé et le nombre de
         tranches est remonté (`chunked_passes`). Synchrone — exécuté dans un
-        thread par l'appelant (préserve le prompt caching : system + skills
-        identiques sur chaque tranche → cache hit).
+        thread par l'appelant (préserve le prompt caching : la consigne est
+        la même sur chaque tranche → cache hit).
         """
         call_texts = _build_call_texts(pass_text)
         if not call_texts:
@@ -566,10 +480,10 @@ class DCEAnalyzer:
             # Pièces communes (entete_apres) : document en premier, en cache,
             # l'en-tête du lot après ; sinon l'en-tête précède, comme avant.
             if entete_apres:
-                lu = self._sync_call(texte, system_prompt, etiquette, skills_ref,
+                lu = self._sync_call(texte, system_prompt, etiquette,
                                      project_id, progress_cb=cb, suffixe=lot_header, role=role)
             else:
-                lu = self._sync_call(lot_header + texte, system_prompt, etiquette, skills_ref,
+                lu = self._sync_call(lot_header + texte, system_prompt, etiquette,
                                      project_id, progress_cb=cb, role=role)
             if lu.get("partial_analysis"):
                 a_verifier.add(_piece_de(texte))
@@ -589,7 +503,7 @@ class DCEAnalyzer:
             print(f"[DCE Analyzer] [{label}] CHUNKING : {n} tranches", flush=True)
 
         # ── Parallélisation cache-friendly : la 1re tranche part SEULE
-        # (elle écrit le prompt cache system+skills), les suivantes en
+        # (elle écrit la consigne en cache), les suivantes en
         # parallèle borné (3) profitent du cache_read. Le chunking
         # anti-troncature est INTACT : mêmes tranches, même dédup.
         subs: dict[int, dict] = {}
@@ -645,36 +559,6 @@ class DCEAnalyzer:
             result["partial_analysis"] = True
         return result
 
-    # ── Legacy single-pass (kept for compatibility) ──────────────────────────
-
-    async def extract_full_analysis(self, dce_text: str) -> dict:
-        if self._demo_mode:
-            return _DEMO_RESULT
-
-        max_chars = 60_000
-        if len(dce_text) > max_chars:
-            dce_text = dce_text[:max_chars] + "\n\n[Document tronqué pour analyse]"
-
-        skills_ref, _ = _build_dce_skills()  # no lot → full DTU
-        print(f"[DCE Analyzer] Envoi à Claude (single-pass): {len(dce_text)} chars", flush=True)
-        return await asyncio.to_thread(
-            self._sync_call, dce_text, DCE_ANALYSIS_SYSTEM, "single-pass", skills_ref
-        )
-
-    # ── Token guard ────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _guard_tokens(text: str, label: str, max_tokens: int = 150_000) -> str:
-        """Log estimated tokens and truncate if over limit."""
-        est = len(text) // 4
-        print(f"[DCE Analyzer] {label}: ~{est:,} tokens estimés ({len(text):,} chars)", flush=True)
-        max_chars = max_tokens * 4
-        if len(text) > max_chars:
-            logger.warning(f"[{label}] Texte trop long ({est:,} tokens), troncature à {max_tokens:,} tokens")
-            print(f"[DCE Analyzer] ⚠ {label}: troncature {len(text):,} → {max_chars:,} chars", flush=True)
-            text = text[:max_chars] + "\n\n[Document tronqué pour respecter la limite de tokens]"
-        return text
-
     # ── Core sync call with retries ──────────────────────────────────────────
 
     def _sync_call(
@@ -682,7 +566,6 @@ class DCEAnalyzer:
         dce_text: str,
         system_prompt: str,
         label: str = "",
-        skills_ref: str = "",
         project_id: str | None = None,
         progress_cb=None,  # ratio 0-1 par tranche (agrégé par _run_pass_chunked)
         suffixe: str = "",  # en-tête du lot APRÈS le document (pièces communes, en cache)
@@ -691,27 +574,9 @@ class DCEAnalyzer:
         """L'appel au modèle pour une tranche, et ce qu'elle demande, à la forme demandée. Synchrone : joué dans un fil.
 
         Le flux garde la connexion vivante (un octet toutes les ~100 ms : pas de coupure NAT sous WSL2) et donne l'avancement
-        réel ; les essais, le modèle de secours et le journal des jetons sont ceux de `services/ai/appels.py`. Le prompt système
-        et les référentiels sont en cache : les tranches suivantes de la même passe les relisent au dixième du prix."""
-        system_blocks: list[dict] = [{"type": "text", "text": system_prompt}]
-        if skills_ref:
-            system_blocks.append({
-                "type": "text",
-                "text": (
-                    "━━━ RÉFÉRENTIELS COMPLÉMENTAIRES (expertise BTP) ━━━\n"
-                    "Utilise ces référentiels pour enrichir ton analyse — "
-                    "ils contiennent les normes DTU exactes, la réglementation "
-                    "marchés publics 2026, et les bonnes pratiques d'extraction "
-                    "d'exigences DCE.\n\n"
-                    f"{skills_ref}"
-                ),
-                "cache_control": {"type": "ephemeral"},
-            })
-        else:
-            system_blocks[-1] = {
-                **system_blocks[-1],
-                "cache_control": {"type": "ephemeral"},
-            }
+        réel ; les essais, le modèle de secours et le journal des jetons sont ceux de `services/ai/appels.py`. La consigne
+        est en cache : les tranches suivantes de la même passe la relisent au dixième du prix."""
+        consigne_systeme = [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]
 
         def avancer(recus: int) -> None:
             ratio = min(recus / CARACTERES_D_UNE_REPONSE, 0.99)
@@ -726,7 +591,7 @@ class DCEAnalyzer:
         try:
             # 1c — la garde de coût passe avant chaque essai ; `CoutMaxDepasse` remonte telle quelle et arrête le run entier.
             reponse = appels.en_flux(
-                self.client, role, systeme=system_blocks, message=_contenu_utilisateur(dce_text, suffixe),
+                self.client, role, systeme=consigne_systeme, message=_contenu_utilisateur(dce_text, suffixe),
                 sortie=SORTIE_MAX, etape=label, temperature=0, avant_essai=garde_cout.verifier, au_fil=avancer,
                 lisible=lambda texte: bool(_DEMANDES & appels.objet_json(texte).keys()))
         except anthropic.AuthenticationError as e:
