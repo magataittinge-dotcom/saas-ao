@@ -360,6 +360,24 @@ def test_tout_devis_n_est_pas_le_prix_de_l_offre(piece):
     assert [l.canonical_type for l in plan_checklist([_demande("devis", piece)]).lines] == ["autre"]
 
 
+def test_le_planning_a_rendre_signe_a_son_fichier_et_le_dit():
+    """Dix points sur cent à « la transmission du planning d'exécution signé » : l'analyse le range dans le mémoire, l'acte d'engagement l'annexe."""
+    signe = _demande("signé", _piece("memoire_technique", "Planning d'exécution signé par l'entreprise"), extrait="- Transmission du planning d’exécution signé par l’entreprise")
+    annexe = _demande("annexe", _piece("planning", "Planning prévisionnel d'exécution"), extrait="- Planning prévisionnel d'exécution ;")
+    for demandes in ([signe], [signe, annexe], [annexe, signe]):
+        [ligne] = plan_checklist(demandes).lines
+        assert (ligne.canonical_type, ligne.group, ligne.source_excerpt) == ("planning", "synorix", signe.source_excerpt)
+    dedans = _demande("dedans", _piece("memoire_technique", "Planning d'exécution"), extrait="Le mémoire technique, comprenant le planning d'exécution")
+    assert [l.canonical_type for l in plan_checklist([dedans]).lines] == ["memoire_technique"]
+
+
+def test_la_demande_signee_du_meme_tableau_se_lit():
+    sans, signee = _demande("RC", _piece("dpgf", "DPGF"), extrait="La DPGF complétée"), _demande("CCTP", _piece("dpgf", "DPGF"), extrait="Le cadre de DPGF complété et signé")
+    plus_tard = _demande("CCAP", _piece("dpgf", "DPGF", quand="attribution"), extrait="La DPGF signée")
+    assert [l.source_excerpt for l in plan_checklist([sans, signee]).lines] == [l.source_excerpt for l in plan_checklist([signee, sans]).lines] == [signee.source_excerpt]
+    assert [l.source_excerpt for l in plan_checklist([sans, plus_tard]).lines] == [sans.source_excerpt]
+
+
 def test_la_liste_des_salaries_etrangers_n_est_demandee_qu_une_fois():
     noms = ("Liste nominative des salariés étrangers", "Liste nominative des salariés étrangers soumis à autorisation de travail",
             "Liste des travailleurs étrangers prévue à l'article D. 8254-2 du code du travail")

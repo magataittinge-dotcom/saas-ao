@@ -40,7 +40,7 @@ from services import mots_cles, notes_remises
 from services import pieces_demandees as demandees
 from services.cahiers_acheteur import CAHIER, a_signer, types_demandes
 from services.notes_remises import EXTRAIT
-from services.signature_demandee import extrait_exige_signature
+from services.signature_demandee import a_rendre_signee, extrait_exige_signature
 from services.texte_libre import abreger
 
 logger = logging.getLogger(__name__)
@@ -313,6 +313,8 @@ def classer(exigence) -> Classification:
         type_ = "dpgf"                                  # « La décomposition détaillée du prix global et forfaitaire ou devis »
     if type_ == "autre":
         type_ = next((code for code, motif in _ASSURANCES_NOMMEES if motif.fullmatch(_norm(piece.get("nom")))), type_)
+    if type_ == _MEMOIRE and _NOM_DU_PLANNING.match(_norm(piece.get("nom"))) and a_rendre_signee(_PLANNING, getattr(exigence, "source_excerpt", None)):
+        type_ = _PLANNING                               # « Transmission du planning d'exécution signé » : pour le signer, il lui faut son fichier
     groupe, libelle = PIECES.get(type_, ("fournir", ""))
     if not libelle or type_ == _QUALIFICATION:
         nom = piece.get("nom") or libelle or abreger(texte, demandees.NOM_MAX)
@@ -711,11 +713,16 @@ def _absorber(ligne: ChecklistLine, autre: ChecklistLine) -> None:
     if autre.rang < ligne.rang:
         ligne.quand, ligne.si, ligne.text = autre.quand, autre.si, autre.text
         ligne.label = autre.label if ligne.canonical_type == CAHIER else ligne.label
-    elif ligne.source_excerpt:
+    elif ligne.source_excerpt and (ligne.rang < autre.rang or not _a_signer(autre) or _a_signer(ligne)):
         return
     if autre.source_excerpt:
         ligne.source_excerpt, ligne.source_exigence_id = autre.source_excerpt, autre.source_exigence_id
         ligne.source_document, ligne.source_page = autre.source_document, autre.source_page
+
+
+def _a_signer(ligne: ChecklistLine) -> bool:
+    """« Le planning d'exécution signé par l'entreprise » à une page, « le planning » à une autre : c'est la première qui le dit tout entier."""
+    return any(a_rendre_signee(type_, ligne.source_excerpt) for type_ in (ligne.canonical_type, f"{ligne.canonical_type}_template"))
 
 
 def _noms_des_certificats(deja: str, autre: str) -> str:
