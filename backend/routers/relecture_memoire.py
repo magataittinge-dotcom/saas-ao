@@ -98,6 +98,7 @@ def relire_mon_memoire(
         dtu_autorises=regle.numeros(),
         depassement=longueur["depassement"],
         source_limite=_source_limite(longueur["limite_pages"]),
+        notes_trop_longues=[(note["depassement"], _source_limite(note["limite"])) for note in longueur["notes"] if note["depassement"]],
         raison_sociale_vide=not nom_entreprise_effectif(org, db),
     )
     corps = {**relecture.en_dict(), **LongueurMemoire(**longueur).model_dump()}

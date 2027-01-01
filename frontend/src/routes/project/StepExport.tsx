@@ -32,7 +32,7 @@ import { estTableauDePrix } from '@/components/project/LigneARemplir'
 import { ecartsDeMontant } from '@/components/project/ControleTableau'
 import TableauxDePrix from '@/components/project/TableauxDePrix'
 import { enregistrerFichier, seLitDansUnOnglet } from '@/lib/fichierPiece'
-import { nbPages, type LongueurMemoire } from '@/lib/longueurMemoire'
+import { depassements, nbPages, type LongueurMemoire } from '@/lib/longueurMemoire'
 import { cadreAVerifier, lectureCadre, type CadreAcheteur } from '@/lib/cadreAcheteur'
 import { LigneCadre } from '@/components/memoire/LigneCadre'
 import { libellePassagesACompleter } from '@/lib/passagesACompleter'
@@ -374,7 +374,7 @@ export default function StepExport({ project }: Props) {
   ))
 
   // ── Barre du bas : l'état du dossier ; au téléphone, l'action de l'écran (au pouce).
-  const resteDuMemoire = mem ? [passages && 'à compléter', mem.depassement && 'à resserrer'].filter(Boolean).join(' et ') : 'à rédiger'
+  const resteDuMemoire = mem ? [passages && 'à compléter', depassements(mem).length > 0 && 'à resserrer'].filter(Boolean).join(' et ') : 'à rédiger'
   const etatDossier = ligneEtatDossier({ pieces: comptes, tableaux, memoire: resteDuMemoire })
   const bottomBar = (
     <BarreEtape className="justify-between gap-3">
@@ -486,7 +486,7 @@ export default function StepExport({ project }: Props) {
                     {pages}, {mem.sections_count} sections · rédigé le {jourCourtParis(mem.generated_at)}
                   </p>
                   {passages && <EtatElement etat="a-verifier" texte={passages} className="mt-1.5" />}
-                  {mem.depassement && <EtatElement etat="a-verifier" texte={mem.depassement} className="mt-1.5" />}
+                  {depassements(mem).map((dit) => <EtatElement key={dit} etat="a-verifier" texte={dit} className="mt-1.5" />)}
                   {!resteDuMemoire && !cadreAVerifier(cadre) && <EtatElement etat="pret" className="mt-1.5" />}
                   <LigneCadre requete={requeteCadre} onChoisir={choisirMiseEnPage} enCours={miseEnPageEnCours} />
                   {memoireASigner && <p className="mt-1.5 text-sm text-fg-2">{memoireASigner}</p>}

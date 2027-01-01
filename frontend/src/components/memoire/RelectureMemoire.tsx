@@ -18,7 +18,7 @@ import PropositionParagraphe, { type EtatProposition } from '@/components/memoir
 import { annoncer } from '@/components/ui/toast'
 import { detailErreur, useFonctionsIA } from '@/lib/fonctionsIA'
 import { estDemandee, phraseReport, reponsesDonnees, type Reponses } from '@/lib/informationsMemoire'
-import { nbPages, phraseLongueur } from '@/lib/longueurMemoire'
+import { depassements, nbPages, phraseLongueur, phraseNotes } from '@/lib/longueurMemoire'
 import { PASSAGE_INTROUVABLE } from '@/lib/pieceCitee'
 import { allerALAncre, pointsAReprendre, resumeRelecture, suiteRelecture, type LigneRelecture, type ReponseRelecture, type SourceLigne, type TypeLigne } from '@/lib/relectureMemoire'
 import { cn } from '@/lib/utils'
@@ -246,7 +246,7 @@ export default function RelectureMemoire({ projectId, lot, onRempli }: {
                 <EngagementsMemoire engagements={data.engagements} onAller={(ancre) => aller({ ancre })} />
                 <ExigencesMemoire exigences={data.exigences} onAller={(ancre) => aller({ ancre })} onSource={ouvrirSource} />
                 {/* trop long : la liste le dit déjà, avec sa source */}
-                {!data.depassement && <p className="border-t border-bord pt-3 text-xs text-fg-3">Longueur&nbsp;: {nbPages(data.pages)}. {phraseLongueur(data)}</p>}
+                {depassements(data).length === 0 && <p className="border-t border-bord pt-3 text-xs text-fg-3">Longueur&nbsp;: {nbPages(data.pages)}. {phraseLongueur(data)} {phraseNotes(data)}</p>}
                 {avis && <Message ton="attention">{avis}</Message>}
               </div>
             )}

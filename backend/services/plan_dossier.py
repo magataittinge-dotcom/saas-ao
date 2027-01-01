@@ -14,8 +14,10 @@ from functools import partial
 from itertools import chain
 from typing import Literal, NamedTuple, Optional
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, defer
 
+from models.checklist_item import ChecklistItem
 from models.memoire_config import MemoireConfig
 from models.plan_memoire import PlanMemoire
 from models.project import TYPE_ADDITIF, TYPE_CADRE, TYPE_CCP, ProjectDocument, types_portant
@@ -23,13 +25,16 @@ from models.reference import Reference
 from models.team_member import TeamMember
 from services import additifs, plan_chapitres, plan_fiches, plan_memoire, prestations_supplementaires, trame_sanctionnee
 from services.caracteres import Caracteres, caracteres_imposes
+from services.checklist_typology import AJOUTEES
 from services.critical_fields import champs_ranges
 from services.document_tagger import est_commune, get_documents_for_lot, ids_des_lots
 from services.dpgf_ouvrages import est_tableur
 from services.exigences import exigences_pour_memoire
 from services.exigences_du_lot import criteres_du_projet, texte_du_lot
+from services.limite_des_notes import limite_de_la_note
 from services.limite_pages import choix_en_vigueur, limite_de_pages, limite_par_chapitre, limite_retenue
 from services.lots_suivis import nom_du_lot
+from services.notes_remises import EXTRAIT, remplace
 from services.parties_annoncees import MAX_EXTRAIT, listes_du_memoire, parties_des_listes, une_demande
 from services.pieces_recues import pieces_recues
 from services.version_de_piece import recentes_d_abord
@@ -167,6 +172,20 @@ def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple
     du_dossier = (limite_de_pages(pour_la_longueur, lot, _fichiers(listes_du_memoire(cadres)) if len(cadres) > 1 else ())
                   or _limite_des_chapitres(_avec_les_notes(project, listes_du_memoire(pour_le_plan), pour_le_plan)))
     return limite_retenue(du_dossier, enregistre.longueur if enregistre else None), du_dossier
+
+
+def limites_des_notes(db: Session, project, lot: str, exigences: list) -> list[dict]:
+    """La limite de pages de chaque note que le règlement veut à côté du mémoire, et que le dossier en tire (`notes_remises`) : « Mémoire
+    environnemental, 8 pages maximum ». Celle que l'entreprise remplace par la sienne n'est plus à tenir."""
+    lignes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project.id,
+                                            ChecklistItem.document_type_required.in_((EXTRAIT, *AJOUTEES.values())))
+    if lot and lot != "all":
+        lignes = lignes.filter(or_(ChecklistItem.lot.is_(None), ChecklistItem.lot == lot))
+    lignes = lignes.order_by(ChecklistItem.rc_position.asc().nulls_last(), ChecklistItem.id).all()
+    siennes = [l.details for l in lignes if l.document_type_required != EXTRAIT and (l.linked_document_id or l.completed_project_doc_id)]
+    noms = [l.details for l in lignes if l.document_type_required == EXTRAIT and not any(remplace(sienne, l.details) for sienne in siennes)]
+    textes = _textes(db, project, lot, exigences)[1] if noms else []
+    return [limite for nom in noms if (limite := limite_de_la_note(nom, textes, lot))]
 
 
 def caracteres_du_memoire(db: Session, project, lot: str) -> Caracteres:

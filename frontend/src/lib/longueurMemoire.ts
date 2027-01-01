@@ -33,6 +33,15 @@ export const PAGES_MAX = 300
 /** La police et la taille que l'acheteur demande, et que le Word du mémoire suit. */
 export interface CaracteresImposes { police: string; corps: number; source: SourcePlan }
 
+/** Une note que le règlement veut à côté du mémoire, et dont il limite les pages. */
+export interface NoteAPart {
+  nom: string
+  pages: number
+  limite: LimitePages
+  /** « « Mémoire environnemental » : 10 pages pour 8 au plus » ; null quand elle tient dans sa limite. */
+  depassement: string | null
+}
+
 export interface LongueurMemoire extends Limites {
   /** Toutes les pages du Word. */
   pages: number
@@ -42,6 +51,8 @@ export interface LongueurMemoire extends Limites {
   depassement: string | null
   /** null : l'acheteur n'en dit rien, ou le mémoire est écrit dans son cadre. */
   caracteres: CaracteresImposes | null
+  /** Celles que le dossier tire de ce mémoire, chacune dans son propre fichier. */
+  notes?: NoteAPart[]
   /** « la carte », « le dessin des matériels » : ce que le Word ne porte pas, faute de place dans une limite très courte. */
   dessins_retires: string[]
 }
@@ -85,6 +96,15 @@ export function phraseLongueur({ pages, pages_comptees, limite_pages, limite_dos
   const rappel = !source && limite_dossier && pages_comptees > limite_dossier.pages ? `\u00a0; ${admis(limite_dossier)}` : ''
   return `${liste(debut, precision)}${rappel}.`
 }
+
+/** « « Mémoire environnemental », remis à part : 6 pages pour 8 au plus. » ; vide quand aucune note n'a sa limite. */
+export const phraseNotes = ({ notes = [] }: Pick<LongueurMemoire, 'notes'>): string =>
+  notes.map(({ nom, pages, limite, depassement }) => (depassement ? `${depassement}.`
+    : `«\u00a0${nom}\u00a0», remis à part\u00a0: ${liste(`${nbPages(pages)} pour ${limite.pages} ${limite.conseil ? 'conseillées' : 'au plus'}`, limite.precision)}.`)).join(' ')
+
+/** Ce qui dépasse sa limite : le mémoire, puis les notes remises à part. */
+export const depassements = ({ depassement, notes = [] }: Pick<LongueurMemoire, 'depassement' | 'notes'>): string[] =>
+  [depassement, ...notes.map((n) => n.depassement)].filter((dit): dit is string => !!dit)
 
 const enTete = (texte: string): string => texte[0].toUpperCase() + texte.slice(1)
 
@@ -157,11 +177,11 @@ const direCaracteres = ({ police, corps }: CaracteresImposes): string => `Texte 
 /** La case du mémoire rédigé. `longueur` : `undefined` tant que le compte n'est pas arrivé. */
 export function carteLongueur(longueur: LongueurMemoire | null | undefined, enEchec: boolean, voir?: (s: SourcePlan) => void): CarteResume {
   if (!longueur) return enEchec ? { libelle: LIBELLE, valeur: 'À compter', detail: 'Rechargez la page pour relancer le compte.' } : { libelle: LIBELLE, valeur: 'Compte en cours' }
-  const { pages, limite_pages, depassement, dessins_retires, caracteres } = longueur
+  const { pages, limite_pages, notes = [], dessins_retires, caracteres } = longueur
   const dessins = dessins_retires.length > 0 ? ` Pour garder la place au texte, Synorix a laissé de côté ${enumerer(dessins_retires)}.` : ''
   return {
-    libelle: LIBELLE, valeur: nbPages(pages), etat: !limite_pages ? undefined : depassement ? ETAT_A_VERIFIER : ETAT_PRET,
-    detail: [phraseLongueur(longueur) + dessins, caracteres && direCaracteres(caracteres)].filter(Boolean).join(' '),
-    source: sourceDeCarte(limite_pages?.source ?? caracteres?.source, voir),
+    libelle: LIBELLE, valeur: nbPages(pages), etat: depassements(longueur).length > 0 ? ETAT_A_VERIFIER : limite_pages || notes.length > 0 ? ETAT_PRET : undefined,
+    detail: [phraseLongueur(longueur) + dessins, phraseNotes(longueur), caracteres && direCaracteres(caracteres)].filter(Boolean).join(' '),
+    source: sourceDeCarte(limite_pages?.source ?? notes[0]?.limite.source ?? caracteres?.source, voir),
   }
 }

@@ -372,7 +372,7 @@ def test_soixante_parties_se_calculent_vite():
 def test_la_longueur_ne_garde_que_la_limite_et_les_mots():
     """Passée au fil qui rédige, base fermée : rien d'autre ne s'y accroche."""
     longueur = lr.longueur_a_tenir(_limite(12), _plan(), lambda contenu: SimpleNamespace(comptees=pages_du_memoire(contenu).comptees))
-    assert vars(longueur).keys() == {"limite", "mots"}
+    assert vars(longueur).keys() == {"limite", "mots", "notes"} and longueur.notes == ()
 
 
 @pytest.mark.parametrize("place", [333, 640, 1_990, 7_777])

@@ -47,16 +47,17 @@ from services.export_naming import FICHIER_MAX, nom_de_la_reponse, nom_propre
 from services.raison_sociale import nom_entreprise_effectif, raison_sociale_de
 from services.informations_memoire import INFORMATIONS, avec_les_reponses, reporter
 from services.informations_memoire import cle as cle_information
+from services.limite_des_notes import note_trop_longue
 from services.limite_pages import PRESENTATION_COURTE, chapitres_limites, depassement, pour_ces_chapitres, presentation, sans_fichiers
 from services.libreoffice_isole import PdfConversionError
-from services.longueur_redaction import Compter, Longueur, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
+from services.longueur_redaction import Compter, Longueur, avec_les_notes, dessins_de_trop, esquisse, longueur_a_tenir, pour_refaire
 from services.maps_service import generate_location_map, lieu_execution, lieu_source
 from services.notifications import emettre, nom_court, prevenir_arret
 from services.moyens_declares import MATERIEL, VEHICULES, dits, du_profil, repartir
 from services.document_tagger import get_documents_for_lot, ids_des_lots
 from services.pages_memoire import Pages, pages_des_chapitres, pages_du_memoire, part_de_page
 from services.pieces_recues import pieces_recues
-from services.plan_dossier import caracteres_du_memoire, choix_du_plan, limites_du_memoire, plan_de_la_redaction
+from services.plan_dossier import caracteres_du_memoire, choix_du_plan, limites_des_notes, limites_du_memoire, plan_de_la_redaction
 from services.structure_memoire import MODELE, chapitre_de, cle_entiere, parties_suivies, plan_redige, sections_a_rediger, texte_utile
 from services.visuels.assemblage import DEJA_DIT
 
@@ -398,7 +399,7 @@ def _lire_contexte_generation(db, project_id: str, org_id: str, reference_ids: l
 
     plan, limite = plan_de_la_redaction(db, project, lot, compliance_items, reference_ids)
     return {
-        "plan": plan, "limite": limite,
+        "plan": plan, "limite": limite, "limites_des_notes": limites_des_notes(db, project, lot, compliance_items),
         "reference_ids": reference_ids,
         "references_du_plan": references_du_plan_alors if choix.references is None else choix.references,
         "materiel_ecarte": choix.materiel_ecarte, "personnes_ecartees": choix.personnes_ecartees,
@@ -1254,20 +1255,57 @@ def _avec_les_dessins(db, project, memoire, org, plan: list[dict] | None, de_tro
 
 def _longueur_de_la_redaction(db, project, ctx: dict, a_ecrire) -> tuple[Longueur | None, list[dict] | None]:
     """(les mots que la limite de pages laisse à chaque partie du mémoire ``a_ecrire``, son plan et ce que ses dessins disent déjà)."""
-    if not ctx["limite"]:
-        return None, _avec_les_dessins(db, project, a_ecrire, ctx["organization"], ctx["plan"])
-    compter, limite, de_trop, _ = _compter(db, project, a_ecrire, ctx["organization"], ctx["limite"])
-    return longueur_a_tenir(limite, ctx["plan"], compter), _avec_les_dessins(db, project, a_ecrire, ctx["organization"], ctx["plan"], de_trop)
+    longueur, de_trop = None, {}
+    if ctx["limite"]:
+        compter, limite, de_trop, _ = _compter(db, project, a_ecrire, ctx["organization"], ctx["limite"])
+        longueur = longueur_a_tenir(limite, ctx["plan"], compter)
+    longueur = _avec_ses_notes(db, project, ctx, a_ecrire, ctx["plan"], longueur)
+    return longueur, _avec_les_dessins(db, project, a_ecrire, ctx["organization"], ctx["plan"], de_trop)
 
 
 def _longueur_pour_refaire(db, project_id: str, ctx: dict, memoire, plan: list[dict], part: str, cle: str) -> tuple[Longueur | None, list[dict]]:
     """De même pour une seule partie d'un mémoire écrit ; ``plan`` : celui qu'il a suivi."""
     project, org = db.get(Project, project_id), ctx["organization"]
-    if not ctx["limite"]:
-        return None, _avec_les_dessins(db, project, memoire, org, plan)
-    compter, limite, de_trop, _ = _compter(db, project, memoire, org, ctx["limite"])
-    longueur = longueur_a_tenir(limite, plan if parties_suivies(memoire.content_json) else None, compter)
-    return longueur and pour_refaire(longueur, memoire.content_json, part, cle, compter), _avec_les_dessins(db, project, memoire, org, plan, de_trop)
+    longueur, de_trop = None, {}
+    suivi = plan if parties_suivies(memoire.content_json) else None
+    if ctx["limite"]:
+        compter, limite, de_trop, _ = _compter(db, project, memoire, org, ctx["limite"])
+        longueur = longueur_a_tenir(limite, suivi, compter)
+        longueur = longueur and pour_refaire(longueur, memoire.content_json, part, cle, compter)
+    return _avec_ses_notes(db, project, ctx, memoire, suivi, longueur), _avec_les_dessins(db, project, memoire, org, plan, de_trop)
+
+
+def _compteur_de_note(db, project, memoire, org) -> Callable[[str, dict], Pages | None]:
+    """De quoi compter les pages de ce que `note_du_memoire` écrirait ; None quand ce contenu ne traite pas de la note."""
+    visuels, _ = _dessins_du_memoire(project, memoire, org, db, images=False)
+    identite, caracteres = _identite(project, memoire, org, db), caracteres_du_memoire(db, project, memoire.lot or "")
+
+    def compter(nom: str, contenu: dict) -> Pages | None:
+        note = notes_remises.du_memoire(contenu, nom, project.criteres_jugement)
+        return note and pages_du_memoire(note, sommaire=False, bandeau=bandeau(**identite, piece=nom), visuels=visuels, caracteres=caracteres)
+    return compter
+
+
+def _avec_ses_notes(db, project, ctx: dict, memoire, plan: list[dict] | None, longueur: Longueur | None) -> Longueur | None:
+    """La même, quand une note que le règlement veut à part a sa limite de pages : les parties qu'elle reprend y tiennent."""
+    if not ctx["limites_des_notes"] or not plan:
+        return longueur
+    compter = _compteur_de_note(db, project, memoire, ctx["organization"])
+    notes = []
+    for limite in ctx["limites_des_notes"]:
+        reprises = {cle_entiere(p) for p in parties_suivies(notes_remises.du_memoire(esquisse(plan), limite["nom"], project.criteres_jugement)) or ()}
+        notes.append((limite, [p for p in plan if cle_entiere(p) in reprises], lambda contenu, chapitres=None, nom=limite["nom"]: compter(nom, contenu)))
+    return avec_les_notes(longueur, plan, notes)
+
+
+def _longueur_des_notes(db, project, memoire, org, exigences: list | None) -> list[dict]:
+    """Chaque note remise à part dont l'acheteur limite les pages, face à sa limite."""
+    lot = memoire.lot or ""
+    limites = limites_des_notes(db, project, lot, exigences_pour_memoire(db, project, lot) if exigences is None else exigences)
+    compter = _compteur_de_note(db, project, memoire, org) if limites else None
+    comptees = ((limite, compter(limite["nom"], memoire.content_json or {})) for limite in limites)
+    return [{"nom": limite["nom"], "pages": (n := pages.comptees(limite["sans"])), "limite": limite, "depassement": note_trop_longue(n, limite)}
+            for limite, pages in comptees if pages]
 
 
 def longueur_du_memoire(project, memoire, org, db, exigences: list | None = None) -> dict:
@@ -1288,7 +1326,7 @@ def longueur_du_memoire(project, memoire, org, db, exigences: list | None = None
     if limite and getattr(pages, "garde", 0):
         limite = {**limite, "precision": ", ".join(filter(None, (limite["precision"], "sans la page de garde de l’acheteur")))}
     return {"pages": pages.total, "pages_comptees": comptees, "limite_pages": limite, "limite_dossier": du_dossier,
-            "depassement": trop, "caracteres": caracteres._asdict() if caracteres.source else None, "dessins_retires": list(de_trop.values())}
+            "depassement": trop, "notes": _longueur_des_notes(db, project, memoire, org, exigences), "caracteres": caracteres._asdict() if caracteres.source else None, "dessins_retires": list(de_trop.values())}
 
 
 def nom_du_memoire(project, memoire, extension: str) -> str:

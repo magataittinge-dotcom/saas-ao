@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Optional, Sequence
 
 from services.accords import accord
 from services.ai.dtu_autorises import trouver_dtu
@@ -177,8 +177,8 @@ def _controle_dtu(sections: list[Section], autorises: set[str]) -> list[dict]:
 
 # ── 5. Longueur ────────────────────────────────────────────────────────────────
 
-def _controle_longueur(depassement: Optional[str], source: Optional[dict]) -> list[dict]:
-    return [_ligne("longueur", A_RESSERRER, depassement, "preambule", source)] if depassement else []
+def _controle_longueur(depassements: Iterable[tuple[Optional[str], Optional[dict]]]) -> list[dict]:
+    return [_ligne("longueur", A_RESSERRER, dit, "preambule", source) for dit, source in depassements if dit]
 
 
 # ── Assemblage ─────────────────────────────────────────────────────────────────
@@ -213,6 +213,7 @@ def relire_memoire(
     pieces: Iterable[dict] = (),
     dtu_autorises: Iterable[str] = (),
     depassement: Optional[str] = None,
+    notes_trop_longues: Sequence[tuple[str, Optional[dict]]] = (),
     source_limite: Optional[dict] = None,
     raison_sociale_vide: bool = False,
 ) -> Relecture:
@@ -226,7 +227,7 @@ def relire_memoire(
         + _controle_pieces(sections, pieces, noms)
         + _controle_a_completer(sections, raison_sociale_vide)
         + _controle_dtu(sections, set(dtu_autorises))
-        + _controle_longueur(depassement, source_limite)
+        + _controle_longueur([(depassement, source_limite), *notes_trop_longues])
     )
     for ligne in lignes:
         for place in (ligne, *ligne.get("places", ())):
