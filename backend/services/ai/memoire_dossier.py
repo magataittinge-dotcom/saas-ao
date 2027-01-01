@@ -26,6 +26,7 @@ from services.options_cochees import consigne
 from services.piece_scannee import avis, marque
 from services.pieces_en_double import sans_les_doubles
 from services.pieces_lues import envoyable
+from services.type_de_piece import texte_public
 
 
 class _Part(NamedTuple):
@@ -81,7 +82,7 @@ def _famille(piece) -> Optional[int]:
         return None
     if type_ == "diagnostic" and _ETUDE_DE_SOL.search(nom):
         return _SOL
-    if type_ in ("autre", "information") and _ESTIMATION.search(nom):
+    if type_ in ("autre", "information") and (_ESTIMATION.search(nom) or texte_public(piece.file_name or "", piece.extracted_text or "")):
         return None
     return _FAMILLES.get(type_, _AUTRES)
 

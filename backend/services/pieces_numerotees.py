@@ -19,6 +19,11 @@ _COUPURES = re.compile(r"(?<=[a-zà-öø-ÿ])(?=[A-ZÀ-Ý])|(?<=\d)(?=[^\W\d_])|
 _POINTS = re.compile(r"(?<=\b[^\W\d_])\.(?=[^\W\d_]\b)")          # « V.R.D »
 _ABREGE = 4                 # lettres : « maconne » dit « maçonnerie », « peint » « peinture »
 _NOM_MAX = 200
+_SIGLES = {"vmc": {"ventilation"}, "cvc": {"chauffage", "ventilation", "climatisation"}, "cfo": {"electricite"}, "cfa": {"electricite"}}
+# « CCTP – Lot n° : VMC Plomberie » : le lot par son intitulé, le numéro laissé vide
+_EN_TITRE = re.compile(r"^[ \t]*(?:[\w .'’]{0,40}[–—:-] ?)?lots?[ \t]*(?:n ?[°o](?= ?[:–—-]| {2}))?[ \t]*[:–—-]?[ \t]*(?P<nom>[^\W\d_][^\n\t]{2,90})$", re.IGNORECASE | re.MULTILINE)
+_EN_TETE = 1500
+_RENVOI_RARE = 10           # « … le lot\nélectricité pour les croisements de gaines » : une phrase coupée, loin du titre que répète chaque page
 _GENERALES = frozenset("generalite generalites generales commun communs commune communes tous tce".split())
 
 
@@ -30,6 +35,7 @@ def attacher(pieces: Iterable, lots: Optional[list]) -> dict:
     dits.update({p.id: sans_intervalle(p, pieces, dits[p.id]) for p in pieces})
     dits.update(_numerotees(pieces, dits, lots or []))
     dits.update(_intitulees(pieces, dits, lots or []))
+    dits.update(_titrees(pieces, dits, lots or []))
     dits.update(_du_lot_zero(pieces, dits, lots or []))
     dits.update(_tous_sauf(pieces, lots or []))
     dits.update(_ccap_par_lot([p for p in toutes if p.type == "ccap"], lots or []))
@@ -44,7 +50,7 @@ def dans_sa_serie(piece, voisines: Iterable, lots: Optional[list]) -> list[str]:
     if not est_commune(piece.related_lots):
         return sans_intervalle(piece, pieces, piece.related_lots)
     dits = {p.id: p.related_lots for p in pieces}
-    return {**_intitulees(pieces, dits, lots or []), **_numerotees(pieces, dits, lots or []), **_du_lot_zero([piece], dits, lots or []), **_tous_sauf([piece], lots or [])}.get(
+    return {**_titrees([piece], dits, lots or []), **_intitulees(pieces, dits, lots or []), **_numerotees(pieces, dits, lots or []), **_du_lot_zero([piece], dits, lots or []), **_tous_sauf([piece], lots or [])}.get(
         piece.id, piece.related_lots)
 
 
@@ -126,6 +132,32 @@ def _intitulees(pieces: list, dits: dict, lots: list) -> dict:
     return trouves
 
 
+def _titrees(pieces: list, dits: dict, lots: list) -> dict:
+    """{id: [lot]} des pièces communes que leur titre dit par l'intitulé du lot, sans son numéro : « CCTP – Lot : Électricité courants forts »,
+    « LOT N°  – VMC PLOMBERIE ». Un seul lot doit s'y reconnaître ; une pièce qui en titre un autre ailleurs reste commune."""
+    intitules = _intitules(lots)
+    if len(intitules) < 2:
+        return {}
+
+    def dit_par(titre: str) -> Optional[str]:
+        vus = {numero: communs for numero, intitule in intitules.items() if (communs := _communs(_mots(titre), intitule))}
+        plus = max(vus, key=lambda numero: len(vus[numero]), default=None)
+        return plus if all(communs < vus[plus] for numero, communs in vus.items() if numero != plus) else None
+
+    trouves = {}
+    for piece in pieces:
+        nom, texte = piece.file_name or "", piece.extracted_text or ""
+        if not est_commune(dits[piece.id]) or lots_cites(nom) or dit_tous_les_lots(nom):
+            continue
+        titres = [titre for titre in _EN_TITRE.finditer(texte) if not lots_cites(titre[0])]
+        if not titres or titres[0].start() > _EN_TETE or not (sien := dit_par(titres[0]["nom"])):
+            continue
+        siens = Counter(dit_par(titre["nom"]) for titre in titres)
+        if sum(n for lot, n in siens.items() if lot not in (None, sien)) * _RENVOI_RARE <= siens[sien]:
+            trouves[piece.id] = [sien]
+    return trouves
+
+
 def _numerotees(pieces: list, dits: dict, lots: list) -> dict:
     """{id: [lot]} des pièces communes, d'après leur série."""
     intitules = _intitules(lots)
@@ -181,7 +213,7 @@ def _mots(texte: str) -> set[str]:
 
 
 def _communs(mots: set[str], intitule: set[str]) -> set[str]:
-    return {mot for mot in mots if any(mot == autre or (min(len(mot), len(autre)) >= _ABREGE and (mot.startswith(autre) or autre.startswith(mot)))
+    return {mot for mot in mots if any(mot == autre or autre in _SIGLES.get(mot, ()) or mot in _SIGLES.get(autre, ()) or (min(len(mot), len(autre)) >= _ABREGE and (mot.startswith(autre) or autre.startswith(mot)))
                                        for autre in intitule)}
 
 

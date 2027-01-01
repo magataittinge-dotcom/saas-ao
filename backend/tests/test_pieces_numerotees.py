@@ -223,3 +223,40 @@ def test_une_piece_a_remplir_pour_tous_les_lots_sauf_un():
     autres = ["1", "2", "3", "5", "6", "7"]
     assert attacher([_p(nom, "acte_engagement_template"), _p("AE lot 4.docx", "acte_engagement_template", lots=["4"])], LOTS) == {nom: autres}
     assert dans_sa_serie(_p(nom, "acte_engagement_template"), [], LOTS) == autres
+
+
+_SALLE = [{"id": f"lot{i}", "nom": f"Lot {i:02d} — {nom}"} for i, nom in enumerate(
+    ["GROS-OEUVRE", "PEINTURE - ITE", "MENUISERIES EXTERIEURES", "MENUISERIES INTERIEURES", "ELECTRICITE CFO CFA", "VENTILATION"], start=1)]
+_PAGE = "\n\n\n"
+
+
+def _titree(titre, *pages, nom="CCTP_03_Salle_DCE_A_261201.pdf", type_="cctp", ailleurs=None):
+    pieces = [_p(nom, type_=type_, texte=_PAGE.join(["Bureau d’études\n" + titre + "\nRénovation d'une salle", *pages]))]
+    return attacher(pieces, ailleurs or _SALLE).get(nom)
+
+
+@pytest.mark.parametrize("titre,lot", [
+    ("CCTP – Lot n° : VMC Plomberie", ["6"]), ("CCTP – Lot : Electricité courants forts et faibles", ["5"]), ("LOT N°  – VMC PLOMBERIE", ["6"]),
+    ("LOT : COURANTS FAIBLES - CFA", ["5"]), ("Lot menuiseries extérieures", ["3"]), ("Lot Peinture", ["2"])])
+def test_le_titre_dit_le_lot_par_son_intitule_le_numero_laisse_vide(titre, lot):
+    """Deux cahiers « CCTP_03_… » (la phase 3 du projet) allaient à tous les lots : 177 000 signes de trop lus pour chacun."""
+    assert _titree(titre) == lot
+    assert _titree(titre, nom="DPGF_03_Salle_CVC_261201.xls", type_="dpgf_template") == lot
+
+
+@pytest.mark.parametrize("titre", [
+    "Lot menuiseries", "CCTP – Lot : Peinture et électricité", "CCTP – Lot : Automatisme", "Le lot électricité doit la mise à la terre des menuiseries",
+    "LOT N°00 – Généralités électricité", "Cahier des charges de ventilation"])
+def test_un_titre_qui_dit_deux_lots_ou_aucun_laisse_la_piece_a_tous(titre):
+    assert _titree(titre) is None
+
+
+def test_un_cahier_qui_titre_plusieurs_lots_reste_a_tous():
+    assert _titree("Lot : Ventilation", "Lot : Peinture\nPréparation des supports") is None
+    pied = [f"Article {i}\nCCTP – Lot : Ventilation / {i}" for i in range(12)]
+    assert _titree("CCTP – Lot : Ventilation", *pied, "Réservations à la charge du\nlot électricité pour les croisements de gaines") == ["6"]
+
+
+def test_une_piece_titree_arrivee_apres_rejoint_son_lot():
+    piece = _p("CCTP_03_Salle.pdf", texte="CCTP – Lot : Ventilation\nGénéralités")
+    assert dans_sa_serie(piece, [], _SALLE) == ["6"]

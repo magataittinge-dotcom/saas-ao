@@ -82,7 +82,7 @@ def test_une_piece_que_la_redaction_n_a_pas_est_nommee():
 
 @pytest.mark.parametrize("nom,type_", [
     ("Liste des lots + Estimation.pdf", "autre"), ("Liste des lots + Estimation.pdf", "information"), ("AAPC.pdf", "avis"), ("DC4.pdf", "dc4_template"),
-    ("Budget prévisionnel.pdf", "autre"), ("DC1.docx", "dc1_template"), ("DPGF.pdf", "dpgf_template"),
+    ("CCAG travaux 2021.pdf", "information"), ("Budget prévisionnel.pdf", "autre"), ("DC1.docx", "dc1_template"), ("DPGF.pdf", "dpgf_template"),
     ("BPU.pdf", "bpu_template"), ("Attestation de visite.docx", "attestation_visite_template")])
 def test_ni_prix_ni_formulaire_et_rien_n_en_est_dit(nom, type_):
     assert _lire([_piece(nom, type_, "Lot 02 Gros œuvre 73 000,00 € " * 20)]) == ""

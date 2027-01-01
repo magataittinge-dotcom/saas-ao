@@ -115,7 +115,8 @@ PREMIERES_PAGES = {
         Commune de Valfleury|AVIS d’ATTRIBUTION""",
     "dc4_template": """Déclaration de sous-traitance|DC4|ACTE D'ENGAGEMENT
         DC4 – Déclaration de sous-traitance Réfection du parvis Page : 1 / 6""",
-    "information": """BORDEREAU DES PIECES|1 Règlement de la consultation|2 Acte d'engagement|3 C.C.A.P.|4 C.C.T.P.
+    "information": """CAHIER DES CLAUSES ADMINISTRATIVES GENERALES|APPLICABLES AUX MARCHES DE TRAVAUX
+        BORDEREAU DES PIECES|1 Règlement de la consultation|2 Acte d'engagement|3 C.C.A.P.|4 C.C.T.P.
         Extension de l'école|LISTE DES LOTS|1 Gros œuvre|2 Peinture""",
     # Une liste, une phrase, une annexe, une pièce de l'entreprise : rien de sûr
     "autre": """LISTE DES PIECES A FOURNIR|1 Règlement de la consultation signé|2 Acte d'engagement
@@ -129,7 +130,6 @@ PREMIERES_PAGES = {
         Compte rendu de visite|Le CCTP|et le règlement de la consultation seront modifiés.
         PROCES-VERBAL D'OUVERTURE DES PLIS|REGLEMENT DE LA CONSULTATION
         RAPPORT D'ANALYSE DES OFFRES|1. Objet de la consultation|2. Conditions de la consultation|3. Examen des candidatures|4. Critères de jugement|5. Présentation des offres
-        CAHIER DES CLAUSES ADMINISTRATIVES GENERALES|APPLICABLES AUX MARCHES DE TRAVAUX
         CAHIER DES CLAUSES TECHNIQUES GENERALES|Fascicule 65
         CAHIER DES CHARGES BIM
         CAHIER DES CHARGES FONCTIONNEL DU SSI
@@ -410,3 +410,27 @@ def test_le_type_lu_refait_la_liste_des_pieces_et_les_lots(db_session, test_org,
     db_session.expire_all()
     assert db_session.get(ProjectDocument, "ae").project.lots_detectes is None
     assert db_session.query(ChecklistItem).filter(ChecklistItem.template_project_doc_id == "ae").count() == 1
+
+
+_ARRETE = ("Décrets, arrêtés, circulaires\nTEXTES GÉNÉRAUX\nArrêté du 30 mars 2021 portant approbation du cahier des clauses administratives générales\n"
+           "des marchés publics de travaux\nNOR : XXXX\n" + CORPS)
+
+
+@pytest.mark.parametrize("nom", ["CCAG travaux 2021.pdf", "C.C.A.G. Travaux.pdf", "CCTG - Fascicule 70.pdf", "Cahier des clauses administratives générales.pdf"])
+def test_le_ccag_joint_au_dossier_est_pour_information(nom):
+    """Le texte public, 266 000 signes, partait à l'analyse comme un second CCAP."""
+    assert d_apres_le_nom(nom) == "information"
+    assert apres_lecture(nom, "information", _ARRETE + PAGE + "CHAPITRE 1\nCahier des clauses administratives particulières") == "information"
+
+
+def test_le_texte_public_se_reconnait_aussi_a_son_titre():
+    assert apres_lecture("Annexe 4.pdf", "autre", _ARRETE) == "autre"           # une annexe : l'acheteur a pu y écrire
+    assert apres_lecture("Document 4.pdf", "autre", _ARRETE) == "information"
+
+
+@pytest.mark.parametrize("nom,texte,attendu", [
+    ("CCAP dérogations CCAG.pdf", "", "ccap"), ("CCAP - CCAG Travaux.pdf", "", "ccap"), ("Dérogations au CCAG.pdf", "", "autre"),
+    ("Document 5.pdf", "CAHIER DES CLAUSES ADMINISTRATIVES PARTICULIÈRES\nLe CCAG est celui de l'\narrêté du 30 mars 2021.\n" + CORPS, "ccap")])
+def test_une_piece_du_marche_qui_cite_le_ccag_reste_la_sienne(nom, texte, attendu):
+    type_ = d_apres_le_nom(nom)
+    assert (apres_lecture(nom, type_, texte) if texte else type_) == attendu

@@ -207,6 +207,22 @@ _CDC = re.compile(r"^ (?:\d+ )*cdc(?: (?:lots? ?)?\d+| v\d+)* $")
 _TELESERVICE_RESEAUX = re.compile(r"(?<![A-Za-z0-9])20\d\d(?:0[1-9]|1[0-2])(?:[0-2]\d|3[01])\d{5}[A-Z][A-Z0-9]{2}(?![A-Za-z0-9])")
 
 
+# Le texte public que le marché cite, joint tel quel (« CCAG travaux 2021.pdf », 266 000 signes) : ce que l'acheteur y change est dans son CCAP.
+_GENERALES = r"cahiers? des clauses (?:administratives|techniques) generales"
+_TEXTE_PUBLIC = re.compile(rf" (?:c ?c ?[at] ?g|{_GENERALES}) ")
+_DEROGE = re.compile(r" (?:derog\w*|annexes?|particulier\w*|complement\w*|modif\w*) ")
+_TEXTE_PUBLIC_EN_TITRE = re.compile(rf"(?m)^(?:arrete du [^\n]{{6,60}} portant (?:approbation|modification) (?:du|des) {_GENERALES}|{_GENERALES}\s+(?:applicables? )?(?:aux|des) marches)")
+_TETE_D_UN_TEXTE_PUBLIC = 1_500
+
+
+def texte_public(nom: str, texte: str = "") -> bool:
+    """Le CCAG ou le CCTG, d'après son nom, ou son titre quand le nom ne cite aucune clause."""
+    mots = en_mots(nom)
+    if clauses_citees(mots) or _DEROGE.search(mots):
+        return False
+    return bool(_TEXTE_PUBLIC.search(mots) or _TEXTE_PUBLIC_EN_TITRE.search(sans_accents(texte[:_TETE_D_UN_TEXTE_PUBLIC]).lower()))
+
+
 def _premier(mots: str, *familles) -> Optional[str]:
     return next((type_ for regles in familles for type_, motif in regles if motif.search(mots)), None)
 
@@ -238,6 +254,8 @@ def _d_apres_ses_mots(nom: str) -> str:
     if est_tableur(nom):
         return _d_un_tableur(nom, mots)
 
+    if texte_public(nom):
+        return "information"
     word, additif = est_un_word(nom), additifs.en_est_un(nom)
     pieces, une_annexe = clauses_citees(mots, word), cite_une_annexe(mots)
     if TYPE_AE in pieces and (additif or une_annexe):
