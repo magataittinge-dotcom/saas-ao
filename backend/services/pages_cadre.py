@@ -72,7 +72,7 @@ def compteur(cadre: bytes, *, libelles: dict[str, str], candidat: Sequence[tuple
              visuels: Sequence = (), carte: bool = False, en_haut: Collection[str] = ()) -> Callable[..., PagesDuCadre]:
     """De quoi compter les pages de ce cadre rempli d'un contenu ou d'un autre ; avec des ``chapitres``, les leurs seules, chacun commencé
     en haut d'une page ; le premier du cadre, avec le préambule qui l'ouvre. Lève les mêmes erreurs que `cadre_rempli.remplir`."""
-    cible = cr._ouvrir(cadre)
+    cible = cr.ouvrir_le_cadre(cadre)
     lignes = cr._toutes_les_lignes(cible)
     mise = _MiseEnPage(cible)
 

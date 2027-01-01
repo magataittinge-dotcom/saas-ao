@@ -12,7 +12,7 @@ import pytest
 from docx.oxml.ns import qn
 from docx.shared import Pt
 
-from services import docx_exporter, fiches_entreprise
+from services import cadre_rempli, docx_exporter, fiches_entreprise
 from services import memoire_markdown as md
 from services.libreoffice_isole import convertir_en_pdf, soffice_available
 from services.pdf_lecture import lire_pages
@@ -68,6 +68,29 @@ def test_aucune_rangee_perdue_ni_coupee_au_bas_d_une_page(ecrire, hauteur, range
     assert not [page for page in pages if set(page.values()) - {2}], "rangée coupée entre deux pages"       # son nom y est au début et à la fin
     restent = [Counter(nom.split("x")[0] for nom in page) for page in pages]
     assert not [page for page in restent if 1 in page.values()] or rangees == 1 or ecrire is _fiche_d_une_reference, "rangée seule sur une page"
+
+
+@pytest.mark.skipif(not soffice_available(), reason="LibreOffice absent de cet environnement")
+def test_dans_l_encadre_d_un_acheteur_aucune_rangee_n_est_perdue():
+    """La même grille, sous un texte, dans la case où l'acheteur fait répondre : une position sur cent cinquante y perdait quatre rangées."""
+    reste = docx_exporter.HAUTEUR_UTILE_CM * 72 / 2.54
+    positions = [round(reste - 85 + 0.5 * k, 2) for k in range(70)]
+    doc = docx_exporter._setup_doc("Entreprise", "Essai")
+    for k, position in enumerate(positions):
+        doc.add_paragraph().paragraph_format.page_break_before = True
+        encadre = doc.add_table(rows=1, cols=1, style="Table Grid").rows[0].cells[0]
+        haut = encadre.paragraphs[0].paragraph_format
+        haut.line_spacing, haut.space_after = Pt(position), Pt(0)
+        avant = list(doc.element.body)
+        _memoire(doc, [f"r{k}x{i}" for i in range(6)])
+        for el in [el for el in doc.element.body if not any(el is deja for deja in avant)]:
+            encadre._tc.append(el)
+        encadre.add_paragraph("La suite.")
+        cadre_rempli._sans_en_tete_repete(encadre._tc)
+    octets = io.BytesIO()
+    doc.save(octets)
+    lus = Counter(re.findall(r"r\d+x\d+", " ".join(lire_pages(convertir_en_pdf(octets.getvalue(), ".docx")))))
+    assert lus == Counter({f"r{k}x{i}": 2 for k in range(len(positions)) for i in range(6)})
 
 
 def test_sous_une_seule_reference_le_total_garde_son_trait():
