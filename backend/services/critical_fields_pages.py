@@ -74,6 +74,8 @@ def termes_du_fait(cle: str, valeur: object) -> list[str]:
         return ["variantes exigees", "variante exigee", "variantes obligatoires", "variante obligatoire", "variantes imposees", "variante imposee"]
     if cle == "insertion":
         return ["insertion"]
+    if cle == "negociation":
+        return ["negociation", "negocier", "negociera"]
     return []
 
 

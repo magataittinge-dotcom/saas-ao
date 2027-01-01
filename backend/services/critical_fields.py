@@ -396,7 +396,7 @@ def accorder_visite(infos: dict, docs: List) -> dict:
 def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optional[list],
                           docs: List, lot: Optional[str] = None) -> dict:
     """Champs critiques structurés + sources, pour le lot en cours d'analyse."""
-    from services import additifs, date_questions, forme_marche, insertion_sociale, penalites, prestations_supplementaires, remise, signature_offre, usage_ia, variantes_permises
+    from services import additifs, date_questions, forme_marche, insertion_sociale, negociation, penalites, prestations_supplementaires, remise, signature_offre, usage_ia, variantes_permises
     infos = infos_marche or {}
 
     # ── Remise des offres : le jour de l'analyse, sinon celui du règlement ; l'heure d'un additif, sinon celle du règlement ──
@@ -469,4 +469,5 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
         "variantes": _field(*((None, None) if additifs.source(infos, "variantes_autorisees") else variantes_permises.du_dossier(recentes_d_abord(docs)))),
         "variantes_exigees": _field(*prestations_supplementaires.variantes_exigees(recentes_d_abord(docs))),
         "insertion": _field(*insertion_sociale.du_dossier(recentes_d_abord(docs))),
+        "negociation": _field(*negociation.du_dossier(recentes_d_abord(docs))),
     }

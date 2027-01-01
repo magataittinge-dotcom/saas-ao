@@ -21,6 +21,13 @@ _REFUSEE = re.compile(r"\b(?:interdites?|proscrites?|exclues?|refusees?|irreceva
 _EXCEPTION = re.compile(r"\b(?:sauf|hormis|excepte\w*|exception|hors|uniquement|seule?s?|seulement|tous les lots|chaque lot|limite)\b")
 _PUCE = re.compile(r"\s*[-–—•▪*·]\s*(?=\w)")
 _REGARDEES, _LISTE, _SUJETS, _SUJET = 60, 1200, 4, 90
+# « une offre comportant des variantes pour le(s) lot(s) suivant(s) : », puis le tableau des lots : un lot qui n'y est pas n'en a pas.
+_TABLEAU = re.compile(r"\bvariantes? pour (?:les?|le\(s\)) lots?(?:\(s\))? suivants?(?:\(s\))?\s*:")
+_ENTETE = re.compile(r"\s*(?:lots?(?:\(s\))?|n° ?(?:du |de )?lot)\b.*\b(?:exigences?|variantes?|conditions?|description|libelle|objet)\b")
+_RANGEE = re.compile(r"\s*(?:[Ll]ot\s+)?(?:[Nn]° ?)?(\d{1,2}[a-zA-Z]?)\s+(?=[A-ZÀ-Ý«])")
+_APRES_LE_TABLEAU = re.compile(r"\s*(?:$|(?:article\s+)?\d+(?:\.\d+)+\s|article\s+\d|(?:la reponse|l.offre|une offre|les candidats|le candidat|toute?s? )\b)")
+_BASE = re.compile(r"\b(?:reponse a la |offre de base|solution de base)[^.\n]{0,60}\bobligatoire\b")
+_CONDITION = 320
 
 
 def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
@@ -33,6 +40,9 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
         contredits: set[str] = set()
         source = None
         t = Texte(texte)
+        if tableau := _du_tableau(t):
+            lots_du_tableau, phrase = tableau
+            return {"lots": lots_du_tableau, "autres": False}, {"document": piece.file_name, "page": None, "excerpt": phrase}
         for m in islice(_VARIANTE.finditer(t.plie), _REGARDEES):
             phrase, fin = phrase_entiere(t, m.start(), m.end())
             dite = fond(phrase)
@@ -49,6 +59,33 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
     return None, None
 
 
+def _du_tableau(t: Texte) -> Optional[tuple[dict[str, dict], str]]:
+    """Chaque lot du tableau, avec ce que l'acheteur écrit dans sa case : c'est sa condition, mot pour mot."""
+    m = _TABLEAU.search(t.plie)
+    if not m:
+        return None
+    phrase, _ = phrase_entiere(t, m.start(), m.end())
+    if _NIEE.search(fond(phrase)) or _REFUSEE.search(fond(phrase)):
+        return None
+    dessous, plies = t.brut[m.end():m.end() + _LISTE], t.plie[m.end():m.end() + _LISTE]
+    cases: dict[str, list[str]] = {}
+    numero = None
+    for brute, pliee in islice(zip(dessous.split("\n"), plies.split("\n")), 1, None):
+        if not cases and (not pliee.strip() or _ENTETE.match(pliee)):
+            continue
+        rangee = _RANGEE.match(brute)
+        if rangee and (dits := lots_ecrits(f"lot {rangee[1]}")):
+            numero, brute = dits[0], brute[rangee.end():]
+        elif numero is None or _APRES_LE_TABLEAU.match(pliee):
+            break
+        cases.setdefault(f"lot{numero}", []).append(brute.strip())
+    if not cases:
+        return None
+    base = bool(_BASE.search(plies))
+    return {lot: {"autorisees": True, "sur": [], "condition": abreger(" ".join(filter(None, lignes)), _CONDITION), **({"base": True} if base else {})}
+            for lot, lignes in cases.items()}, phrase[:phrase.rfind(":") + 1] or phrase
+
+
 def _sujets(dessous: str) -> list[str]:
     """« - Structures de chaussée », sous « Les variantes suivantes sont autorisées pour le lot 1 : »."""
     lignes = takewhile(lambda ligne: _PUCE.match(ligne), (ligne for ligne in dessous.split("\n") if ligne.strip()))
@@ -57,5 +94,8 @@ def _sujets(dessous: str) -> list[str]:
 
 def du_lot(champ: Optional[dict], lot: Optional[str]) -> dict:
     """Ce que le règlement dit au lot ouvert ; sans valeur s'il n'en dit rien de propre."""
-    lots = ((champ or {}).get("value") or {}).get("lots") or {}
+    valeur = (champ or {}).get("value") or {}
+    lots = valeur.get("lots") or {}
+    if champ and lot and lot not in lots and valeur.get("autres") is False:
+        return {**champ, "value": {"autorisees": False, "sur": []}}
     return {**champ, "value": lots[lot]} if champ and lot in lots else {"value": None, "source": None}

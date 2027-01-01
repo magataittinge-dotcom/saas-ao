@@ -42,6 +42,35 @@ def test_dans_le_doute_rien(texte, lots):
     assert _lots(texte) == lots
 
 
+_TABLEAU = ("2.3 - Variantes\nLes candidats peuvent présenter une offre comportant des variantes pour le(s) lot(s) suivant(s) :\nLot(s) Exigences minimales détaillées\n"
+            "01 Variante autorisée sur le type de grave (GB3 remplacée par GB4) en \nrespectant le plan de nivellement, sous\n10 jours.\nUne seule variante autorisée par candidat.\n"
+            "03a Revêtements équivalents\nLa réponse à la solution de base est obligatoire.\n2.4 - Développement durable\n05 Hors du tableau\n")
+
+
+def test_le_tableau_des_lots_qui_ont_droit_a_une_variante():
+    champ, source = vp.du_dossier([_piece(_TABLEAU)])
+    assert champ == {"autres": False, "lots": {
+        "lot1": {"autorisees": True, "sur": [], "base": True, "condition": "Variante autorisée sur le type de grave (GB3 remplacée par GB4) en respectant le plan de nivellement, sous "
+                                                                          "10 jours. Une seule variante autorisée par candidat."},
+        "lot3a": {"autorisees": True, "sur": [], "base": True, "condition": "Revêtements équivalents"}}}
+    assert source["excerpt"] == "Les candidats peuvent présenter une offre comportant des variantes pour le(s) lot(s) suivant(s) :"
+    assert vp.du_lot({"value": champ, "source": source}, "lot2")["value"] == {"autorisees": False, "sur": []}, "le lot 2 n'est pas dans la liste"
+    assert vp.du_lot({"value": champ, "source": source}, None)["value"] is None
+    assert vp.du_lot({"value": champ, "source": source}, "lot1")["value"]["base"] is True
+
+
+@pytest.mark.parametrize("texte", [
+    "Aucune variante n'est permise, ni de variantes pour les lots suivants :\n01 Terrassements", "Des variantes pour les lots suivants :\n\nArticle 3\n04 Divers",
+    "Des variantes pour le lot suivant : voir annexe\nSans numéro ici"])
+def test_sans_tableau_lisible_rien(texte):
+    assert _lots(texte) is None
+
+
+def test_sans_phrase_sur_la_base_rien_ne_le_dit():
+    champ, _ = vp.du_dossier([_piece("Des variantes pour les lots suivants :\n02 Menuiseries en bois\n")])
+    assert champ["lots"] == {"lot2": {"autorisees": True, "sur": [], "condition": "Menuiseries en bois"}}
+
+
 def test_seul_le_reglement_le_dit():
     assert _lots(PAR_LOT, "cctp") is None and _lots("") is None
 
