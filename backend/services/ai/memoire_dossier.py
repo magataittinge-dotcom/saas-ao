@@ -2,8 +2,8 @@
 
 Les clauses techniques du lot d'abord, entières ; celles de tous les lots, sans les articles d'un autre ; le règlement, les ouvrages du
 tableau de prix, le planning, l'étude de sol, les rapports et les notices ; enfin le texte des plans. Une pièce trop longue pour sa place
-garde ce que l'analyse en a cité pour ce lot, et ce qui l'entoure. Une pièce que la rédaction n'a pas est nommée : le mémoire ne prétend
-pas s'en être servi.
+garde ce que l'analyse en a cité pour ce lot, et ce qui l'entoure, ou son début et le chapitre titré pour ce lot. Une pièce que la
+rédaction n'a pas est nommée : le mémoire ne prétend pas s'en être servi.
 
 N'y entre jamais (décision du 25/10/2026) : une grille de prix, un tableur, une estimation de l'acheteur, une pièce remplie par
 l'entreprise. Module pur : ni base, ni fichier, ni modèle.
@@ -18,7 +18,7 @@ from typing import NamedTuple, Optional
 
 from models.project import DCE_TEMPLATE_TYPES, TYPE_ADDITIF, TYPE_AE, TYPE_CADRE, TYPE_REUNIES, types_portant
 from services import additifs, corps_metier
-from services.ai.cahier_des_lots import separer
+from services.ai.cahier_des_lots import chapitre_du_lot, separer
 from services.ai.dtu_autorises import LotCible, decouper_articles, lot_cible, rattache_article
 from services.document_tagger import d_un_seul_lot, mots_du_nom
 from services.exigences_du_lot import texte_du_lot
@@ -109,11 +109,17 @@ def _sans_les_autres_lots(texte: str, lot: Optional[LotCible], citations: list[s
     return _COUPE.join(morceau for morceau in (*gardes, texte[fin:]) if morceau.strip())
 
 
-def _a_sa_place(texte: str, citations: Iterable[str], place: int) -> str:
-    """La pièce, ou ce que l'analyse en a cité et ce qui l'entoure, autant qu'il en tient ; son début si elle n'en a rien cité."""
+def _a_sa_place(texte: str, citations: Iterable[str], place: int, lot: Optional[LotCible]) -> str:
+    """La pièce, ou ce que l'analyse en a cité et ce qui l'entoure, autant qu'il en tient. Si elle n'en a rien cité (elle ne lit ni les notices
+    ni les rapports) : le début, puis le chapitre titré pour ce lot (« 4.7 LOT 07 – VENTILATION »), sur les trois quarts de la place au plus."""
     if len(texte) <= place:
         return texte
-    places = _places(texte, citations) or [0]
+    places = _places(texte, citations)
+    if not places:
+        debut, fin = chapitre_du_lot(texte, lot) or (0, 0)
+        fin = min(fin, debut + place * 3 // 4)
+        avant = place - (fin - debut)
+        return _COUPE.join((texte[:avant], texte[debut:fin])) if debut > avant else texte[:place]
 
     def passages(largeur: int) -> list[tuple[int, int]]:
         trouves: list[tuple[int, int]] = []
@@ -189,7 +195,7 @@ def texte_du_dossier(pieces: list, ouvrages: Optional[str] = None, *, lot: Optio
                 texte = _sans_les_autres_lots(texte, cible, citations)
             elif famille in (_REGLEMENT, _CCAP):
                 texte = texte_du_lot(texte, lot, lots_detectes)
-            extrait = _a_sa_place(texte, citations, min(par_piece, reste))
+            extrait = _a_sa_place(texte, citations, min(par_piece, reste), cible)
             reste -= len(extrait)
             titre = "ÉTUDE DE SOL" if famille == _SOL else _TITRES.get(piece.type or "autre", (piece.type or "").upper())
             parts.append(f"=== {titre}{marque(piece)} — {piece.file_name} ===\n{extrait}")

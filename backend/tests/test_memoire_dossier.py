@@ -161,6 +161,18 @@ def test_une_piece_trop_longue_garde_ce_que_l_analyse_en_a_cite():
     assert len(lignes) == len(set(lignes)) > 2_900, "des passages voisins n'en font qu'un, sans rien répéter"
 
 
+def test_une_notice_trop_longue_garde_son_debut_et_le_chapitre_du_lot():
+    """Vu sur une salle de sport : la rédaction du lot ventilation recevait la notice acoustique coupée avant son chapitre ventilation."""
+    chapitre = "4.2 LOT N°05 – GROS ŒUVRE\n4.2.1 DOCUMENTS À FOURNIR\nVoile de 18 cm, Rw 57 dB.\n" + _remplissage(60) + "Joint sous le voile.\n"
+    notice = ("Notice acoustique, objectifs.\n4.2 LOT N°05 – GROS ŒUVRE ........ 12\n" + _remplissage(500) + "4.1 LOT N°01 – TERRASSEMENTS\nRemblai.\n" + _remplissage(40)
+              + chapitre + "5 LEXIQUE\nRw : indice.\n" + _remplissage(500))
+    corps = _lire([_piece("Notice acoustique.pdf", "notice", notice)]).partition("\n")[2]
+    debut, du_lot = corps.split(md._COUPE)
+    assert du_lot == chapitre and notice.startswith(debut) and debut.startswith("Notice acoustique, objectifs.")
+    assert len(debut) + len(du_lot) == 20_000
+    assert _lire([_piece("Notice.pdf", "notice", notice.replace("GROS ŒUVRE", "PEINTURE"))]).partition("\n")[2] == notice.replace("GROS ŒUVRE", "PEINTURE")[:20_000]
+
+
 def test_du_ccap_seule_l_execution_guide_le_choix():
     ccap = _remplissage(500) + "Le programme d'exécution est remis sous quinze jours.\n" + _remplissage(500) + "L'attestation d'assurance est fournie.\n" + _remplissage(500)
     piece = _piece("CCAP.pdf", "ccap", ccap)

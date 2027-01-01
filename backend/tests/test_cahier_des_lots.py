@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from routers import analysis
-from services.ai.cahier_des_lots import _le_nomme, lots_par_page, separer
+from services.ai.cahier_des_lots import _le_nomme, chapitre_du_lot, lots_par_page, separer
 from services.ai.dtu_autorises import lot_cible, regle_dtu
 from services.ai.memoire_dossier import texte_du_dossier
 from services.titre_de_piece import PAGE
@@ -185,3 +185,37 @@ def test_un_dtu_des_clauses_d_un_autre_lot_n_est_pas_autorise():
 def test_le_lot_de_chaque_page():
     assert lots_par_page(_cahier()) == [None] * 3 + ["1"] * 4 + ["2"] * 3 + ["3"] * 4 + ["4"] * 4
     assert lots_par_page(PAGE.join(_page("CAHIER DES CHARGES") for _ in range(3))) == [None] * 3
+
+
+_LOTS_DE_LA_SALLE = [{"id": "lot1", "nom": "Lot 01 — Gros œuvre"}, {"id": "lot2", "nom": "Lot 02 — Électricité CFO CFA"}, {"id": "lot7", "nom": "Lot 07 — Ventilation"}]
+_LONG = "Le prestataire fournit sa note de calcul avant toute commande.\n" * 20
+
+
+@pytest.mark.parametrize("titre, suite", [
+    ("4.7 LOT N°08 – VENTILATION", "5 LEXIQUE"),                       # le règlement n'a pas de lot 08 : le nom décide
+    ("8.10. Lot 07 – Ventilation", "8.11. Lot 08 – Ascenseur"),
+    ("LOT VENTILATION", "LOT ELECTRICITE"),
+    ("Lot n°07 : Ventilation", "Lot n°02 : Électricité"),
+])
+def test_le_chapitre_d_un_lot_dans_une_notice(titre, suite):
+    avant = f"Sommaire\n{titre} ......... 28\n4.6 LOT N°02 – ÉLECTRICITÉ\n{_LONG}"
+    chapitre = f"{titre}\n4.7.1 DOCUMENTS À FOURNIR\n12 Fixations par plaque.\n{_LONG}"
+    texte = f"{avant}{chapitre}{suite}\n{_LONG}"
+    debut, fin = chapitre_du_lot(texte, lot_cible("lot7", "Lot 07 — Ventilation", _LOTS_DE_LA_SALLE))
+    assert texte[debut:fin] == chapitre
+
+
+@pytest.mark.parametrize("texte", [
+    f"Lot Ventilation\n{_LONG}",                                       # une case de tableau
+    f"lot 07 justifie la durée de réverbération\n{_LONG}",             # la suite d'une phrase
+    f"LOT 01 GROS ŒUVRE\nLOT 07 VENTILATION\nLOT 02 ÉLECTRICITÉ\n{_LONG}",   # la liste des lots
+    f"4.7 LOT 07 – VENTILATION\n......................... 28\n{_LONG}",        # le sommaire, son titre sur deux lignes
+    f"4.7 LOT 07 – GROS ŒUVRE\n{_LONG}",                                # le nom dément le numéro
+    _LONG,
+])
+def test_aucun_chapitre_au_moindre_doute(texte):
+    assert chapitre_du_lot(texte, lot_cible("lot7", "Lot 07 — Ventilation", _LOTS_DE_LA_SALLE)) is None
+
+
+def test_un_marche_sans_lot_n_a_pas_de_chapitre():
+    assert chapitre_du_lot(f"LOT 01 GROS ŒUVRE\n{_LONG}", None) is None
