@@ -392,3 +392,31 @@ def test_une_option_numerotee_sans_lot_vaut_pour_tous_et_le_silence_du_reglement
 ])
 def test_ce_qui_n_est_pas_une_option_a_chiffrer_ne_se_dit_pas(texte):
     assert pse.options_prevues([_piece(texte)]) == (None, None)
+
+
+LISTE_DES_PSE = """Tous les lots ne comportent qu'une tranche ferme et peuvent comprendre des prestations supplémentaires éventuelles
+(PSE) :
+Liste des PSE :
+- PSE 1 : Lot 12 : Vernissage de l'ensemble des éléments
+bois de la cabine
+- PSE 2 : Lot 13 : Fourniture de rehausseurs
+Chacun des lots fera l'objet d'un marché séparé.
+"""
+CAHIER_QUI_LES_IMPOSE = "0.2.6 PRESTATIONS SUPPLEMENTAIRES EVENTUELLES (PSE)\nLes prestations supplémentaires éventuelles (PSE) doivent obligatoirement être chiffrées sous peine de nullité des offres.\n"
+NOMMEES = [{"code": "PSE 1", "nom": "Vernissage de l'ensemble des éléments bois de la cabine", "lot": "lot12"}, {"code": "PSE 2", "nom": "Fourniture de rehausseurs", "lot": "lot13"}]
+
+
+@pytest.mark.parametrize("type_", ["cctp", "ccap"])
+def test_le_reglement_les_liste_et_le_cahier_commun_les_impose(type_):
+    """« sous peine de nullité des offres », à la page 9 du cahier commun : le peintre ne voyait pas qu'il doit chiffrer la PSE 1."""
+    rc, cahier = _piece(LISTE_DES_PSE), _piece(CAHIER_QUI_LES_IMPOSE, type_, "Cahier.pdf")
+    valeur, source = pse.du_dossier([rc, cahier])
+    assert valeur == {"prestations": NOMMEES, "ecartee": True}
+    assert source["document"] == "Cahier.pdf" and source["excerpt"].endswith("sous peine de nullité des offres.")
+    # sans personne pour les imposer, elles se disent quand même : à chiffrer à part
+    for pieces in ([rc], [rc, _piece("Les prestations supplémentaires (PSE) ne sont pas obligatoires pour les candidats.", type_, "Cahier.pdf")]):
+        assert pse.du_dossier(pieces) == (None, None)
+        libres, dite = pse.options_prevues(pieces)
+        assert libres == {"prestations": NOMMEES, "ecartee": False, "libres": False}
+        assert dite["excerpt"].startswith("Liste des PSE : - PSE 1") and dite["excerpt"].endswith("rehausseurs")
+    assert pse.du_dossier([_piece("Aucune liste."), cahier]) == (None, None)        # le cahier seul ne nomme rien

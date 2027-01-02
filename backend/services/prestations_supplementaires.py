@@ -30,7 +30,7 @@ _IMPOSE = re.compile(rf"\b{_OBLIGE}\b")
 _REPONDRE = re.compile(r"\b(?:obligatoires?|candidats?|soumissionnaires?|entreprises?|concurrents?|offres?|propos\w+|repon\w+|chiffr\w+)\b")
 _NIE = re.compile(rf"\b(?:pas|aucune?|ni|nullement|non|sans)\b[^,;]{{0,80}}?\b{_OBLIGE}\b|\b{_OBLIGE}\s+(?:pas|en\s+aucun)\b|\ba l.\s?initiative\b|\bfacultati|\blibre")
 _SI_RETENUES = re.compile(r"\bsi\b[^.;]{0,80}\bretenue?s?\b")         # comment le prix se note, « si plusieurs variantes imposées sont retenues » : rien d'imposé
-_ECARTE = re.compile(r"\b(?:elimin|irregul|irrecev|rejet|ecarte|non conforme)")
+_ECARTE = re.compile(r"\b(?:elimin|irregul|irrecev|rejet|ecarte|non conforme|(?:sous|a)\s+peine\s+de\s+nullite)")
 # Le titre de l'article suivant : « 1-8. Visites », « 2.5 - Développement durable », « ARTICLE 6. ». Une ligne du tableau des lots
 # (« 04 - 913 26 99 PSE 1 », « 04 PSE 6 Serrurerie ») n'en est pas un.
 _TITRE = re.compile(r"^[ \t]{0,8}(?:article\s+[\divx]+\b|\d{1,2}(?:[.-]\d{1,2})+\.?\s*[-–—:]?\s*[a-z]|\d{1,2}\s?[.)]\s?[-–]?\s*[a-z])(?![^\n]*\bpse\b)", re.M)
@@ -79,6 +79,10 @@ _ENTRE_OPTIONS = re.compile(r",\s*(?![^()]*\))|\s+et\s+(?![^()]*\))")
 _VALABLE_SANS = re.compile(r"\b(?:absence|defaut)\b[^.]{0,100}?\b(?:n.\s?(?:invalid|elimin|entrain)|ne\s+(?:rend|sera|constitue)\w*\s+pas)")
 # « …réaliser des prestations supplémentaires relatives à : / • Lot 02 : Gros-œuvre / o un support en béton », puis « Vous devez chiffrer ces PSE »
 _LISTE_PAR_LOT = re.compile(rf"{_PSE}[^:;]{{0,80}}:[^\S\n]*\n\s*(?=[^\w\n]{{0,4}}lot\s*(?:n\s?[°o]\s?)?0?\d{{1,2}}\b)")
+# « Liste des PSE : / - PSE 1 : Lot 12 : Vernissage… » : elles y sont nommées, sans que le règlement dise s'il faut les chiffrer
+_LISTE_NUMEROTEE = re.compile(rf"{_PSE}[^:\n]{{0,60}}:[^\S\n]*\n(?:[^\S\n]*\n)?(?=[^\w\n]{{0,4}}p\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?\d)")
+_LISTEE = re.compile(rf"[^\w\n]{{0,4}}p\.?s\.?e\.?\s*(?:n\s?[°o]?\s?)?{_NUMERO}")
+_SUITES_D_UN_NOM = 2
 _PUCE = re.compile(r"\s*(?:[^\w\s]|o(?=\s))\s*(?=[^\W\d_])")
 _SON_ARTICLE = re.compile(r"^(?:l[ea]s?\s+|l['’]\s?|une?\s+|des?\s+|du\s+)", re.I)
 _CAHIERS = ("cctp", "dpgf")
@@ -120,12 +124,52 @@ def du_dossier(pieces: Iterable, citees: re.Pattern = _CITEES) -> tuple[Optional
                 lues += [une for une in _des_cahiers(pieces) if not lues or une["lot"] not in {None, *(dite["lot"] for dite in lues)}]
             return ({"prestations": lues, "ecartee": bool(_ECARTE.search(t.plie, debut, fin))},
                     {"document": piece.file_name, "page": None, "excerpt": premiere or _sans_la_liste(phrase, citees)})
+    return _imposees_ailleurs(pieces) if citees is _CITEES else (None, None)
+
+
+def _imposees_ailleurs(pieces: list) -> tuple[Optional[dict], Optional[dict]]:
+    """Le règlement les liste, et c'est le cahier commun ou le CCAP qui dit « doivent obligatoirement être chiffrées sous peine de nullité »."""
+    lues, _ = _listees_au_reglement(pieces)
+    for piece in pieces if lues else ():
+        texte = getattr(piece, "extracted_text", None)
+        if (getattr(piece, "type", "") or "") not in types_portant("ccap", "cctp") or not texte:
+            continue
+        t = Texte(texte)
+        for m in islice(_CITEES.finditer(t.plie), _REGARDEES):
+            if not _IMPOSE.search(t.plie, max(0, m.start() - 3 * _A_COTE), m.end() + 3 * _A_COTE):
+                continue
+            phrase = phrase_entiere(t, m.start(), m.end())[0]
+            if _imposee(phrase, _CITEES):
+                return ({"prestations": lues, "ecartee": bool(_ECARTE.search(fond(phrase)))},
+                        {"document": piece.file_name, "page": None, "excerpt": phrase[:_EXTRAIT]})
     return None, None
+
+
+def _listees_au_reglement(pieces: Iterable) -> tuple[list[dict], Optional[dict]]:
+    """Les PSE que le règlement énumère par leur numéro, et la liste."""
+    for piece in pieces:
+        texte = getattr(piece, "extracted_text", None)
+        if (getattr(piece, "type", "") or "") not in types_portant("rc") or not texte:
+            continue
+        t = Texte(texte)
+        for m in islice(_LISTE_NUMEROTEE.finditer(t.plie), _REGARDEES):
+            fin = derniere = m.end()
+            suites = 0
+            for ligne in t.lignes(m.end(), _TROP * (1 + _SUITES_D_UN_NOM)):
+                suites = 0 if _LISTEE.match(ligne.plie) else suites + 1
+                if suites > _SUITES_D_UN_NOM:
+                    break
+                fin, derniere = ligne.fin, derniere if suites else ligne.fin
+            if lues := [une for une in _prestations(t, m.end(), fin) if une["nom"]]:
+                debut = t.brut.rfind("\n", 0, m.start()) + 1
+                return lues, {"document": piece.file_name, "page": None, "excerpt": " ".join(t.brut[debut:derniere].split())[:_EXTRAIT]}
+    return [], None
 
 
 def options_prevues(pieces: Iterable, lot: Optional[str] = None) -> tuple[Optional[dict], Optional[dict]]:
     """De même forme, pour les options que le règlement liste sans les imposer ; `libres` : il dit que l'offre vaut sans elles. De plusieurs
     passages, un par lot, la source est celui de ce lot."""
+    pieces = list(pieces)
     for piece in pieces:
         texte = getattr(piece, "extracted_text", None)
         if (getattr(piece, "type", "") or "") not in types_portant("rc") or not texte:
@@ -141,7 +185,8 @@ def options_prevues(pieces: Iterable, lot: Optional[str] = None) -> tuple[Option
             le_sien = next((phrase for phrase, lues in passages if lues[0]["lot"] in (None, lot)), passages[0][0])
             return ({"prestations": [une for _, lues in passages for une in lues], "ecartee": False, "libres": False},
                     {"document": piece.file_name, "page": None, "excerpt": le_sien[:_EXTRAIT]})
-    return None, None
+    lues, source = _listees_au_reglement(pieces)
+    return ({"prestations": lues, "ecartee": False, "libres": False}, source) if lues else (None, None)
 
 
 def _a_part(t: Texte) -> list[tuple[str, list[dict]]]:

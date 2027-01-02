@@ -193,7 +193,9 @@ export function pointsAVerifier(
   if (prestations) points.push({ id: 'prestations', libelle: 'Prestations supplémentaires (PSE)', ...prestations })
 
   const options = optionsPrevues(champs?.options)
-  if (options) points.push({ id: 'options', libelle: 'Options', ...options })
+  // « Liste des PSE : » au règlement, sans qu’aucune pièce les impose : à chiffrer à part, sous leur vrai nom
+  const desPSE = champs?.options?.value?.prestations.every((p) => p.code.startsWith('PSE'))
+  if (options) points.push({ id: 'options', libelle: desPSE ? 'Prestations supplémentaires (PSE)' : 'Options', ...options })
 
   const exigees = prestationsImposees(champs?.variantes_exigees)
   if (exigees) points.push({ id: 'variantes-exigees', libelle: 'Variantes exigées', ...exigees })

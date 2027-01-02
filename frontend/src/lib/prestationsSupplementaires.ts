@@ -21,7 +21,7 @@ export function prestationsImposees(champ: ChampPrestations | null | undefined):
   const citees = enumerees(imposees)
   return {
     valeur: citees ? `À chiffrer dans votre offre\u00a0: ${espacesFr(citees)}.` : 'Votre offre doit les chiffrer.',
-    precision: imposees.ecartee ? 'Le règlement écarte une offre qui n’y répond pas.' : undefined, source: champ.source,
+    precision: imposees.ecartee ? 'L’acheteur écarte une offre qui n’y répond pas.' : undefined, source: champ.source,
   }
 }
 
