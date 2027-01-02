@@ -27,6 +27,7 @@ from services.texte_libre import abreger
 logger = logging.getLogger(__name__)
 
 _MAX_LIGNES = 20_000        # lues par onglet
+_ZEROS_POUR_UNE = 50        # quantités à zéro, pour une écrite, à partir desquelles ce zéro ne dit plus « rien à chiffrer »
 _NOMMEES = 3                # lignes citées avec leur désignation ; au-delà, leurs numéros
 _NOMMEES_WORD = 8           # un tableau Word n'a pas de numéros de ligne
 _TABLEURS = (".xlsx", ".xlsm", ".xls", ".ods")
@@ -127,6 +128,7 @@ class _Onglet:
     forfaits: bool = False                                  # des montants sans unité ni quantité : lus, jamais comptés
     hors_options: bool = False                              # `total` : celui de la base, des options chiffrées ont le leur
     ajout_avant_tva: bool = False                           # « Compte prorata 1,5 % » entre le total hors taxes et la TVA : lequel est l'offre ?
+    sans_quantites: bool = False                            # l'acheteur les a laissées à zéro : le total ne dit rien de l'offre
     multiplie: str = ""                                     # « Total Chambre | ens | 12 | 16 650 » : un total compté douze fois
     rangees: List["_Rangee"] = field(default_factory=list)  # toutes, pour les comparer à celles de l'acheteur
 
@@ -422,14 +424,19 @@ def _montant_deplace(ligne: list, colonnes: _Colonnes, genre: Optional[str], du_
     return j if j in colonnes.unites or j == du_recapitulatif or genre in ("total ht", "tva", "ttc") else None
 
 
-def _vider_les_quantites_a_etablir(lignes: List[list], colonnes: _Colonnes) -> None:
-    """Une colonne de quantités où l'acheteur n'a mis que des zéros est à remplir par l'entreprise : elle se lit comme vide. Un zéro parmi des
-    quantités dit, lui, qu'il n'y a rien à chiffrer."""
+def _vider_les_quantites_a_etablir(lignes: List[list], colonnes: _Colonnes) -> bool:
+    """Une colonne de quantités où l'acheteur n'a mis que des zéros est à remplir par l'entreprise, ou ne sert pas (un accord-cadre : seuls les
+    prix unitaires comptent) : elle se lit comme vide. De même quand il en reste une oubliée parmi des centaines de zéros (vu : 367 zéros et un
+    « 2 », les prix n'étaient plus vérifiés). Un zéro parmi des quantités dit, lui, qu'il n'y a rien à chiffrer. Rend vrai pour des centaines."""
+    sans_quantites = False
     for j in set(colonnes.mesures) - set(colonnes.unites):
         ecrites = [(ligne, n) for ligne in lignes if j < len(ligne) and (n := _nombre(ligne[j])) is not None]
-        if len(ecrites) >= 2 and not any(n for _, n in ecrites):
-            for ligne, _ in ecrites:
+        nuls = [ligne for ligne, n in ecrites if not n]
+        if len(ecrites) >= 2 and (len(ecrites) - len(nuls)) * _ZEROS_POUR_UNE <= len(nuls):
+            for ligne in nuls:
                 ligne[j] = None
+            sans_quantites = sans_quantites or len(nuls) >= _ZEROS_POUR_UNE
+    return sans_quantites
 
 
 # ─── Un onglet ────────────────────────────────────────────────────────────────────
@@ -456,7 +463,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     i += colonnes.hauteur
     if i < len(lignes) and _numerote_les_colonnes(lignes[i]):
         i += 1
-    _vider_les_quantites_a_etablir(lignes[i:], colonnes)
+    onglet.sans_quantites = _vider_les_quantites_a_etablir(lignes[i:], colonnes)
     while i < len(lignes):
         ligne, numero = lignes[i], i + 1
         i += 1
@@ -468,7 +475,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
             if (autre := _colonnes(lignes, i - 1, stricte=True)) is not None:
                 colonnes = autre
                 i += autre.hauteur - 1
-                _vider_les_quantites_a_etablir(lignes[i:], colonnes)
+                onglet.sans_quantites = _vider_les_quantites_a_etablir(lignes[i:], colonnes) or onglet.sans_quantites
                 continue
 
         ligne += [None] * (max(colonnes.mesures + colonnes.unitaires + colonnes.montants) + 1 - len(ligne))
@@ -930,6 +937,9 @@ def _assembler(releves: List[_Onglet], sans_valeur: int, trame: List[_Onglet], a
             notes.append("Un total qui ne tombe pas juste vient souvent d'une formule de la trame, qui oublie une ligne : vérifiez les cellules qu'elle additionne")
         if any(o.hors_options and o.total is not None for o in comptes):
             notes.append("Le total lu est celui de la base, sans les options ni les prestations supplémentaires")
+        for o in (o for o in remplis if o.sans_quantites):
+            o.total = None
+            notes.append("Presque toutes les quantités de ce tableau sont à zéro : Synorix vérifie que chaque prix unitaire est écrit, et n'en retient pas le total")
         if any(o.ajout_avant_tva for o in comptes):
             notes.append("Un montant s'ajoute au total hors taxes avant la TVA (un compte prorata, par exemple) : Synorix ne retient pas de total pour ce "
                          "tableau, et ne le compare pas à celui de l'acte d'engagement")
