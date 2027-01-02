@@ -1069,6 +1069,8 @@ def detect_all_lots(
 
     merged = _departager_lots_jumeaux(merged, documents, onglets)
     _noms_sans_doublon(merged)
+    if len(merged) == 1 and set(merged[0].sources) <= _D_UN_NOM_DE_FICHIER and any(map(_dit_sans_lots, documents)):
+        return []                   # « La consultation n'est pas décomposée en lots », et un seul onglet « Lot 01 GC. T.F. » au tableau de prix
 
     return [d.to_dict() for d in merged]
 
@@ -1161,6 +1163,17 @@ def mentions_allotissement(text: str) -> bool:
 
 
 # ─── Class interface ──────────────────────────────────────────────────────────
+
+_D_UN_NOM_DE_FICHIER = frozenset({"excel", "filename", "nom_de_plan"})
+
+
+def _dit_sans_lots(doc) -> bool:
+    """Le règlement dit que le marché n'a pas de lots, et rien d'autre."""
+    if (getattr(doc, "type", "") or "") not in types_portant("rc"):
+        return False
+    norm = _ALLOTISSEMENT_EN_CAS.sub(" ", _normalize((doc.extracted_text or "").replace("’", "'")))
+    return bool(_ALLOTISSEMENT_NIE.search(norm)) and not _ALLOTISSEMENT_AFFIRME.search(_ALLOTISSEMENT_NIE.sub(" ", norm))
+
 
 class LotDetector:
     """Detect construction lots from DCE documents."""
