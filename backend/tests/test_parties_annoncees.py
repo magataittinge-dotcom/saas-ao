@@ -13,7 +13,7 @@ from services import parties_annoncees as pa
 from services.document_processor import texte_docx
 from services.listes_texte import Texte, intitule_de_groupe, places_a_remplir, reperes, sans_etiquette, titre_et_consigne
 from tests.annonces_memoire import ANNONCES, CADRES, PHRASES_SANS_CONTENU, SILENCES
-from tests.cadre_fabrique import ENVIRONNEMENT, PLACE, TECHNIQUE, cadre, cadre_par_critere
+from tests.cadre_fabrique import CADRE_A_CHAMPS, ENVIRONNEMENT, INVITE, PLACE, TECHNIQUE, cadre, cadre_par_critere, en_champs_word
 
 
 def _lus(texte: str) -> list[str]:
@@ -194,6 +194,22 @@ def test_une_grille_dont_une_colonne_attend_le_candidat_fait_un_chapitre_par_ran
 def test_une_grille_qui_n_attend_rien_ne_donne_pas_de_chapitre(rangees):
     t = Texte(_grille(rangees))
     assert pa._rangees_notees(t, list(t.lignes(0, len(t.brut)))) == []
+
+
+def test_chaque_champ_de_word_repond_a_son_libelle_sous_le_titre_en_capitales():
+    """Ville : le mode d'emploi du cadre faisait le premier chapitre, et le grand titre prenait les réponses de son premier sous-critère."""
+    (liste,) = _listes(texte_docx(cadre(*CADRE_A_CHAMPS, preparer=en_champs_word)), cadre=True)
+    assert [(p["libelle"], [s["libelle"] for s in p["sous"]]) for p in liste["parties"]] == [
+        ("Entretien des plantations", ["Organisation, planning", "Arrosage"]), ("Pollution du milieu", ["Air", "Sols et eaux"]), ("Déchets du chantier", [])]
+    assert liste["parties"][1]["details"] == "Dire ce qui protège les sols.\n- Air :\n- Sols et eaux :"
+
+
+@pytest.mark.parametrize("lignes", [
+    ("Nom :", INVITE, "ENTRETIEN", "Arrosage :", INVITE, "DÉCHETS", "Tri :", INVITE), ("ENTRETIEN", "Arrosage :", INVITE, INVITE, "DÉCHETS", "Tri :", INVITE),
+    ("ENTRETIEN", "Arrosage :", INVITE, "Tri :", INVITE)])
+def test_un_champ_sans_titre_ou_sans_libelle_laisse_la_lecture_habituelle(lignes):
+    t = Texte("\n".join(lignes))
+    assert pa._libelles_a_repondre(t, t.lignes(0, len(t.brut))) == []
 
 
 def test_une_reponse_sans_titre_note_laisse_la_lecture_habituelle():

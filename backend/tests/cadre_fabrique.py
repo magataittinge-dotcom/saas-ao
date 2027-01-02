@@ -2,6 +2,8 @@
 import io
 
 from docx import Document
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls
 
 from services import plan_chapitres, plan_fiches, plan_memoire
 from services import structure_memoire as sm
@@ -33,6 +35,26 @@ def cadre(*blocs, preparer=None) -> bytes:
     sortie = io.BytesIO()
     doc.save(sortie)
     return sortie.getvalue()
+
+
+INVITE = "Cliquez ou appuyez ici pour entrer du texte."
+
+
+def en_champs_word(doc) -> None:
+    """Les champs de Word, comme un acheteur les pose : un titre entier dans le sien, une invite sur deux autour du paragraphe, l'autre dedans."""
+    def autour(el):
+        champ = parse_xml(f'<w:sdt {nsdecls("w")}><w:sdtPr><w:showingPlcHdr/></w:sdtPr><w:sdtContent/></w:sdt>')
+        el.addprevious(champ)
+        champ[1].append(el)
+    for n, p in enumerate([p for p in doc.paragraphs if p.text == INVITE or p.text.startswith("VALEUR")]):
+        autour(p._p if p.text != INVITE or n % 2 else p._p.r_lst[0])
+
+
+CADRE_A_CHAMPS = ("CADRE DE RÉPONSE", "MODALITÉS DE MISE EN PLACE ET DE SUIVI", "Ce cadre est à compléter par les entreprises.",
+                  "CADRE DE RÉPONSE A COMPLÉTER PAR LES CANDIDATS",
+                  "VALEUR TECHNIQUE", "ENTRETIEN DES PLANTATIONS", "ENGAGEMENTS DES ENTREPRISES :", "Organisation, planning :", INVITE, "Arrosage :", INVITE,
+                  "VALEUR ENVIRONNEMENTALE", "POLLUTION DU MILIEU", "ENGAGEMENTS DES ENTREPRISES :", "Dire ce qui protège les sols.", "Air :", INVITE,
+                  "Sols et eaux :", INVITE, "DÉCHETS DU CHANTIER", INVITE, "L'entrepreneur tient ces engagements pendant le marché.", "L'Entrepreneur,")
 
 
 PLACE = "[À compléter par l'entreprise]"

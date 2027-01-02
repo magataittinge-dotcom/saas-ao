@@ -121,6 +121,9 @@ _NOTE_SEULE = re.compile(r"\W*(?:total\W+|notee?\W+(?:sur\W+)?)?\d{1,3}(?:[.,]\d
 _A_REMPLIR = r"(?:partie |zone |case |cadre )?a (?:completer|remplir|renseigner|preciser)\b"
 # « [Cadre à remplir par l'entreprise) » : vu aussi fermé de travers
 _PLACE = re.compile("|".join(rf"[{a}]\s*{_A_REMPLIR}[^{a}{b}]{{0,80}}[{b}]" for a, b in ((r"\[", r"\])"), (r"(", r")\]"), ("<", ">"), ("«", "»"))))
+# Ce que Word écrit dans un champ encore vide : « Cliquez ou appuyez ici pour entrer du texte. »
+_INVITE = r"(?:(?:cliquez|appuyez)\b[^\n]{0,60}?\btexte\b|click (?:or tap )?here to enter text\b)\.?"
+_PLACE = re.compile(f"{_PLACE.pattern}|{_INVITE}")
 _REPONSE = r"(?:votre |vos )?reponses?(?: (?:du |de l'|de la |des )?(?:candidat|soumissionnaire|entreprise|entrepreneur)s?)?\W*"
 _PLACE_NUE = re.compile(rf"\W*(?:{_A_REMPLIR}.{{0,60}}|{_REPONSE})$")
 _REPONSE_SEULE = re.compile(rf"\W*{_REPONSE}$")
@@ -137,7 +140,7 @@ def est_une_note(texte: str) -> bool:
 
 
 def places_a_remplir(texte: str) -> list[tuple[int, int]]:
-    """Où l'acheteur écrit « [À compléter par l'entreprise] » : ses mots s'en vont quand la réponse arrive."""
+    """Où l'acheteur écrit « [À compléter par l'entreprise] », et où Word invite à entrer du texte : ces mots s'en vont quand la réponse arrive."""
     return [m.span() for m in _PLACE.finditer(fond(texte))]
 
 
@@ -145,6 +148,11 @@ def a_remplir(case: str) -> bool:
     """La case ne dit que cela, entre crochets ou non (« A COMPLETER PAR LE CANDIDAT », « Réponse du candidat : »)."""
     plie = fond(case).strip()
     return bool(_PLACE.fullmatch(plie) or _PLACE_NUE.match(plie))
+
+
+def invite_a_ecrire(ligne: str) -> bool:
+    """« Cliquez ou appuyez ici pour entrer du texte. », seule sur sa ligne."""
+    return bool(re.fullmatch(_INVITE, fond(ligne).strip()))
 
 
 def annonce_la_reponse(ligne: str) -> bool:

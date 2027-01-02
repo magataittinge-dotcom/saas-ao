@@ -102,6 +102,10 @@ def _gardees(plan):
     ("Exécution des travaux dans le respect de l'environnement", ["partie_c.mesures_environnementales"]),
     ("Procédés d'exécution", ["partie_c.methodologie"]), ("Exécution des travaux", ["partie_c.methodologie"]),
     ("Garantie des fournitures", ["partie_a.fournisseurs"]), ("Garantie de parfait achèvement", ["partie_c.gpa"]),
+    # le chantier, pas la flotte ; les produits, pas les chantiers passés ni les engins
+    ("Stationnement véhicules", []), ("Circulation des véhicules", []), ("Matériel et véhicules", ["partie_c.materiels", "partie_a.vehicules"]),
+    ("Références, caractéristiques et provenance des plantations, fournitures, équipement", ["partie_a.fournisseurs"]),
+    ("Références et matériel", ["partie_a.references", "partie_c.materiels"]),
 ])
 def test_de_quoi_parle_une_rubrique(titre, cles):
     assert [s.principale for s in sujets(titre)] == cles

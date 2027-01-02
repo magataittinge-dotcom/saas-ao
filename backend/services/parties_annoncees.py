@@ -24,7 +24,7 @@ from typing import NamedTuple
 from services.listes_texte import (
     CLASSE_PUCES, INTITULE_MAX, MAX_TITRE, PUCES, TIRETS, Ligne, Repere, Rubrique, Texte,
     a_remplir, abrege, annonce_la_reponse, debut_de_phrase, en_capitales, est_une_consigne, fond, intitule_de_groupe, ligne_de_sommaire, lire_liste, pied_de_page,
-    places_a_remplir, reperes, sans_etiquette, suit, titre_d_article, titre_et_consigne,
+    invite_a_ecrire, places_a_remplir, reperes, sans_etiquette, suit, titre_d_article, titre_et_consigne,
 )
 from services.memoire_criteres import DES_PAGES, _THEMES, _racines, _racines_precises
 from services.pieces_demandees import dessin
@@ -71,7 +71,7 @@ _JUSTES = (
     "précision précisions spécificité spécificités difficulté difficultés responsabilité responsabilités capacité capacités "
     "proximité réactivité disponibilité conformité continuité activité activités nécessaire nécessaires modalité modalités "
     "arrêté arrêtés arrêtée arrêtées élimination matière matières équipement équipements réaliser "
-    "entité numérique numériques écologique écologiques économie économies efficacité intérêt à après").split()
+    "préservation caractéristique caractéristiques végétal végétaux végétation entité numérique numériques écologique écologiques économie économies efficacité intérêt à après").split()
 _ACCENTS = {fond(m): m for m in _JUSTES}
 # Ceux qui, sans accent, sont un autre mot : « les véhicules que l'entreprise utilise ».
 _AMBIGUS = frozenset("a affectes apporte apportes employe employes propose proposes reserve reserves utilise utilises".split())
@@ -744,6 +744,31 @@ def _reponses_annoncees(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
     return sortie
 
 
+def _libelles_a_repondre(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
+    """« ENTRETIEN », « Organisation, planning : », « Cliquez ou appuyez ici pour entrer du texte. », « Moyens humains : » et son invite : le titre
+    en capitales fait le chapitre, chaque libellé au-dessus d'un champ vide en est une rubrique. Le titre d'au-dessus (« VALEUR TECHNIQUE ») n'est que
+    le critère ; ce qui précède le premier, le mode d'emploi du cadre. Vide si un champ n'a ni libellé ni titre."""
+    def titre(ligne: Ligne) -> bool:
+        brut = ligne.brut.strip()
+        return len(brut) <= INTITULE_MAX and en_capitales(brut) and not brut.endswith(":") and not t.revient(ligne)
+
+    ecrites = [x for x in lignes if re.search(r"\w", x.brut)]
+    places = [i for i, x in enumerate(ecrites) if invite_a_ecrire(x.brut)]
+    sortie: list[Rubrique] = []
+    for avant, place in zip([-1, *places], places):
+        dessus = ecrites[avant + 1:place]
+        if (n := next((n for n in range(len(dessus) - 1, -1, -1) if titre(dessus[n])), None)) is not None:
+            tete, dessus = dessus[n], dessus[n + 1:]
+            consignes = [x.brut.strip() for x in dessus[:-1] if not t.revient(x)]
+            sortie.append(Rubrique(0, "", tete.brut.strip(), tete.debut, tete.fin, tete.fin, consignes, case=not dessus))
+        elif not dessus or not sortie:
+            return []
+        if dessus:
+            libelle_ = dessus[-1]
+            sortie.append(Rubrique(1, "", libelle_.brut.strip(), libelle_.debut, ecrites[place].fin, libelle_.fin, case=True))
+    return sortie if sum(r.niveau == 0 for r in sortie) > 1 else []
+
+
 # « ARTICLE | CRITERES | POINTS DEVELOPPES PAR LE CANDIDAT | POINTS », puis « 2.2. Moyens humains Moyens humains adaptés… Notation : … | 6 »
 _COLONNE_DE_REPONSE = re.compile(r"\W*(?:(?:points? developpes?|elements? (?:fournis|apportes)|precisions?|descriptions?|commentaires?|developpements?) (?:par|du|de) (?:le |l.\s?)?"
                                  r"(?:candidat|entreprise|soumissionnaire)|reponses?(?: (?:du|de) (?:l.\s?)?(?:candidat|entreprise|soumissionnaire))?)\W*")
@@ -871,7 +896,7 @@ def rubriques_du_cadre(t: Texte) -> list[Rubrique]:
     lignes = lignes[titre:]
     if annoncees := _reponses_annoncees(t, lignes):
         return annoncees
-    if notees := _rangees_notees(t, lignes):
+    if notees := _rangees_notees(t, lignes) or _libelles_a_repondre(t, lignes):
         return notees
     meilleure: list[Rubrique] = []
     note, essais, puces = (0, 1), 0, set()                     # des numéros simples, à défaut « 1.1 », à défaut des puces

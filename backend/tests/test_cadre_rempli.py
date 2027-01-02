@@ -17,7 +17,8 @@ from services.libreoffice_isole import convertir_en_pdf, soffice_available
 from services.parties_annoncees import listes_du_memoire
 from services.pdf_lecture import dessins
 from tests.cadre_fabrique import (
-    ADRESSE, CANDIDAT, EFFECTIF, HUMAINS, LOT, MATERIEL, METHODE, NOM, PLACE, SIRET, TECHNIQUE, cadre, cadre_par_critere, contenu, lu, memoire_pour,
+    ADRESSE, CADRE_A_CHAMPS, CANDIDAT, EFFECTIF, HUMAINS, INVITE, LOT, MATERIEL, METHODE, NOM, PLACE, SIRET, TECHNIQUE, cadre, cadre_par_critere, contenu,
+    en_champs_word, lu, memoire_pour,
 )
 
 LIBELLES = {HUMAINS: "Moyens humains et matériels", METHODE: "Méthodologie d'exécution"}
@@ -101,6 +102,21 @@ def test_chaque_partie_a_sa_place_quand_le_cadre_en_laisse_une_a_chacune():
                               "2. Méthodologie d'exécution", [("",)])))
     equipe, materiel, methode = [ligne[0] for ligne in lignes if isinstance(ligne, list)]
     assert equipe.strip() == EFFECTIF and materiel.strip() == MATERIEL and methode.startswith("Nous suivons")
+
+
+def test_la_reponse_prend_la_place_du_champ_de_word_sous_son_libelle():
+    """L'invite s'en va, le titre du critère suivant et l'engagement à signer restent sous la réponse qui les précède."""
+    fichier = cadre(*CADRE_A_CHAMPS, preparer=en_champs_word)
+    (liste,) = listes_du_memoire([{"texte": texte_docx(fichier), "source": {}, "cadre": True}])
+    rendu = remplir(fichier, memoire_pour(liste), libelles={p["id"]: p["libelle"] for p in liste["parties"]})
+    lignes = [ligne for ligne in texte_docx(rendu).split("\n") if ligne]
+    debut = lignes.index("VALEUR TECHNIQUE")
+    assert lignes[debut - 1] == "Notre engagement."
+    assert not any("Notre engagement" in "".join(t.text for t in champ.iter(qn("w:t"))) for champ in Document(io.BytesIO(rendu)).element.body.iter(qn("w:sdt")))
+    assert INVITE not in lignes and [x for x in lignes[debut:] if not x.startswith("Réponse à")] == [x for x in CADRE_A_CHAMPS[4:] if x != INVITE]
+    for libelle, reponse in (("Organisation, planning :", "Organisation, planning"), ("Arrosage :", "Arrosage"), ("Air :", "Air"), ("Sols et eaux :", "Sols et eaux"),
+                             ("DÉCHETS DU CHANTIER", "Déchets du chantier")):
+        assert lignes[lignes.index(libelle) + 1] == f"Réponse à {reponse}."
 
 
 def test_une_partie_que_le_cadre_n_a_pas_suit_la_precedente_avec_son_titre():
