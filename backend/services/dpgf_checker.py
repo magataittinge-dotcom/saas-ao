@@ -570,8 +570,10 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
             if "texte" not in montants:
                 quantifiee = any(_nombre(v) for v in mesures)
                 (onglet.sans_montant if quantifiee and montants else sans_quantite).append(citee)
-        elif "texte" in unitaires + montants or _POUR_MEMOIRE.match(rangee.cle):
+        elif "texte" in unitaires + montants:
             pass
+        elif _POUR_MEMOIRE.match(rangee.cle):
+            onglet.lignes -= 1
         elif chiffres or (nombres and not unitaires):
             onglet.a_zero.append(citee)
         else:

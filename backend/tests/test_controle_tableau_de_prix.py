@@ -1027,7 +1027,7 @@ def test_la_quantite_de_l_entreprise_restee_vide_se_dit(controle):
     rapport = controle(_deux_quantites(None, 0))
     assert rapport["warnings"] == ["2 lignes avec un prix unitaire et sans montant : ligne 2 (Clôture de chantier), ligne 3 (Tri des déchets)",
                                    "1 colonne à remplir par l'entreprise : « Quantité (Entps.) »"]
-    assert _comptes(rapport) == (4, 4, 0)                               # « P.M. » : pour mémoire, aucun prix n'y est attendu
+    assert _comptes(rapport) == (2, 2, 0)                               # « P.M. » : pour mémoire, aucun prix n'y est attendu
     assert controle(_deux_quantites(1, 200))["warnings"] == []          # remplie : rien à dire
 
 
