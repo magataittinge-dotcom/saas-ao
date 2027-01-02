@@ -37,7 +37,9 @@ def test_le_detail_prend_la_place_de_la_ligne_qui_le_coiffe():
 
 
 @pytest.mark.parametrize("texte", [
-    REGLEMENT.replace("chantier : 9", "chantier : 8"),                                            # le compte n'y est pas
+    REGLEMENT.replace("chantier : 9", "chantier : 8"), REGLEMENT.replace("chantier : 9", "chantier : 12"),     # le compte n'y est pas
+    "o les conditions d’exécution des ouvrages : 36 points\n▪ Besoins : 18 points\n▪ Chantier : 18 points",     # une autre note que la sienne
+    "o les conditions d’exécution des ouvrages : 45 points\n▪ Organisation du chantier : 45 points",             # un seul point n'est pas un détail
     REGLEMENT.replace("▪", "o"),                                                                  # la même puce : ceux d'à côté
     REGLEMENT.replace("▪ ", ""),                                                                  # sans puce, rien ne dit qui coiffe qui
     REGLEMENT.replace("▪ Organisation", "- Organisation"),                                        # deux puces

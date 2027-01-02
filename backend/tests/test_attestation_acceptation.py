@@ -5,6 +5,7 @@ import io
 import pytest
 from docx import Document
 
+from models.checklist_item import ChecklistItem
 from models.compliance_item import ComplianceItem
 from models.organization import Organization
 from models.project import Project, ProjectDocument
@@ -41,9 +42,15 @@ def test_toutes_les_pieces_du_dossier_avec_les_mots_de_la_demande():
     assert any("Lot" in l and "n° 1 – Couverture" in l.replace("\u00a0", " ") for l in lignes) and not any("ynorix" in l for l in lignes)
 
 
+def test_un_cahier_unique_n_est_nomme_qu_une_fois():
+    lignes = _dit(TOUT.replace("pièces du", "pièces\x0bdu"), PHRASE, pieces=[("ccp", "CCP unique.pdf"), *PIECES[3:]])
+    assert sum("CCP unique.pdf" in l for l in lignes) == 1 and lignes[0].endswith("des pièces du DCE")
+
+
 def test_la_seule_piece_que_la_demande_nomme():
     """« Du CCAP, sans modification » : rien d'autre, et ce que l'entreprise n'a pas donné reste à écrire."""
-    lignes = _dit("Attestation d'acceptation du CCAP", "Une attestation d’acceptation du CCAP sans modification, datée, signée et tamponnée.", {"nom": "Toits d'Oust"})
+    lignes = _dit("Attestation d'acceptation du CCAP", "Conformément au présent règlement, une attestation d’acceptation du CCAP sans modification, datée et signée.",
+                  {"nom": "Toits d'Oust"})
     assert [f for _, f in PIECES if any(f in l for l in lignes)] == ["CCAP v2.pdf"]
     declare = next(l for l in lignes if "atteste" in l)
     assert "les accepter sans modification" in declare and declare.count("…………") >= 2 and "des pièces suivantes" in declare
@@ -66,7 +73,8 @@ def demande(ao, test_org):  # noqa: F811
     for n, nom in enumerate((TOUT, "Fiches techniques des matériaux")):
         ao.add(ComplianceItem(id=f"autre{n}", project_id=AO, exigence_text=f"Joindre : {nom}", category="offre", priority="obligatoire", status="non_couvert",
                               lot="_commun", source_excerpt=PHRASE if n == 0 else nom, piece={"type": "autre", "nom": nom, "quand": "depot", "si": None}))
-    ao.add(ProjectDocument(id="plans-lot", project_id=AO, type="plan", file_name="Plan commun.pdf", file_url="/uploads/p.pdf", related_lots=["all"]))
+    for nom, lots in (("Plan commun.pdf", ["all"]), ("Plan du lot 2.pdf", ["2"])):
+        ao.add(ProjectDocument(id=nom, project_id=AO, type="plan", file_name=nom, file_url="/uploads/p.pdf", related_lots=lots))
     ao.commit()
     _refaire(ao, test_org)
     return ao
@@ -78,8 +86,18 @@ def test_la_ligne_se_remplit_et_donne_sa_page(client, demande):
     assert [(l["document_group"], l["attestation_preparee"]) for l in (attestation, fiches)] == [("completer", True), ("fournir", False)]
     recu = _demander(client, attestation["id"])
     assert recu.status_code == 200 and recu.headers["content-disposition"].endswith(".docx")
-    assert any("Plan commun.pdf" in p.text for p in Document(io.BytesIO(recu.content)).paragraphs)
+    dit = "\n".join(p.text for p in Document(io.BytesIO(recu.content)).paragraphs)
+    assert "Plan commun.pdf" in dit and "Plan du lot 2.pdf" not in dit
     assert _demander(client, fiches["id"]).status_code == _demander(client, "inconnue").status_code == 404
+
+
+def test_le_modele_de_l_acheteur_passe_avant(client, demande):
+    """Sa page est jointe au dossier : Synorix n'en prépare pas une autre."""
+    [ligne] = [l["id"] for l in _lignes(client, "autre") if l["details"] == TOUT]
+    demande.query(ChecklistItem).filter_by(id=ligne).update({"template_project_doc_id": "AE.docx"})
+    demande.commit()
+    assert [l["attestation_preparee"] for l in _lignes(client, "autre") if l["id"] == ligne] == [False]
+    assert _demander(client, ligne).status_code == 404
 
 
 def test_celle_d_une_autre_organisation_n_existe_pas(client, demande):

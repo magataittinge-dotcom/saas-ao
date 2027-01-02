@@ -12,7 +12,7 @@ verticalement : LOT⏎INTITULE⏎01⏎Démolition…) — cité verbatim du corp
      n'est JAMAIS affiché (anomalie loggée).
 """
 from services.ai.lot_fallback import drop_unlabeled
-from services.lot_detector import _detect_lots_from_rc_text, _merge_detections, LotDetection
+from services.lot_detector import _detect_lots_from_rc_text, _merge_detections, _sans_bords_de_page, LotDetection
 
 # Verbatim du RC réel (extraction PDF, tableau aplati)
 RC_GUEUX = """Restructuration de l‘école élémentaire de GUEUX
@@ -261,6 +261,11 @@ def test_une_liste_coupee_par_le_haut_de_la_page_suivante():
     texte = "RÈGLEMENT DE CONSULTATION\n" + haut.format(1) + "Objet\n" + haut.format(2) + corps + haut.format(4) + "Critères\n" + haut.format(5) + "Recours\n"
     assert [(lot.id, lot.nom) for lot in _detect_lots_from_rc_text(texte, "rc")] == [
         (f"lot{n}", f"Lot {nom[:2]} — {nom[2:].lstrip(' -')}") for n, nom in enumerate(lots, 1)]
+
+
+def test_une_ligne_ecrite_sur_deux_pages_n_est_pas_leur_en_tete():
+    deux = "Peinture extérieure\n\n\nPeinture extérieure\n\n\nSols souples"
+    assert _sans_bords_de_page(deux) == deux and _sans_bords_de_page(f"{deux}\n\n\nPeinture extérieure").split() == ["Sols", "souples"]
 
 
 def test_une_ligne_de_lot_repetee_en_haut_de_page_reste():

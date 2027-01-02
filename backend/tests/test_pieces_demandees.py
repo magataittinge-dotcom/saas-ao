@@ -614,7 +614,8 @@ def test_la_liste_des_marques_que_le_memoire_comprend_n_est_pas_demandee_a_part(
     memoire, liste = _demande("La note", _piece("memoire_technique")), _demande("Elle précise", _piece("memoire_technique", "Liste des fabricants et matériaux retenus"))
     marques = _demande("Avec l'offre", _piece("autre", "Marques, types et caractéristiques des matériels et matériaux proposés"))
     assert [l[0] for l in _lignes(memoire, liste, marques)] == ["memoire_technique"]
-    assert len(_lignes(memoire, marques)) == 2                                                       # rien ne la dit dans le mémoire
+    planning = _demande("Elle comprend", _piece("memoire_technique", "Planning prévisionnel"))
+    assert len(_lignes(memoire, marques)) == len(_lignes(memoire, planning, marques)) == 2           # rien ne la dit dans le mémoire
     annexe = _demande("L'annexe", _piece("autre", "Annexe matériaux du CCTP complétée (marques et types de produits)"))
     assert len(_lignes(memoire, liste, annexe)) == 2
 
