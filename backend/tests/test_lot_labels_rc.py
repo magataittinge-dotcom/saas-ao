@@ -250,3 +250,20 @@ def test_le_delai_et_le_montant_d_un_lot_ne_sont_pas_des_lots():
     assert [(lot.id, lot.nom) for lot in _detect_lots_from_rc_text(rc, "rc")] == [
         ("lot1", "Lot 1 — Ateliers municipaux - Département des Monts d'Argile"), ("lot2", "Lot 2 — Logements - Agence Plaine et Bois"),
         ("lot3", "Lot 3 — Logements - Agence Centre")]
+
+
+def test_une_liste_coupee_par_le_haut_de_la_page_suivante():
+    """Le pied et l'en-tête de la page séparaient le lot 3 du lot 4 : les derniers lots prenaient le nom, coupé, de leur onglet."""
+    haut = "\n\n\nVersion 2 du 17/12/2026\nRèglement de consultation : réhabilitation du café – VILLE INVENTÉE\nPage {} sur 5\n"
+    lots = ("01- TERRASSEMENTS - VRD", "02 - GROS-OEUVRE", "03 - CHARPENTE", "04 - PEINTURE - REVETEMENTS MURAUX", "05 - ELECTRICITE - CFO/CFA")
+    corps = ("ARTICLE 3 – DECOMPOSITION EN LOTS SEPARES\nLe marché est alloti.\nLes prestations sont divisées en 5 lots. Chaque lot fera l’objet d’un marché.\n"
+             "00 - PRESCRIPTIONS COMMUNES A TOUS LES CORPS D'ETAT\n" + "\n".join(lots[:3]) + "\n" + haut.format(3) + "\n".join(lots[3:]) + "\nARTICLE 4 – MODE DE PASSATION\n")
+    texte = "RÈGLEMENT DE CONSULTATION\n" + haut.format(1) + "Objet\n" + haut.format(2) + corps + haut.format(4) + "Critères\n" + haut.format(5) + "Recours\n"
+    assert [(lot.id, lot.nom) for lot in _detect_lots_from_rc_text(texte, "rc")] == [
+        (f"lot{n}", f"Lot {nom[:2]} — {nom[2:].lstrip(' -')}") for n, nom in enumerate(lots, 1)]
+
+
+def test_une_ligne_de_lot_repetee_en_haut_de_page_reste():
+    page = "\n\n\nLot 1 : Gros œuvre\nLot 2 : Peinture\nArticle {}\n"
+    texte = "RÈGLEMENT DE CONSULTATION\n" + "".join(page.format(n) for n in range(1, 5))
+    assert [lot.id for lot in _detect_lots_from_rc_text(texte, "rc")] == ["lot1", "lot2"]
