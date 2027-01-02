@@ -103,6 +103,16 @@ _TRANCHE_DU_LOT = re.compile(rf"\btranche\s+(?:optionnelle|conditionnelle)\s+(?:
 _TRANCHES_SUR_DES_LOTS = re.compile(rf"\btranches?\s+(?:optionnelle|conditionnelle)s?\s+(?:sur|pour)\s+(?:les?\s+)?(?:\d{{1,2}}\s+)?{_LES_LOTS}")
 
 
+# « Opérations comprises entre 50 000.01€ HT et 100 000.00€ HT : un rabais de 5% », « une remise de 3 % pour toute commande supérieure à 20 000 € »
+_TAUX = r"\b(?:rabais|remise|ristourne|reduction)\b[^.;\n%€]{0,40}?(?P<taux>\d{1,2}(?:[,.]\d{1,2})?)\s*%"
+_TAXE = r"(?:\s*(?P<taxe>h\.?t|ttc|t\.t\.c)\b)?"
+_DE_A = (rf"\bentre\s+(?P<de>{_CHIFFRES})\s*(?:€|euros?)?(?:\s*(?:h\.?t|ttc)\b)?\.?\s+et\s+(?P<a>{_CHIFFRES})\s*(?:€|euros?){_TAXE}",
+         rf"\b(?:superieure?s?\s+(?:ou\s+egale?s?\s+)?a|au[\s-]dela\s+de|a\s+partir\s+de)\s+(?P<de>{_CHIFFRES})\s*(?:€|euros?){_TAXE}")
+_RABAIS = tuple(re.compile(motif) for bornes in _DE_A for motif in (rf"{bornes}[^.;\n%€]{{0,40}}{_TAUX}", rf"{_TAUX}[^.;\n%€]{{0,80}}{bornes}"))
+_UNE_COMMANDE = re.compile(r"\b(?:commandes?|devis|operations?|bons?)\b")
+_AU_CHOIX = re.compile(r"\b(?:propos\w+|consent\w+|peut|pourra|eventuel\w*|souhait\w+)\b")          # l'entreprise l'offre, l'acheteur ne l'impose pas
+
+
 def _chiffre(m: re.Match, nom: str = "n") -> Optional[int]:
     ecrit = m[f"{nom}_ch"] or m[nom]
     if not ecrit:
@@ -242,6 +252,35 @@ def _minimum(t: Texte) -> dict:
     return {"sans_minimum": False, "minimum": _du_tableau(tableau, "mini") if tableau else _par_an(t, phrase) if phrase else None}
 
 
+def _rabais(t: Texte) -> list[dict]:
+    """Le rabais que l'acheteur impose selon le montant de la commande. Deux taux pour le même montant : rien."""
+    lus: dict[tuple, str] = {}
+    for motif in _RABAIS:
+        for m in motif.finditer(t.plie):
+            debut = t.plie.rfind("\n", max(0, m.start() - _LIGNE_MAX), m.start()) + 1
+            ligne = t.plie[debut:m.end()]
+            if not _UNE_COMMANDE.search(ligne) or _AU_CHOIX.search(ligne) or _NIE.search(t.plie[debut:m.start()]):
+                continue
+            bornes = m.groupdict()
+            taxe = {"h": " HT", "t": " TTC"}.get((m["taxe"] or " ")[0], "")
+            de, a = _en_euros(m["de"]), _en_euros(bornes["a"]) + taxe if bornes.get("a") else None
+            taux = m["taux"].replace(".", ",") + " %"
+            if lus.setdefault((de if a else de + taxe, a), taux) != taux:
+                return []
+    return [{"de": de, "a": a, "taux": taux} for (de, a), taux in lus.items()]
+
+
+def _rabais_du_dossier(pieces: Iterable) -> dict:
+    """Le premier, du règlement, du CCAP puis de l'acte d'engagement, qui en impose un ; un acte par lot : les mêmes dans chacun."""
+    for type_ in ("rc", "ccap", TYPE_AE):
+        types = types_portant(type_) if type_ != TYPE_AE else (TYPE_AE,)
+        lus = [_rabais(Texte(texte)) for piece in pieces if (getattr(piece, "type", "") or "") in types and (texte := getattr(piece, "extracted_text", None))]
+        lus = [lu for lu in lus if lu] if type_ != TYPE_AE else lus
+        if lus and lus[0] and all(lu == lus[0] for lu in lus):
+            return {"rabais": lus[0], "rabais_piece": type_}
+    return {}
+
+
 def _par_lot(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
     """Combien de tranches optionnelles a chaque lot, quand le dossier range chacune par lot. Une seule dont il ne dit pas les lots : rien."""
     lignes = list(_dites(t, _TRANCHE_DU_LOT))
@@ -294,6 +333,7 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
             _completer(accord_cadre, {"sans_minimum": False, "minimum": None, **actes[0]})
             if accord_cadre != avant:
                 accord_cadre["montants_acte"] = True                   # la source dit où lire la durée ; eux sont ailleurs
+        accord_cadre |= _rabais_du_dossier(pieces)
     return accord_cadre, source
 
 

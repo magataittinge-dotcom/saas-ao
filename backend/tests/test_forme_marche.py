@@ -275,6 +275,36 @@ def test_les_montants_que_seul_l_acte_d_engagement_chiffre():
     assert forme_marche.du_dossier([_piece(ACCORD, "ccap"), un_par_lot[0], un_par_lot[0]])[0]["maximum"] == "10 000 € HT"
 
 
+TRANCHES_DE_COMMANDE = ("Le titulaire devra appliquer un rabais sur le montant du devis, comme suit :\n"
+                        "2ème tranche - Opérations comprises entre 50 000.01€ HT et 100 000.00€ HT : un rabais de 5% (cinq pour cent)\n"
+                        "3ème tranche - Opérations comprises entre 100 000.01€ HT et 180 000.00€ HT : un rabais de 10% (dix pour cent).\n")
+CINQ_PUIS_DIX = [{"de": "50 000,01 €", "a": "100 000 € HT", "taux": "5 %"}, {"de": "100 000,01 €", "a": "180 000 € HT", "taux": "10 %"}]
+
+
+def test_le_rabais_impose_selon_le_montant_de_la_commande():
+    """Vu : écrit dans le seul acte d'engagement d'un accord-cadre, nulle part à l'écran ; l'entreprise le découvrait à sa première grosse commande."""
+    acte = _piece(TRANCHES_DE_COMMANDE, "acte_engagement_template", "AE.docx")
+    lu = _au_lot([_piece(ACCORD, "ccap", "CCAP.pdf"), acte], "lot1")
+    assert (lu["rabais"], lu["rabais_piece"]) == (CINQ_PUIS_DIX, "acte_engagement_template")
+    assert _au_lot([_piece(f"{ACCORD}\n{TRANCHES_DE_COMMANDE}", "ccap"), acte], "lot1")["rabais_piece"] == "ccap"
+    autre = _piece(TRANCHES_DE_COMMANDE.replace("10%", "12%"), "acte_engagement_template", "AE lot 2.docx")
+    assert "rabais" not in _au_lot([_piece(ACCORD, "ccap"), acte, autre], "lot1")           # deux actes, deux rabais : lequel est le sien ?
+    assert forme_marche.du_dossier([_piece("Le présent marché est un marché ordinaire.", "ccap"), acte]) == (None, None)
+
+
+@pytest.mark.parametrize("phrase, attendu", [
+    ("Une remise de 3 % s'applique à toute commande supérieure à 20 000 € HT.", [{"de": "20 000 € HT", "a": None, "taux": "3 %"}]),
+    ("Pour les bons de commande au-delà de 15.000,00 euros TTC, une réduction de 2,5 % est appliquée.", [{"de": "15 000 € TTC", "a": None, "taux": "2,5 %"}]),
+    ("Devis compris entre 1 000 € et 5 000 € : remise de 2 %.", [{"de": "1 000 €", "a": "5 000 €", "taux": "2 %"}]),
+    ("Le candidat peut proposer une remise de 3 % pour toute commande supérieure à 20 000 € HT.", []),
+    ("Aucune remise de 3 % n'est appliquée aux commandes supérieures à 20 000 € HT.", []),
+    ("Une remise de 3 % s'applique aux factures d'un montant supérieur à 20 000 € HT.", []),
+    ("Commande supérieure à 20 000 € : rabais de 3 %.\nCommande supérieure à 20 000 € : rabais de 4 %.", []),
+])
+def test_un_rabais_impose_et_rien_d_autre(phrase, attendu):
+    assert _lu(f"{ACCORD}\n{phrase}\n").get("rabais", []) == attendu
+
+
 @pytest.mark.parametrize("tableau, attendu", [
     ("Période Minimum HT Maximum HT\n1 1 000,00 € 30 000,00 €\nTotal 1 000,00 € 30 000,00 €", {"minimum": "1 000 € HT", "maximum": "30 000 € HT", "sans_minimum": False}),
     ("Période | Minimum HT | Maximum HT\n1 | 0,00 € | 30 000,00 €", {"minimum": None, "maximum": "30 000 € HT", "sans_minimum": True}),

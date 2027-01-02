@@ -34,6 +34,14 @@ test('ce que le dossier ne dit pas ne s’affiche pas', () => {
   assert.equal(formeMarche({ value: { forme: 'inconnue' } as unknown as FormeMarche, source }), null)
 })
 
+test('le rabais imposé selon le montant de la commande se dit, avec la pièce qui l’écrit', () => {
+  const rabais = [{ de: '50 000,01 €', a: '100 000 € HT', taux: '5 %' }, { de: '100 000 € HT', a: null, taux: '10 %' }]
+  const n = '\u00a0'
+  assert.equal(dite({ forme: 'bons_de_commande', rabais, rabais_piece: 'acte_engagement_template' })?.precision,
+    `Les travaux se commandent un par un. Rabais imposé selon le montant de la commande${n}: 5${n}% de 50 000,01${n}€ à 100 000${n}€ HT, 10${n}% au-delà de 100 000${n}€ HT (acte d’engagement).`)
+  assert.equal(dite({ forme: 'bons_de_commande', rabais: [], rabais_piece: null })?.precision, 'Les travaux se commandent un par un.')
+})
+
 test('un accord-cadre à plusieurs entreprises le dit, avec leur nombre quand il est écrit', () => {
   assert.equal(dite({ forme: 'marches_subsequents', plusieurs: true, titulaires: 3, sans_minimum: true })?.precision,
     'L’acheteur retient 3 entreprises au plus. Chaque besoin donne lieu à un contrat de plus, en général après une nouvelle mise en concurrence entre elles\u00a0: aucun montant n’est garanti.')
