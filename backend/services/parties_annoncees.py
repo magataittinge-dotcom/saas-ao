@@ -227,7 +227,8 @@ _HORS_SUJET = re.compile(
 _AU_CHANTIER = re.compile(
     r"\bvisas?\b|\b(?:plans|etudes) d'execution\b|\bavant (?:[\w']+ ){0,2}?mise en (?:oe|œ)uvre\b|"
     r"\b(?:avant|des|pendant|durant|lors|cours|en|apres)\s+(?:[\w']+\s+){0,2}?"
-    r"(?:demarrage|commencement|debut|periode de preparation|phase (?:de )?(?:preparation|d'execution|execution)|notification)\b")
+    r"(?:demarrage|commencement|debut|periode de preparation|phase (?:de )?(?:preparation|d'execution|execution)|notification)\b|"
+    r"\b(?:a|avant|lors de|apres|des) la (?:reception|livraison|fin)\s+(?:des?|du|de l')\s*(?:travaux|ouvrages?|chantier|batiments?)\b")
 _DE_L_OFFRE = re.compile(r"\b(?:candidat|soumissionnaire|concurrent|offre)s?\b")
 _EN_PLUS = re.compile(r"\b(?:egalement|aussi|en outre|par ailleurs|en complement|en sus|outre)\b")
 _REPRISE = re.compile(
