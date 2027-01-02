@@ -136,6 +136,15 @@ def test_un_batiment_dont_toute_la_colonne_oublie_les_quantites(lire):
         "de ces ouvrages"]
 
 
+def test_la_quantite_oubliee_est_celle_de_sa_colonne(lire):
+    """Au second bâtiment, la quantité touche le montant ; au premier, le prix unitaire est entre les deux."""
+    entete = ["Désignation", "Unité", "Quantité", "Prix unitaire HT", "Prix HT", "Quantité", "Prix HT"]
+    lignes = [[nom, "m²", 4, None, "=C{n}*D{n}", autre, prix] for nom, autre, prix in (("Enduit", 12, "=F{n}*D{n}"), ("Bandeaux", 30, "=D{n}"), ("Peinture", 8, "=D2"))]
+    dites = lire(entete, *lignes, ["Total HT", None, None, None, "=SUM(E2:E4)", None, "=SUM(G2:G4)"])
+    assert [d for d in dites if "quantité" in d] == [
+        "Le montant de la ligne 3, colonne G, reprend le prix unitaire sans le multiplier par la quantité : le total ne compte qu'une unité de cet ouvrage"]
+
+
 def test_un_total_repris_sans_quantite_a_cote_ne_dit_rien(lire):
     """« =C3 » à droite d'une colonne de texte, « =C2 » d'une autre ligne, une quantité reprise : aucune n'est un montant qui oublie sa quantité."""
     repris = [*FACADE, _total("=SUM(F3:F8)"), ["Report", None, None, 12, None, "=F9"], ["Rappel", None, None, 12, None, "=D{n}"]]
