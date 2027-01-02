@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE, TYPE_ADDITIF, types_portant
+from services.accords import jour_en_lettres
 from services.critical_fields import (
     _HEURE,
     _MONTHS_FR,
@@ -71,6 +72,8 @@ _AUCUN_PLI = re.compile(rf"\baucune?\s+{_PLIS}\b(?:(?!\b(?:apres|avant|passee?|d
 _REFERENCE = re.compile(r"\b(?:lois?|decrets?|arretes?|ordonnances?|circulaires?|directives?|versions?|editions?|indices?|n°)(?!\w)")
 _PORTEE, _ECART = 250, 45          # en signes : du sujet à son jour, du jour à son heure
 _DIT_AUTRE_CHOSE = ("autre", "rendez_vous")
+_AVANT_LA_REMISE = re.compile(r"visit|question|renseignement|precision")
+_LOIN = timedelta(days=120)        # entre la visite et la remise, au plus
 
 
 class Remise(NamedTuple):
@@ -307,14 +310,43 @@ def extrait(texte: str, remise: Remise) -> str:
     return _excerpt_around(texte, _position_d_origine(texte, remise.debut), _position_d_origine(texte, remise.fin - 1) + 1)
 
 
+class AnneeContredite(NamedTuple):
+    """Une remise écrite avec l'année d'avant : le jour écrit, le vrai, ce qui le prouve, et la source du jour écrit."""
+    ecrite: date
+    vraie: date
+    preuve: str
+    source: dict
+
+
+def annee_contredite(pieces: Collection) -> Optional[AnneeContredite]:
+    """« Le pli doit être déposé avant le 15 janvier 2026 », quand la visite est le 2 décembre 2026 : en fin d'année, l'année s'écrit de travers,
+    et l'AO se montrait clos. Une visite et les questions viennent avant la remise, jamais après. Sans cette preuve, la date écrite reste."""
+    remise, source = du_dossier(pieces)
+    if remise is None or remise.jour is None or (remise.jour.month, remise.jour.day) == (2, 29):
+        return None
+    ecrite, vraie = remise.jour, remise.jour.replace(year=remise.jour.year + 1)
+    avant = []                                                      # les jours de visite et de question, et ce qui s'y fait
+    for plie in (_strip_accents((p.extracted_text or "").lower()) for p in pieces if p.type in types_portant("rc")):
+        lecture = _Lecture(plie)
+        if any(_date(m) == vraie and (sujet := lecture._sujet(m.start(), m.end(), True)) and sujet.lastgroup == "remise" for m in lecture.jours):
+            return AnneeContredite(ecrite, vraie, f"il écrit aussi le {jour_en_lettres(vraie)}", source)
+        avant += [(jour, sujet[0].startswith("visit")) for m in lecture.jours if (jour := _date(m)) and (sujet := lecture._devant(m.start(), False)) and _AVANT_LA_REMISE.match(sujet[0])
+                  and not any(motif.search(plie, sujet.end(), m.start()) for motif in (_REFERENCE, _AUTRE_PHRASE))]
+    if not avant or min(avant)[0] <= ecrite or not vraie - _LOIN <= (dernier := max(avant))[0] < vraie:
+        return None
+    return AnneeContredite(ecrite, vraie, ("la visite y est prévue le " if dernier[1] else "les questions s'y posent jusqu'au ") + jour_en_lettres(dernier[0]), source)
+
+
 def dater(infos: Optional[dict], pieces: Iterable) -> dict:
-    """Les faits que l'IA a lus, la remise dans l'année que dit le règlement."""
-    infos = dict(infos or {})
+    """Les faits que l'IA a lus, la remise dans l'année que dit le règlement, ou dans la vraie quand il se contredit."""
+    infos, pieces = dict(infos or {}), list(pieces)
     jour = parse_french_date(str(infos.get("date_limite_reponse") or ""))
     for texte in (p.extracted_text or "" for p in pieces if jour and p.type in types_portant("rc")):
         if (dite := dans_son_annee(jour, _strip_accents(texte.lower()))) != jour:
-            infos["date_limite_reponse"] = dite.isoformat()
+            infos["date_limite_reponse"], jour = dite.isoformat(), dite
             break
+    if jour and (contredite := annee_contredite(pieces)) and jour == contredite.ecrite:
+        infos["date_limite_reponse"] = contredite.vraie.isoformat()
     return infos
 
 
@@ -332,7 +364,7 @@ def jour_contredit(pieces: Collection) -> Optional[tuple[str, date, dict]]:
 
 def du_dossier(pieces: Collection, jour: Optional[date] = None) -> tuple[Optional[Remise], Optional[dict]]:
     """La remise que fixe le règlement, ou le CCAP s'il n'en dit pas l'heure ; et sa source, écrite comme celle d'un champ critique. Sans
-    `jour`, seul le règlement le dit, le plus récent s'il y en a deux."""
+    `jour`, seul le règlement le dit, le plus récent s'il y en a deux. Un `jour` qu'il écrit avec l'année d'avant garde son heure et sa source."""
     lues = []
     for porteuse in ("rc", "ccap") if jour else ("rc",):
         for piece in recentes_d_abord(pieces):
@@ -343,7 +375,8 @@ def du_dossier(pieces: Collection, jour: Optional[date] = None) -> tuple[Optiona
         if any(lue.heure for lue, *_ in lues):
             break
     if not lues:
-        return None, None
+        contredite = annee_contredite(pieces) if jour else None
+        return du_dossier(pieces, contredite.ecrite) if contredite and contredite.vraie == jour else (None, None)
     retenue = _plus_tot(lue for lue, *_ in lues if lue.jour == lues[0][0].jour) or lues[0][0]
     nom, texte = next((nom, texte) for lue, nom, texte in lues if lue is retenue)
     return retenue, {"document": nom, "page": None, "excerpt": extrait(texte, retenue)}

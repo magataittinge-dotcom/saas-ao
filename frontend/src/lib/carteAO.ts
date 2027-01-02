@@ -9,6 +9,7 @@
 
 import { echeanceAO, etatEcheance, type EcheanceSource } from '@/lib/echeance'
 import { jourIsoParis, premierDuMois } from '@/lib/dateParis'
+import { espacesFr } from '@/lib/espacesFr'
 import { comptesDetailles, phraseComptesUtiles, type ComptesPieces } from '@/lib/resumePieces'
 import { lotsConsultes } from '@/lib/lotsSource'
 import type { EntreeStatutPiece } from '@/lib/statutPiece'
@@ -17,8 +18,16 @@ import type { InfosMarche, SourceFait, StatutVisite, VisiteLue } from '@/types'
 
 export type { SourceFait }
 
+/** La remise lue au règlement, et ce qui cloche dans la façon dont il l'écrit. */
+export interface RemiseLue {
+  date: string
+  heure: string | null
+  jour_ecrit?: string
+  annee_ecrite?: { annee: number; preuve: string }
+}
+
 export interface ChampsCritiquesCarte {
-  date_limite_remise?: { value: { date: string; heure: string | null; jour_ecrit?: string } | null; source: SourceFait | null }
+  date_limite_remise?: { value: RemiseLue | null; source: SourceFait | null }
   visite_site?: { value: VisiteLue | null; source: SourceFait | null }
   criteres?: { value: CritereNote[] | null; source: SourceFait | null }
   delai_execution?: { value: string | null; source: SourceFait | null }
@@ -152,6 +161,13 @@ export function rappelReglement(r: EcheanceSource, infos: ProjetCarte['infos_mar
 export const jourContredit = (ecrit: string, date: string): string =>
   `Le règlement écrit «\u00a0${ecrit}\u00a0», et ce jour est un ${dateLongue(date).split(' ')[0]}\u00a0: à faire confirmer par l’acheteur.`
 
+/** « 15 janvier 2026 » au règlement, et la visite le 2 décembre 2026 (`remise.annee_contredite`) : la question est prête elle aussi. */
+export const anneeContredite = ({ annee, preuve }: NonNullable<RemiseLue['annee_ecrite']>, date: string): string =>
+  `Le règlement écrit «\u00a0${annee}\u00a0», alors que ${espacesFr(preuve)}\u00a0: Synorix retient ${date.slice(0, 4)}. Vérifiez la date sur la plateforme de l’acheteur.`
+
+const noteDeLaRemise = ({ jour_ecrit, annee_ecrite }: RemiseLue, date: string): string | undefined =>
+  annee_ecrite ? anneeContredite(annee_ecrite, date) : jour_ecrit ? jourContredit(jour_ecrit, date) : undefined
+
 /** Le même jour, et la même heure ou aucune : le règlement dit la même chose, et il donne l'heure et la source. */
 const memeRemise = (suivie: EcheanceSource, reglement: EcheanceSource): boolean =>
   suivie.date.slice(0, 10) === reglement.date.slice(0, 10) && (!suivie.heure || suivie.heure === reglement.heure)
@@ -226,7 +242,7 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
       id: 'remise', libelle: 'Remise des offres',
       valeur: `${dateLongue(echeance.date)}${echeance.heure ? ` · ${echeance.heure}` : ''}`,
       reste: reste?.texte, action: reste?.action,
-      note: rappel ? rappelReglement(rappel, projet.infos_marche) : !corrigee && lue?.value?.jour_ecrit ? jourContredit(lue.value.jour_ecrit, echeance.date) : undefined,
+      note: rappel ? rappelReglement(rappel, projet.infos_marche) : !corrigee && lue?.value ? noteDeLaRemise(lue.value, echeance.date) : undefined,
       source: reglement ? lue?.source ?? null : null,
     })
   }

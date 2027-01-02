@@ -277,6 +277,14 @@ def du_texte(pieces: Collection, lots: Collection[str] = ()) -> list[dict]:
 
 def _de_la_remise(pieces: Collection) -> list[dict]:
     """Le règlement écrit « lundi 16 février 2027 », un mardi : une offre remise un jour trop tard n'est pas ouverte."""
+    if annee := remise.annee_contredite(pieces):
+        ecrit, vrai = jour_en_lettres(annee.ecrite), jour_en_lettres(annee.vraie)
+        return [{
+            "question": f"Le règlement fixe la remise des offres au {ecrit}, alors que {annee.preuve} : pourriez-vous confirmer que la date limite de remise des offres "
+                        f"est le {vrai} ?",
+            "pourquoi": f"L'année semble mal écrite. En attendant la réponse, vérifiez la date sur la plateforme de l'acheteur et visez le {vrai}.",
+            "source_document": annee.source["document"], "source_page": None, "extrait": annee.source["excerpt"],
+        }]
     if not (contredit := remise.jour_contredit(pieces)):
         return []
     dit, jour, source = contredit
