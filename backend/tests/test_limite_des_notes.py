@@ -3,11 +3,13 @@ rédaction, dire quand elle est dépassée. 30e dossier joué : un mémoire envi
 import pytest
 
 from models.checklist_item import ChecklistItem
+from models.project import Project
 from services import longueur_redaction as lr
-from services import notes_remises
+from services import notes_remises, plan_dossier
 from services import plan_fiches as pf
 from services import plan_memoire as pm
 from services.ai.memoire_appels import consigne_de_longueur
+from services.checklist_typology import AJOUTEES
 from services.limite_des_notes import limite_de_la_note, note_trop_longue
 from services.pages_memoire import pages_du_memoire
 from services.structure_memoire import plan_range
@@ -153,3 +155,23 @@ def test_une_note_courte_ou_remplacee_ne_signale_rien(client, db_session, test_o
                                  details="Mémoire environnemental", completed_project_doc_id="le-mien"))
     db_session.commit()
     assert client.get(f"/api/projects/{PID}/export/memoire-info").json()["notes"] == []
+
+
+def test_le_plan_propose_garde_la_partie_d_une_piece_tiree_du_memoire(client, db_session, test_org):
+    """Plérin : un SOPAQ exigé, aucun critère sur la qualité. L'entreprise qui donne le sien n'en a plus besoin au mémoire."""
+    reglement = ("Le mémoire technique comprendra :\n- la méthodologie de réalisation ;\n- les moyens humains et matériels ;\n"
+                 "- le recyclage des matériaux.\nArticle 7. Jugement")
+
+    def gardee():
+        plan = plan_dossier.plan_propose(db_session, db_session.get(Project, PID), "")
+        return next(not p["retiree"] for p in plan if p["cle"] == "partie_b.qualite_ouvrages")
+
+    _demandee(db_session, test_org.id, reglement)
+    assert not gardee()
+    db_session.get(ChecklistItem, "ligne-note").details = "SOPAQ"
+    db_session.commit()
+    assert gardee()
+    db_session.add(ChecklistItem(id="la-sienne", project_id=PID, document_type_required=AJOUTEES["offre"], source_kind="vault",
+                                 status="present", details="SOPAQ", linked_document_id="doc-sopaq"))
+    db_session.commit()
+    assert not gardee()

@@ -195,15 +195,20 @@ def limites_du_memoire(db: Session, project, lot: str, exigences: list) -> tuple
 def limites_des_notes(db: Session, project, lot: str, exigences: list) -> list[dict]:
     """La limite de pages de chaque note que le règlement veut à côté du mémoire, et que le dossier en tire (`notes_remises`) : « Mémoire
     environnemental, 8 pages maximum ». Celle que l'entreprise remplace par la sienne n'est plus à tenir."""
+    noms = _notes_a_part(db, project, lot)
+    textes = _textes(db, project, lot, exigences)[1] if noms else []
+    return [limite for nom in noms if (limite := limite_de_la_note(nom, textes, lot))]
+
+
+def _notes_a_part(db: Session, project, lot: str) -> list[str]:
+    """Les pièces de l'offre que le dossier tire du mémoire de ce lot, sauf celle que l'entreprise donne elle-même."""
     lignes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project.id,
                                             ChecklistItem.document_type_required.in_((EXTRAIT, *AJOUTEES.values())))
     if lot and lot != "all":
         lignes = lignes.filter(or_(ChecklistItem.lot.is_(None), ChecklistItem.lot == lot))
     lignes = lignes.order_by(ChecklistItem.rc_position.asc().nulls_last(), ChecklistItem.id).all()
     siennes = [l.details for l in lignes if l.document_type_required != EXTRAIT and (l.linked_document_id or l.completed_project_doc_id)]
-    noms = [l.details for l in lignes if l.document_type_required == EXTRAIT and not any(remplace(sienne, l.details) for sienne in siennes)]
-    textes = _textes(db, project, lot, exigences)[1] if noms else []
-    return [limite for nom in noms if (limite := limite_de_la_note(nom, textes, lot))]
+    return [l.details for l in lignes if l.document_type_required == EXTRAIT and not any(remplace(sienne, l.details) for sienne in siennes)]
 
 
 def caracteres_du_memoire(db: Session, project, lot: str) -> Caracteres:
@@ -216,9 +221,9 @@ def caracteres_du_memoire(db: Session, project, lot: str) -> Caracteres:
                               for d in (*reversed(additifs.dans_l_ordre(retenus)), *_cadres(retenus), *reglements))
 
 
-def _proposer(project, listes: list[dict], modele: Optional[ModeleDePlan] = None) -> list[dict]:
+def _proposer(db: Session, project, lot: str, listes: list[dict], modele: Optional[ModeleDePlan] = None) -> list[dict]:
     """Le plan de l'acheteur quand le dossier le donne, sinon (ou si l'entreprise le demande) le plan habituel."""
-    plan = plan_chapitres.proposer(criteres_du_projet(project), listes) if modele != "habituel" else None
+    plan = plan_chapitres.proposer(criteres_du_projet(project), listes, _notes_a_part(db, project, lot)) if modele != "habituel" else None
     return plan or plan_memoire.proposer(criteres_du_projet(project), parties_des_listes(l for l in listes if not l.get("notes")))
 
 
@@ -253,7 +258,7 @@ def _moyens(db: Session, project, lot: str) -> plan_fiches.Moyens:
 def plan_propose(db: Session, project, lot: str) -> list[dict]:
     """Le plan proposé pour ce lot, sans regarder celui qui est enregistré."""
     listes, _limite = _annonces(db, project, lot, exigences_pour_memoire(db, project, lot))
-    return _proposer(project, listes)
+    return _proposer(db, project, lot, listes)
 
 
 def plan_du_lot(db: Session, project, lot: str, enregistre: Optional[PlanMemoire] = None, modele: Optional[ModeleDePlan] = None) -> dict:
@@ -265,7 +270,7 @@ def plan_du_lot(db: Session, project, lot: str, enregistre: Optional[PlanMemoire
     if enregistre and not modele:
         plan = enregistre.parties
     else:
-        plan = _proposer(project, listes, modele)
+        plan = _proposer(db, project, lot, listes, modele)
         plan = plan_memoire.reprendre(plan, enregistre.parties) if enregistre else plan
     choix = enregistre.longueur if enregistre else None
     corps = plan_memoire.vue(plan, criteres_du_projet(project), parties_des_listes(listes), limite_retenue(limite, choix))
@@ -302,7 +307,8 @@ def _lisible(project, enregistre: Optional[PlanMemoire]) -> Optional[list[dict]]
         return None
 
 
-def _plan_suivi(project, enregistre: Optional[PlanMemoire], annonces: Callable[[], tuple[list[dict], Optional[dict]]]) -> Optional[list[dict]]:
+def _plan_suivi(db: Session, project, lot: str, enregistre: Optional[PlanMemoire],
+                annonces: Callable[[], tuple[list[dict], Optional[dict]]]) -> Optional[list[dict]]:
     """Le plan que suit la rédaction ; None : les 25 sections du modèle, comme avant le plan.
 
     Un plan validé est toujours suivi. Celui de l'acheteur l'est même sans validation (enregistré par chapitres, ou proposé quand rien
@@ -314,8 +320,8 @@ def _plan_suivi(project, enregistre: Optional[PlanMemoire], annonces: Callable[[
         return plan
     listes, limite = annonces()
     if limite_retenue(limite, enregistre.longueur if enregistre else None):
-        return plan or _proposer(project, listes)
-    return None if plan else plan_chapitres.proposer(criteres_du_projet(project), listes)
+        return plan or _proposer(db, project, lot, listes)
+    return None if plan else plan_chapitres.proposer(criteres_du_projet(project), listes, _notes_a_part(db, project, lot))
 
 
 def plan_de_la_redaction(db: Session, project, lot: str, exigences: list,
@@ -325,7 +331,7 @@ def plan_de_la_redaction(db: Session, project, lot: str, exigences: list,
     enregistre = plan_enregistre(db, project, lot)
     listes, du_dossier = _annonces(db, project, lot, exigences)
     limite = limite_retenue(du_dossier, enregistre.longueur if enregistre else None)
-    plan = _plan_suivi(project, enregistre, lambda: (listes, du_dossier))
+    plan = _plan_suivi(db, project, lot, enregistre, lambda: (listes, du_dossier))
     if not plan:
         return None, limite
     attendues = parties_des_listes(listes)
@@ -343,7 +349,7 @@ class ChoixDuPlan(NamedTuple):
 
 def choix_du_plan(db: Session, project, lot: str) -> ChoixDuPlan:
     """Ce que l'étape « Rédiger » coche d'avance, et ce que la rédaction ne doit pas recevoir."""
-    plan = _plan_suivi(project, plan_enregistre(db, project, lot),
+    plan = _plan_suivi(db, project, lot, plan_enregistre(db, project, lot),
                        lambda: _annonces(db, project, lot, exigences_pour_memoire(db, project, lot)))
     if not plan:
         return ChoixDuPlan()
