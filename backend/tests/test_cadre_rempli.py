@@ -8,6 +8,7 @@ from docx.enum.text import WD_BREAK
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Pt, RGBColor, Twips
+from PIL import Image
 
 from services import cadre_acheteur
 from services import cadre_rempli as cr
@@ -794,6 +795,16 @@ def test_aucune_ligne_vide_ne_precede_un_chapitre_qui_commence_sa_page():
         return textes[textes.index(DEUX) - 1]
 
     assert (avant(), avant(en_haut=(METHODE,))) == ("", MATERIEL)
+
+
+def test_l_image_au_dessus_d_un_titre_reste_avec_lui():
+    """Vu : une petite image à côté de chaque thème, posée dans le paragraphe d'avant ; elle finissait seule en bas de la page précédente."""
+    image = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(image, "PNG")
+    for dessine in (True, False):
+        lus = _paragraphes(UN, INVITE, "", DEUX, preparer=lambda doc: dessine and doc.paragraphs[2].add_run().add_picture(io.BytesIO(image.getvalue())))
+        avant = lus[next(n for n, p in enumerate(lus) if p.text == DEUX) - 1]
+        assert bool(avant.paragraph_format.keep_with_next) is dessine
 
 
 def test_un_titre_reste_avec_sa_reponse_et_loin_de_celle_d_avant():

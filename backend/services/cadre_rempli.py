@@ -239,6 +239,10 @@ def _montre(el) -> bool:
     return any(x.tag != qn("w:sdt") or not invite_a_ecrire(_texte(x)) for x in el.iter(*_MONTRE))
 
 
+def _dessine(p) -> bool:
+    return next(p.iter(qn("w:drawing"), qn("w:pict")), None) is not None and not saut_de_page(p)
+
+
 def _porte(el) -> bool:
     """Un paragraphe sans texte qu'il faut garder : ce qu'il montre, un saut, une fin de section."""
     return _montre(el) or next(el.iter(_SECT), None) is not None or any(b.get(qn("w:type")) in ("page", "column") for b in el.iter(qn("w:br")))
@@ -1205,9 +1209,13 @@ def _a_resserrer(lignes: list[_Ligne], reperes: list[Repere]) -> list[_Ligne]:
 
 def _avec_leur_reponse(lignes: list[_Ligne], reperes: list[Repere], ecrites: set[int]) -> list[_Ligne]:
     """Chaque titre et ses consignes, jusqu'à celle qui précède la réponse : ils restent sur la page de celle-ci. Une question dans sa rangée
-    (`cadre_questions`) tient à celle d'après ; pas la première d'un tableau, que LibreOffice ne couperait plus."""
+    (`cadre_questions`) tient à celle d'après ; pas la première d'un tableau, que LibreOffice ne couperait plus. L'image que l'acheteur met
+    juste au-dessus de son titre reste avec lui : elle finissait seule en bas de la page d'avant."""
     solidaires = []
     for i, _, _ in reperes:
+        au_dessus = lignes[i - 1] if i else None
+        if au_dessus is not None and lignes[i].tableau is au_dessus.tableau is None and au_dessus.vierge and _dessine(au_dessus.el):
+            solidaires.append(au_dessus)
         for ligne in takewhile(lambda ligne: ligne.tableau is None, lignes[i:i + _CONSIGNES]):
             solidaires.append(ligne)
             if id(ligne.el) in ecrites:
