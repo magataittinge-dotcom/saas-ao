@@ -11,6 +11,7 @@ test('combien d’heures, ou quelle part, quand le dossier le dit', () => {
   assert.equal(dite({ heures: 280 }), '280 heures de travail à confier à des personnes en insertion.')
   assert.equal(dite({ heures: 1150 }), '1 150 heures de travail à confier à des personnes en insertion.')
   assert.equal(dite({ part: '7,5' }), '7,5 % des heures de travail à confier à des personnes en insertion.')
+  assert.equal(dite({ stage: 35 }), 'Un stagiaire en parcours d’insertion est à accueillir pendant 35 heures.')
   assert.equal(dite({}), 'Des heures de travail sont à confier à des personnes en insertion. Leur nombre reste à vérifier dans le dossier.')
   assert.equal(dite({ cite: false }), 'Des heures d’insertion sont fixées lot par lot ; le vôtre n’est pas dans la liste.')
 })
