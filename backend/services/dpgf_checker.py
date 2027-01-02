@@ -69,6 +69,7 @@ _SOUS_TOTAL_DE = re.compile(r"^(?:sous |s )?tota(?:l|ux)\b(?: (?:h ?t|hors taxes
 # Ce qu'une cellule dit sans nombre.
 _SANS_OBJET = re.compile(r"^(?:p ?m|pour memoire|memoire|sans objet|s ?o|neant|inclus\w*|compris\w*|offert\w*|gratuit\w*|voir|cf|hors lot|non concerne\w*"
                          r"|i ?p ?u|y ?c(?: compris)?|y compris)\b")          # « IPU » : inclus dans les prix unitaires ; « yc » : y compris
+_POUR_MEMOIRE = re.compile(r"^(?:p m|pour memoire)\b")       # « P.M. Mise à disposition des échafaudages du lot 1 » : aucun prix n'y est attendu
 _NOTE = re.compile(r"^(?:localisations?|nota|n ?b|y compris)\b")     # sous un intitulé, avant sa ligne de quantité : ne la nomme pas
 _NE_PAS_CHIFFRER = re.compile(r"^ne pas (?:chiffrer|remplir|renseigner|completer)\b")
 # « Article non défini qui fera l'objet d'un devis détaillant la main d'œuvre » : rien à y chiffrer au dépôt
@@ -466,6 +467,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     sous_totaux: Dict[str, float] = {}                      # par chapitre, pour le récapitulatif
     un_total = False                                        # au moins un total porte un montant
     general: Optional[float] = None                         # « TOTAL GENERAL », écrit hors des colonnes des bâtiments qu'il additionne
+    entete = lignes[i]
     i += colonnes.hauteur
     if i < len(lignes) and _numerote_les_colonnes(lignes[i]):
         i += 1
@@ -570,6 +572,8 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
                 (onglet.sans_montant if quantifiee and montants else sans_quantite).append(citee)
         elif "texte" in unitaires + montants:
             pass
+        elif _POUR_MEMOIRE.match(rangee.cle):
+            onglet.lignes -= 1
         elif chiffres or (nombres and not unitaires):
             onglet.a_zero.append(citee)
         else:
@@ -581,6 +585,11 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     onglet.sans_prix = sorted(onglet.sans_prix + oubliees)
     if colonnes.montants and len(sans_quantite) * 2 <= onglet.prix:     # ailleurs, les montants sont remplis : ceux-là restent à calculer
         onglet.sans_montant = sorted(onglet.sans_montant + sans_quantite)
+    if onglet.sans_montant:     # « Quantité (Adp) | Quantité (Entps.) » : les montants se calculent avec la seconde, encore vide
+        remplies = [any(q is not None for q in colonne) for colonne in zip(*(r.quantites for r in suite if r.a_chiffrer))]
+        if any(remplies):
+            vides = [j for j, remplie in zip((j for j in colonnes.mesures if j not in colonnes.unites), remplies) if not remplie]
+            onglet.a_l_entreprise |= {abreger(titre, 60): False for j in vides if j < len(entete) and (titre := " ".join(_textes(entete)[j].split()))}
     verdicts = [sommes[j].verdict(lisible=j in colonnes.montants and colonnes.quantites, word=word) for j in sorted(sommes)]
     if colonnes.montants:       # une seule colonne de prix : rien ne dit qu'elle porte des montants plutôt que des prix unitaires
         onglet.a_un_total = True

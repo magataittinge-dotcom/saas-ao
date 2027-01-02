@@ -424,6 +424,8 @@ def build_critical_fields(infos_marche: Optional[dict], criteres_jugement: Optio
                          or _locate_value(docs, raw_deadline))
         if (contredit := remise.jour_contredit(docs)) and contredit[1] == jour:
             remise_value["jour_ecrit"] = contredit[0]     # « lundi 16 février 2027 », un mardi
+        if (annee := remise.annee_contredite(docs)) and annee.vraie == jour:      # « 15 janvier 2026 », et la visite est le 2 décembre 2026
+            remise_value["annee_ecrite"] = {"annee": annee.ecrite.year, "preuve": annee.preuve}
     elif raw_deadline:                                    # « courant mars »
         remise_value, remise_source = {"date": raw_deadline, "heure": None}, _locate_value(docs, raw_deadline)
 

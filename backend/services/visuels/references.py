@@ -48,5 +48,5 @@ def construire(references, couleur: str) -> Visuel | None:
     if not tab:
         return None
     alt = "Références de l'entreprise : " + " ; ".join(l[0].replace("\n", " — ") for l in tab["lignes"]) + "."
-    return Visuel(("partie_a", "references"), "", alt, "Références de l'entreprise — d'après vos références saisies",
+    return Visuel(("partie_a", "references"), "", alt, "",       # sans légende : le titre de la partie le dit, et elle tombait seule en haut d'une page
                   17.0, tableau=tab, gabarits=("tableau_markdown",))

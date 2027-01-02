@@ -67,6 +67,13 @@ test('le règlement écrit « lundi » un jour qui est un mardi : le fait le dit
   assert.match(remise({ deadline: '2027-02-15', echeance: { date: '2027-02-15', heure: '12h00' } }).note ?? '', /^Le règlement indique le mardi 16 février/)
 })
 
+test('le règlement écrit l’année d’avant : le fait donne la bonne et dit ce qui la prouve', () => {
+  const value = { date: '2027-01-15', heure: '12h00', annee_ecrite: { annee: 2026, preuve: 'la visite y est prévue le 2 décembre 2026' } }
+  const { remise } = parId(construireCarteAO({ projet: {}, champs: { date_limite_remise: { value, source: SOURCE_RC } }, maintenant: paris('2027-01-04', '09:00') }))
+  assert.equal(remise.valeur, 'vendredi 15 janvier 2027 · 12h00')
+  assert.equal(remise.note, 'Le règlement écrit «\u00a02026\u00a0», alors que la visite y est prévue le 2 décembre 2026\u00a0: Synorix retient 2027. Vérifiez la date sur la plateforme de l’acheteur.')
+})
+
 test('jamais de montant ni d’avis de prix : le montant estimé n’est pas repris', () => {
   const texte = JSON.stringify(construireCarteAO(entree()))
   assert.ok(!texte.includes('350 000'), 'le montant du marché ne figure pas dans la carte')

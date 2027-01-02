@@ -357,7 +357,7 @@ _DELAI_OU_MONTANT = re.compile(r"(?:mois|semaines?|jours?|ann[ée]es?|ans?)\b|(?
 
 
 def _lot_du_tableau(raw_id: str, label: str) -> Optional[LotDetection]:
-    lot_id, label = _lot_id_from_raw(raw_id), _intitule(label)
+    lot_id, label = _lot_id_from_raw(raw_id), _intitule(re.sub(rf"(?i)^\s*lots?\s*(?:n\s?[°o]\s*)?0*{re.escape(raw_id.lstrip('0'))}\b[\s.:)–—-]*(?=\S)", "", label))      # « 1 | LOT 01 Échafaudages »
     if not lot_id or _piece_generale(lot_id, label):
         return None
     return LotDetection(id=lot_id, nom=f"Lot {raw_id} — {label}" if label else f"Lot {raw_id}", confidence=90, sources=["rc_table", "rc_text"])
@@ -715,10 +715,11 @@ def _lots_du_nom(filename: str) -> List[str]:
 
 def _noms_du_rc(dets: List[LotDetection], doc_type: str) -> None:
     """Le règlement de consultation fait foi pour les noms : à confiance égale, son
-    libellé prime sur celui du CCAP ou d'une autre pièce."""
-    if doc_type in types_portant("rc"):
-        for d in dets:
-            d.nom_confidence = d.confidence + 5
+    libellé prime sur celui du CCAP ou d'une autre pièce. Une note (« Déroulé général ») en
+    dit le nom à sa façon, même en tableau : il passe après."""
+    ecart = 5 if doc_type in types_portant("rc") else -10 if doc_type == "autre" else 0
+    for d in dets if ecart else ():
+        d.nom_confidence = d.confidence + ecart
 
 
 def _rang_nom(nom: str, sources: List[str], confiance: int) -> tuple:

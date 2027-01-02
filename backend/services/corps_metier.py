@@ -88,10 +88,19 @@ _ENGINS_DU_SOL = un_de("pelle", "mini pelle", "minipelle", "pelleteuse", "tracto
                        "laser de canalisation", "tombereau", "dumper", "finisseur", "raboteuse", "gravillonneu*", "porte engin")
 _SES_TRANCHEES = un_de("reseau", "tranchee", "eclairage public", "amenagement*", "espace vert", "paysag*", "cloture", "demolition", "geotherm*")
 
+# Une pelle charge aussi des gravats ; un compacteur ou un laser de canalisation, non.
+_ENGINS_DES_TRANCHEES = un_de("compacteur", "rouleau vibrant", "rouleau compresseur", "plaque vibrante", "pilonneuse", "dameuse", "blindage", "trancheuse",
+                              "laser de canalisation", "niveleuse", "finisseur", "raboteuse", "gravillonneu*")
+_ASSAINIR = un_de("desamiantage", "deplombage", "depollution", "decontamination", "retrait d amiante", "retrait de plomb")
+_OUVRIR_LE_SOL = un_de("demolition", "deconstruction", "sol", "terre*", "nappe", "canalisation", "cuve*", "remblai*")
+
 
 def engin_hors_metier(designation: Optional[str], nom_du_lot: Optional[str]) -> bool:
     """Une pelle ou un compacteur, pour un lot qui ne creuse ni ne fonde : l'entreprise l'a, ce chantier n'en a pas l'usage."""
     lot = en_mots(nom_du_lot)
+    if (_ASSAINIR.search(lot) and not methodes(nom_du_lot) and not _OUVRIR_LE_SOL.search(lot) and not _SES_TRANCHEES.search(lot)
+            and _ENGINS_DES_TRANCHEES.search(en_mots(designation))):
+        return True
     return bool(lot and _ENGINS_DU_SOL.search(en_mots(designation))) and not touche_au_sol(nom_du_lot) and not _SES_TRANCHEES.search(lot)
 
 

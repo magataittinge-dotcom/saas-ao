@@ -64,7 +64,9 @@ def should_trigger(
         return True, "aucun lot détecté alors que le DCE mentionne un allotissement"
     # « en 12 lots », et un lot 00 « (hors présente consultation) » au-dessus des douze : le compte y est
     d_ailleurs = sum(se_dit_hors_consultation(l.get("nom")) for l in real)
-    if announced is not None and real and announced not in (len(real), len(real) - d_ailleurs):
+    # « divisé en deux lots : », et quatre lots dessous, nommés : l'acheteur a mal compté, le filet n'aurait rien à ajouter
+    mal_compte = announced is not None and len(real) > announced and all("rc_text" in (l.get("sources") or []) for l in real)
+    if announced is not None and real and not mal_compte and announced not in (len(real), len(real) - d_ailleurs):
         return True, f"écart détectés/annoncés : {len(real)} détectés vs {announced} annoncés"
     if any(is_generic_label(l.get("nom", "")) for l in real):
         return True, "au moins un lot sans libellé exploitable"

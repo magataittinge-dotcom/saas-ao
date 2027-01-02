@@ -340,3 +340,14 @@ def test_la_selection_de_references_est_conservee_avec_le_memoire():
     assert v == {"nb_ouvriers": 4}                     # l'original (envoyé au générateur) reste intact
     assert _variables_stockees(v, {"reference_ids": [], "references_du_plan": None, "materiel_ecarte": (), "personnes_ecartees": ()}) == {"nb_ouvriers": 4, "reference_ids": []}
     assert _variables_stockees(v, {"reference_ids": None, "references_du_plan": ["r1"], "materiel_ecarte": [], "personnes_ecartees": []}) == {"nb_ouvriers": 4}
+
+
+def test_le_tableau_des_references_ne_parle_pas_a_l_entreprise():
+    """Sa légende disait à l'acheteur « d'après vos références saisies », et tombait seule en haut de la page suivante."""
+    from docx import Document
+    from services.visuels.word import ajouter_tableau
+    visuel = references.construire(REFS, "#1E40AF")
+    assert visuel.legende == "" and " vos " not in visuel.texte_alt
+    doc = Document()
+    ajouter_tableau(doc, visuel.tableau, visuel.legende)
+    assert [p.text for p in doc.paragraphs] == [""]             # la ligne vide de tous nos tableaux, pas une légende sans mots

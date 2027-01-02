@@ -12,7 +12,7 @@ verticalement : LOT⏎INTITULE⏎01⏎Démolition…) — cité verbatim du corp
      n'est JAMAIS affiché (anomalie loggée).
 """
 from services.ai.lot_fallback import drop_unlabeled
-from services.lot_detector import _detect_lots_from_rc_text, _merge_detections, _sans_bords_de_page, LotDetection
+from services.lot_detector import _detect_lots_from_rc_text, _merge_detections, _noms_du_rc, _sans_bords_de_page, LotDetection
 
 # Verbatim du RC réel (extraction PDF, tableau aplati)
 RC_GUEUX = """Restructuration de l‘école élémentaire de GUEUX
@@ -272,3 +272,21 @@ def test_une_ligne_de_lot_repetee_en_haut_de_page_reste():
     page = "\n\n\nLot 1 : Gros œuvre\nLot 2 : Peinture\nArticle {}\n"
     texte = "RÈGLEMENT DE CONSULTATION\n" + "".join(page.format(n) for n in range(1, 5))
     assert [lot.id for lot in _detect_lots_from_rc_text(texte, "rc")] == ["lot1", "lot2"]
+
+
+def test_le_numero_du_lot_redit_dans_sa_cellule():
+    """« 1 | LOT 01 Échafaudages », « 2 | LOT 02 - Dépollution » : le nom s'affichait « Lot 1 — LOT 01 Échafaudages »."""
+    texte = ("RÈGLEMENT DE CONSULTATION\nN° | Désignation du lot\n1\nLOT 01 Échafaudages & parapluie\n2\nLOT 02 - Dépollution\n3\nLot n° 3 : Charpente\n4\nLotissement du bourg\n"
+             "Article 4 Durée\n")
+    assert [lot.nom for lot in _detect_lots_from_rc_text(texte.replace("N° | Désignation du lot", "Lot\nDésignation"), "rc")] == [
+        "Lot 1 — Échafaudages & parapluie", "Lot 2 — Dépollution", "Lot 3 — Charpente", "Lot 4 — Lotissement du bourg"]
+
+
+def test_le_nom_du_reglement_passe_avant_le_tableau_d_une_note():
+    """« Déroulé général » redit les lots en tableau, à sa façon : le règlement, qui les écrit en ligne, fait foi."""
+    noms = {}
+    for type_, texte in (("rc", "Le marché est divisé en deux lots :\nLOT 01 Échafaudages & parapluie\nLOT 02 Dépollution & déblaiement\n"),
+                         ("autre", "Lot\nDésignation\n1\nEchafaudage\n2\nDépollution et gravats\n3\nCharpente\n")):
+        noms[type_] = _detect_lots_from_rc_text(texte, type_)
+        _noms_du_rc(noms[type_], type_)
+    assert [lot.nom for lot in _merge_detections(*noms.values())] == ["Lot 01 — Échafaudages & parapluie", "Lot 02 — Dépollution & déblaiement", "Lot 3 — Charpente"]

@@ -1011,6 +1011,15 @@ def _rubrique_deja_lue(source: dict, listes: list[dict]) -> bool:
                               and cite == _MOT.findall(fond(p["libelle"])) for liste in listes for p in liste["parties"])
 
 
+def _annonce_deja_lue(parties: list[dict], annonces: dict[tuple, int]) -> bool:
+    """L'IA a résumé la liste (« compréhension du projet, organisation du chantier… ») en citant la phrase qui l'annonce, et la pièce la donne déjà
+    mot à mot dessous : chaque rubrique serait demandée deux fois."""
+    source = parties[0]["source"]
+    cite = tuple(_MOT.findall(fond(source.get("extrait") or ""))) if source.get("type") == "exigence" else ()
+    return len(cite) >= 4 and any(document == source.get("document") and nombre >= len(parties) and (cite == dits or cite == dits[-len(cite):])
+                                  for (document, dits), nombre in annonces.items())
+
+
 def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
     """Ce que le dossier demande dans le mémoire, liste par liste : ``{"cadre", "plan", "memoire", "jointes", "partielle", "parties"}``.
 
@@ -1025,6 +1034,7 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
     montrer (celui de la source, si elle en a un), ``condition`` = ses mots, s'il ne veut la rubrique que d'une variante. ``groupe`` : celui du texte d'un cadre (``plan_chapitres.cadres_reunis``). Rien quand
     il ne donne pas de liste."""
     sortie = []
+    annonces: dict[tuple, int] = {}         # (pièce, les mots de la phrase qui annonce la liste) → ses rubriques
     for entree in textes:
         source = entree.get("source") or {}
         if _rubrique_deja_lue(source, sortie):
@@ -1038,13 +1048,15 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
                     if not _D_UNE_OPTION.search(t.plie, annonce.phrase, annonce.liste)]
         for annonce, objet, elements in lues:
             if parties := _parties(t, elements, source, annonce.phrase):
+                if source.get("type") != "exigence":
+                    annonces[source.get("document"), tuple(_MOT.findall(t.plie[annonce.phrase:annonce.liste]))] = len(parties)
                 a_part = objet.split() == ["memoire", "environnemental"]
                 memoire = objet.startswith(("memoire", "offre")) and not a_part
                 note = objet.startswith("not") and objet.endswith(("environnementale", "environnementales"))
                 sortie.append({"cadre": bool(entree.get("cadre")), "plan": entree.get("plan", True) and not a_part and not note, "memoire": memoire,
                                "note": "Mémoire environnemental" if a_part else objet.capitalize() if note else None, "jointes": annonce.jointes,
                                "partielle": annonce.partielle, "groupe": entree.get("groupe"), "a_cote": bool(entree.get("a_cote")), "parties": parties})
-    return sortie
+    return [liste for liste in sortie if not _annonce_deja_lue(liste["parties"], annonces)]
 
 
 def une_demande(libelle: str, details: Iterable[str], source: dict, chapitre: bool = False) -> dict:

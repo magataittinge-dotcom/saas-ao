@@ -187,7 +187,7 @@ def _places(*gardees, chapitre={"id": "chap_1", "titre": "Moyens et méthode", "
         {"include_organigramme": True, "nb_ouvriers": 4, "gantt_phases": [{"nom": "Pose", "duree_semaines": 4}]}, cfg,
         references=[SimpleNamespace(intitule="École inventée", adresse=None, maitre_ouvrage="Commune", lot=None, montant_ht=None, annee=2024)],
         content_json={"partie_c": {"methodologie": TEXTE} if "partie_c.methodologie" in gardees else {}, "_plan": {"parties": parties}})
-    return {v.legende.split(" — ")[0]: ".".join(v.section) for v in visuels}
+    return {v.legende.split(" — ")[0] or v.texte_alt.split(" : ")[0]: ".".join(v.section) for v in visuels}
 
 
 def test_chaque_visuel_va_dans_sa_section_quand_l_acheteur_la_demande():

@@ -312,6 +312,47 @@ def test_rien_a_dire_du_jour_de_la_semaine(textes, additif):
     assert _contredit(*textes, additif=additif) is None
 
 
+# ── « 15 janvier 2026 », et la visite le 2 décembre 2026 ──────────────────────
+
+AN_D_AVANT = ("Le pli doit être déposé avant le 15 janvier 2026, 12h00.\nIl est obligatoire de faire une visite des lieux. La date de visite prévue est la suivante :\n"
+              "Mercredi 2 décembre 2026 à 10h00\nLe contrat est passé selon l'arrêté du 8 septembre 2009.")
+
+
+def test_une_remise_ecrite_avec_l_annee_d_avant():
+    """L'AO se montrait clos depuis un an : la visite prouve l'année, et l'écran le dit. L'heure et la source restent celles du règlement."""
+    pieces = [_piece("RC.pdf", "rc", AN_D_AVANT)]
+    assert remise.dater({"date_limite_reponse": "2026-01-15"}, pieces)["date_limite_reponse"] == "2027-01-15"
+    for lue in ("2027-01-15", None):
+        champ = build_critical_fields(remise.dater({"date_limite_reponse": lue or "2026-01-15"}, pieces), None, pieces)["date_limite_remise"]
+        assert champ["value"] == {"date": "2027-01-15", "heure": "12h00", "annee_ecrite": {"annee": 2026, "preuve": "la visite y est prévue le 2 décembre 2026"}}
+        assert "15 janvier 2026" in champ["source"]["excerpt"]
+
+
+def test_la_bonne_annee_ecrite_ailleurs_suffit():
+    texte = "Le pli doit être déposé avant le 15 janvier 2026, 12h00.\n" + "Article.\n" * 40 + "Les offres sont remises au plus tard le 15 janvier 2027 à 12h00."
+    assert remise.annee_contredite([_piece("RC.pdf", "rc", texte)])[:3] == (date(2026, 1, 15), date(2027, 1, 15), "il écrit aussi le 15 janvier 2027")
+    questions = "Le pli doit être déposé avant le 15 janvier 2026, 12h00.\nLes questions sont posées au plus tard le 5 janvier 2027."
+    assert remise.annee_contredite([_piece("RC.pdf", "rc", questions)]).preuve == "les questions s'y posent jusqu'au 5 janvier 2027"
+
+
+@pytest.mark.parametrize("texte", [
+    AN_D_AVANT.replace("15 janvier 2026", "15 janvier 2027"), AN_D_AVANT.replace("2 décembre 2026", "2 décembre 2025"),
+    AN_D_AVANT.replace("2 décembre 2026", "2 juin 2026"),                                                 # une visite trop loin : un second tour
+    AN_D_AVANT + "\nUne première visite a lieu le 5 janvier 2026.",                                      # une autre précède la remise écrite
+    AN_D_AVANT.replace("visite", "réunion"), "Le pli doit être déposé avant le 15 janvier 2026, 12h00. Les travaux commencent le 2 décembre 2026.",
+    AN_D_AVANT.replace("15 janvier 2026", "29 février 2028"), ""])
+def test_sans_preuve_la_date_ecrite_reste(texte):
+    pieces = [_piece("RC.pdf", "rc", texte)]
+    assert remise.annee_contredite(pieces) is None and remise.dater({"date_limite_reponse": "2026-01-15"}, pieces)["date_limite_reponse"] == "2026-01-15"
+
+
+def test_l_acheteur_confirme_l_annee():
+    from services import points_eclaircir as pe
+    [question] = pe.normaliser(pe.du_texte([_piece("RC.pdf", "rc", AN_D_AVANT)]))
+    assert question["question"].startswith("Le règlement fixe la remise des offres au 15 janvier 2026") and question["question"].endswith("est le 15 janvier 2027 ?")
+    assert "2 décembre 2026" in question["question"] and question["source_document"] == "RC.pdf"
+
+
 @pytest.mark.parametrize("dit, sur", [("lundi", 15), ("samedi", 13), ("mercredi", 16), ("vendredi", 16)])
 def test_des_deux_jours_le_plus_tot(dit, sur):
     assert remise.le_plus_sur(date(2027, 2, 16), dit) == date(2027, 2, sur)

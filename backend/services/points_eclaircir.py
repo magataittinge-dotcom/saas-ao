@@ -23,12 +23,13 @@ from pathlib import PurePath
 from typing import Collection, Iterable, Optional
 
 from models.project import TYPE_CCP, TYPE_REUNIES
-from services import allotissement, remise, validite_offres, visite
+from services import allotissement, remise, validite_offres, variantes_permises, visite
 from services.accords import jour_en_lettres
 from services.lots_cites import intitule
 from services.options_cochees import consigne
 from services.piece_scannee import MARQUE, avis
 from services.texte_libre import abreger
+from services.version_de_piece import recentes_d_abord
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +103,7 @@ _SUR_CRITERES = re.compile(r"criteres? (de|d')\s*(jugement|attribution|notation|
 _SUR_VALIDITE = re.compile(r"(duree|delai|periode) de validite|validite des offres|valable \d+")
 _SUR_VARIANTES = re.compile(r"\bvariantes?\b")
 _DUREE = re.compile(r"\b(\d+) (?:jours?|mois)\b")
+_DEUX_CITATIONS = re.compile(r"« [^»]+ », puis « ")
 
 
 def parle_de_prix(*textes: str) -> bool:
@@ -152,7 +154,7 @@ def _sur_fait_connu(texte: str, faits: Optional[dict]) -> bool:
     return bool(
         (faits.get("criteres") and _SUR_CRITERES.search(t))
         or ("validite_offres_jours" in faits and _SUR_VALIDITE.search(t) and len(set(_DUREE.findall(t))) < 2)      # deux durées : un désaccord
-        or ("variantes_autorisees" in faits and _SUR_VARIANTES.search(t))
+        or ("variantes_autorisees" in faits and _SUR_VARIANTES.search(t) and not _DEUX_CITATIONS.search(t))      # refusées ici, permises là
     )
 
 
@@ -272,11 +274,19 @@ _VISITE_AU_REGLEMENT = {
 
 def du_texte(pieces: Collection, lots: Collection[str] = ()) -> list[dict]:
     """Ce que le texte des pièces dit à lui seul, et que l'acheteur seul peut trancher : elles ne s'accordent pas. `lots` : ceux qu'on lit."""
-    return _de_la_remise(pieces) + _des_lots(pieces) + _de_la_visite(pieces, lots) + _de_la_validite(pieces)
+    return _de_la_remise(pieces) + _des_lots(pieces) + _de_la_visite(pieces, lots) + _de_la_validite(pieces) + _des_variantes(pieces)
 
 
 def _de_la_remise(pieces: Collection) -> list[dict]:
     """Le règlement écrit « lundi 16 février 2027 », un mardi : une offre remise un jour trop tard n'est pas ouverte."""
+    if annee := remise.annee_contredite(pieces):
+        ecrit, vrai = jour_en_lettres(annee.ecrite), jour_en_lettres(annee.vraie)
+        return [{
+            "question": f"Le règlement fixe la remise des offres au {ecrit}, alors que {annee.preuve} : pourriez-vous confirmer que la date limite de remise des offres "
+                        f"est le {vrai} ?",
+            "pourquoi": f"L'année semble mal écrite. En attendant la réponse, vérifiez la date sur la plateforme de l'acheteur et visez le {vrai}.",
+            "source_document": annee.source["document"], "source_page": None, "extrait": annee.source["excerpt"],
+        }]
     if not (contredit := remise.jour_contredit(pieces)):
         return []
     dit, jour, source = contredit
@@ -299,6 +309,18 @@ def _des_lots(pieces: Collection) -> list[dict]:
                     "pourriez-vous confirmer qu'une offre peut porter sur un seul lot ?",
         "pourquoi": "Sans lots, l'offre devrait porter sur l'ensemble des travaux.",
         "source_document": sans.source["document"], "source_page": None, "extrait": sans.source["excerpt"],
+    }]
+
+
+def _des_variantes(pieces: Collection) -> list[dict]:
+    """« Variante : Sans » dans un tableau, « les variantes sont autorisées » dans un article : une variante refusée rend l'offre irrégulière."""
+    champ, source = variantes_permises.du_dossier(recentes_d_abord(pieces))
+    if not (dits := (champ or {}).get("contredit")):
+        return []
+    return [{
+        "question": f"Le règlement écrit « {dits[0].rstrip(' .')} », puis « {dits[1].rstrip(' .')} » : pourriez-vous préciser si les variantes sont autorisées ?",
+        "pourquoi": "Une variante remise alors qu'elles sont interdites peut faire écarter l'offre.",
+        "source_document": source["document"], "source_page": None, "extrait": source["excerpt"],
     }]
 
 
@@ -359,7 +381,7 @@ def sans_reponse_ecrite(points: list[dict], preparation: Optional[str]) -> list[
 
 def precedes(points: list[dict], par_le_texte: list[dict]) -> list[dict]:
     """Les points du modèle, après ceux de `du_texte` ; le sien sur le même sujet s'efface."""
-    dits = [sujet for sujet in (_SUR_REMISE, _SUR_LOTS, _SUR_VISITE, _SUR_VALIDITE) if any(sujet.search(_plie(p["question"])) for p in par_le_texte)]
+    dits = [sujet for sujet in (_SUR_REMISE, _SUR_LOTS, _SUR_VISITE, _SUR_VALIDITE, _SUR_VARIANTES) if any(sujet.search(_plie(p["question"])) for p in par_le_texte)]
     return fusionner(par_le_texte, [p for p in points if not any(sujet.search(_plie(p["question"])) for sujet in dits)]) if par_le_texte else points
 
 

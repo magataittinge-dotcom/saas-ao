@@ -38,6 +38,7 @@ import io
 import os
 import re
 import threading
+import unicodedata
 from itertools import groupby
 from typing import Callable, Iterable, NamedTuple, Optional, TypeVar, Union
 
@@ -125,7 +126,9 @@ _LIEE = re.compile("(?<=[a-zà-öø-ÿœ])[{0}]|[{0}](?=[a-zà-öø-ÿœ])".form
 
 
 def delier(texte: str) -> str:
-    return _LIEE.sub(lambda m: LETTRES_LIEES[m.group()], texte)
+    """Chaque lettre accentuée en un seul signe, aussi : un Mac écrit « é » en deux (« e », puis l'accent), et une citation recopiée ne s'y
+    retrouvait pas."""
+    return unicodedata.normalize("NFC", _LIEE.sub(lambda m: LETTRES_LIEES[m.group()], texte))
 
 
 def normaliser_texte_pdfium(texte: str) -> str:

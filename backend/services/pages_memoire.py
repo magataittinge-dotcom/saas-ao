@@ -171,7 +171,10 @@ def _tableau_natif(tableau: dict, legende: str, place: float, c: Caracteres) -> 
         rangees.append(max(hauteurs) + 5.2 + _FILET)
     rangees[min(1, len(rangees) - 1)] += 1                          # le trait sous l'en-tête est plus épais
     yield Pave(rangees, solidaires=RANGEES_SOLIDAIRES, entete=True, filet=_FILET)
-    yield Pave([_ligne(9, c=c)] * lignes_du_texte([md.Segment(legende)], 9, place, c=c), 4 + _FILET, 12, filet=_dessous(9, c))
+    if legende:
+        yield Pave([_ligne(9, c=c)] * lignes_du_texte([md.Segment(legende)], 9, place, c=c), 4 + _FILET, 12, filet=_dessous(9, c))
+    else:
+        yield _texte(1, 2, c, avant=_FILET)
 
 
 def _tableau(tableau: md.Tableau, place: float, c: Caracteres) -> Iterator[Pave]:

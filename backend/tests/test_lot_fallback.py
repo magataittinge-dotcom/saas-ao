@@ -13,6 +13,8 @@ Règles :
   • Jamais de lot sans libellé en sortie (anomalie loggée, pas affichée).
 """
 
+import pytest
+
 from models.project import Project, ProjectDocument
 
 
@@ -90,6 +92,14 @@ def test_trigger_count_mismatch():
     triggered, reason = should_trigger(detected, announced=13, mentions_allotissement=True)
     assert triggered
     assert "13" in reason and "9" in reason
+
+
+@pytest.mark.parametrize("dernier, attendu", [
+    (_lot("lot4", "Lot 4 — Maçonnerie"), False), (_lot("lot4", "Lot 4"), True), (_lot("lot4", "Lot 4 — Maçonnerie", ["excel"]), True)])
+def test_l_acheteur_qui_compte_moins_de_lots_qu_il_n_en_nomme(dernier, attendu):
+    """« Le marché est divisé en deux lots : », et quatre lots dessous : rien ne manque, aucun appel."""
+    from services.ai.lot_fallback import should_trigger
+    assert should_trigger([*(_lot(f"lot{n}", f"Lot {n} — Corps d'état {n}") for n in (1, 2, 3)), dernier], 2, True)[0] is attendu
 
 
 def test_trigger_generic_label():

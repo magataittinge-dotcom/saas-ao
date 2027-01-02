@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink, HelpCircle } from 'lucide-react'
+import type { RemiseLue } from '@/lib/carteAO'
 import { premierDuMois } from '@/lib/dateParis'
 import type { ChampFormeMarche } from '@/lib/formeMarche'
 import type { ChampInsertion } from '@/lib/insertionSociale'
@@ -19,7 +20,7 @@ interface Field<T> {
 export interface CriticalFieldsPayload {
   lot: string | null
   fields: {
-    date_limite_remise: Field<{ date: string; heure: string | null; jour_ecrit?: string }>
+    date_limite_remise: Field<RemiseLue>
     date_limite_questions: Field<string>
     visite_site: Field<VisiteLue>
     criteres: Field<CritereJugement[]>

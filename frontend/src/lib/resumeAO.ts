@@ -7,6 +7,7 @@
 import type { CarteResume } from '@/components/etape'
 import { sourceAdditif } from '@/lib/additifs'
 import type { FaitCarte, SourceFait, ChampsCritiquesCarte } from '@/lib/carteAO'
+import { espacesFr } from '@/lib/espacesFr'
 import { usageIA, type ChampUsageIA } from '@/lib/usageIA'
 import { formeMarche, type ChampFormeMarche } from '@/lib/formeMarche'
 import { heuresInsertion, type ChampInsertion } from '@/lib/insertionSociale'
@@ -124,9 +125,9 @@ interface ChampsAVerifier extends ChampsCritiquesCarte {
 
 /** Ce que le règlement dit des variantes à ce lot (`services/variantes_permises.py`) ; `sur` : ce qu'elles peuvent changer, `condition` : ce que
  *  l'acheteur écrit dans la case du lot, `base` : l'offre de base reste obligatoire. Ni oui ni non (`null`) : il n'en parle que pour d'autres
- *  lots, ceux de `pour`. */
+ *  lots, ceux de `pour`, ou il se contredit (`contredit` : ce qui les refuse, ce qui les permet, dans ses mots). */
 export interface ChampVariantes {
-  value: { autorisees: boolean | null; sur: string[]; condition?: string; base?: boolean; pour?: string[] } | null
+  value: { autorisees: boolean | null; sur: string[]; condition?: string; base?: boolean; pour?: string[]; contredit?: [string, string] } | null
   source: SourceFait | null
 }
 
@@ -221,7 +222,13 @@ export function pointsAVerifier(
     })
   }
   const duLot = champs?.variantes?.value
-  if (duLot?.pour?.length) {
+  if (duLot?.contredit) {
+    points.push({
+      id: 'variantes', libelle: 'Variantes', source: champs?.variantes?.source ?? null,
+      valeur: `Le règlement dit les deux\u00a0: «\u00a0${espacesFr(duLot.contredit[0])}\u00a0» et «\u00a0${espacesFr(duLot.contredit[1])}\u00a0»`,
+      precision: 'Avant d’en proposer une, demandez à l’acheteur s’il les accepte.',
+    })
+  } else if (duLot?.pour?.length) {
     points.push({
       id: 'variantes', libelle: 'Variantes', source: champs?.variantes?.source ?? null,
       valeur: `Le règlement n’en parle que pour ${duLot.pour.length > 1 ? 'les lots' : 'le lot'} ${enumerer(duLot.pour)}.`,
