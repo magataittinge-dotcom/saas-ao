@@ -31,6 +31,7 @@ from services.ai.dtu_autorises import _pieces_sources
 from services.ai.memoire_dossier import texte_du_dossier
 from services.ancres_projet import trouver_piece
 from services.critical_fields import build_critical_fields
+from services.exigences import deja_dites
 from services.document_tagger import assign_document_lots
 from services.dpgf_ouvrages import porte_des_prix
 from services.pages_memoire import Pages
@@ -745,6 +746,16 @@ def test_le_memoire_recoit_les_additifs_avant_les_pieces_qu_ils_corrigent():
     assert texte.count(entete(pieces[1], pieces)) == 1 and "Prix unitaire" not in texte
     longs = texte_du_dossier([_doc(f"Additif n°{n}.pdf", texte=str(n) * 12_000) for n in (1, 2, 3)] + pieces[:1])
     assert [longs.count(c * 100) for c in "123"] == [0, 100, 100] and "Béton courant" in longs, "les deux derniers, dix mille signes chacun"
+
+
+def test_une_reponse_deja_dite_et_celles_qui_ne_le_sont_pas():
+    """Dans le doute la ligne reste : une exigence de trop se voit, une exigence perdue non."""
+    connue = {"exigence": "Chiffrer l'article 17MA0605 (piège à eau) à l'unité", "source_document": "Réponses.pdf"}
+    redite = {"exigence": "Chiffrer le piège à eau (art. 17MA0605) à l'unité", "source_document": "Réponses.pdf"}
+    assert deja_dites([redite, redite], [connue], {"Réponses.pdf"}) == [True, False]                 # une fois chacune
+    assert deja_dites([redite], [connue], {"Autre.pdf"}) == [False]                                  # ce que dit le cahier se compte deux fois
+    assert deja_dites([{**redite, "piece": "Devis"}], [connue], {"Réponses.pdf"}) == [False]         # la pièce à remettre ne se perd pas
+    assert deja_dites([{**redite, "piece": "Devis"}], [{**connue, "piece": "Devis"}], {"Réponses.pdf"}) == [True]
 
 
 def test_les_normes_citees_par_un_additif_comptent():

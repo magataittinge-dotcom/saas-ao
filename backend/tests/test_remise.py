@@ -331,3 +331,15 @@ def test_la_question_a_l_acheteur_est_prete():
 @pytest.mark.parametrize("numero", ["06.11.14.18.78", "06-11-14-18-79", "02.98.14.02.27", "02.98.06.11.27"])
 def test_un_numero_de_telephone_n_est_pas_une_date(numero):
     assert [m[0] for m in remise._JOUR.finditer(f"renseignements au {numero}, offres avant le 14.02.27")] == ["14.02.27"]
+
+
+@pytest.mark.parametrize("texte, mal", [
+    ("Date limite de remise des offres : 15/01/2026 à 12h00", True),            # l'année d'avant, recopiée
+    ("Date limite de remise des offres : 15/01/2027 à 12h00", False),
+    ("Date limite de remise des offres : 18/01/2026 à 12h00", False),           # un autre jour : à lire, pas à corriger
+    ("Date limite de remise des offres reportée du 15/01/2026 au 22/01/2026", False),
+    ("Visite du site le 15/01/2026", False),
+])
+def test_une_date_de_remise_ecrite_avec_l_annee_d_avant(texte, mal):
+    assert remise.mal_datee(texte, JOUR) is mal
+    assert remise.mal_datee(texte, None) is False

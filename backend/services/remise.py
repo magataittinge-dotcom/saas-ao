@@ -149,7 +149,7 @@ def dans_son_annee(jour: date, plie: str, connu: Optional[date] = None) -> date:
 def mal_datee(texte: str, jour: Optional[date]) -> bool:
     """« Date limite de remise des plis : 13/01/2026 », quand la remise est le 13/01/2027 : l'année d'avant, recopiée par erreur en fin d'année."""
     plie = _strip_accents((texte or "").lower())
-    if jour is None or not _SUJET.search(plie):
+    if jour is None or not any(m["remise"] for m in _SUJET.finditer(plie)):
         return False
     return {_jour(m) for m in _JOUR.finditer(plie)} == {(jour.year - 1, jour.month, jour.day)}
 

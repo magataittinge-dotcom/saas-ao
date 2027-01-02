@@ -56,7 +56,7 @@ _LISTE_DU_LOT = re.compile(r"(?im)^[^\w\n]*lot[^\S\n]*(?:n[°o][^\S\n]*)?0?(\d{1
                            r"(?P<liste>(?:[^\S\n]*(?-i:BT|TP|EV)[^\S\n]?\d{1,2}[a-z]?\b[^\n]*(?:\n(?:[^\S\n]*\n)*|\Z))+)")
 _TETE_D_INDEX = re.compile(r"(?m)^[^\S\n]*(BT|TP|EV)[^\S\n]?(\d{1,2}[a-z]?)\b")
 # « La liste des index utilisés est la suivante : ⏎ Code index Libellé de l'index ⏎ BT03 Maçonnerie et canalisations ⏎ carrelage… »
-_LISTE_DES_INDEX = re.compile(r"(?i)\bliste\s+des\s+index\b[^\n]{0,80}\n(?:[^\S\n]*code\b[^\n]{0,80}\n)?(?P<liste>(?:[^\n]{0,200}(?:\n|\Z)){1,20})")
+_LISTE_DES_INDEX = re.compile(r"(?i)\bliste\s+des\s+index\b[^\n]{0,80}\n(?:[^\S\n]*code\b[^\n]{0,80}\n)?(?P<liste>(?:(?![^\n]{0,80}liste\s+des\s+index)[^\n]{0,200}(?:\n|\Z)){1,20})")
 _DES_LOTS, _ANNONCE = re.compile(r"\blots?\b", re.I), 2_500          # « révisés selon chacun des lots » : des rangées numérotées seules ne sont pas des lots
 
 

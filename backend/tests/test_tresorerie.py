@@ -452,4 +452,6 @@ def test_une_formule_et_une_liste_d_index_qui_se_contredisent():
     dit = "La liste des index du contrat donne BT03, que la formule n'emploie pas : demandez à l'acheteur lequel s'applique."
     assert dit in _dite(clause.format("BT01"), "revision_prix")["explication"]
     assert "liste des index" not in _dite(clause.format("BT03"), "revision_prix")["explication"]
+    deux = clause.format("BT01") + "La liste des index utilisés est la suivante :\nCode index Libellé de l'index\nBT50 Peinture\n"
+    assert "liste des index" not in _dite(deux, "revision_prix")["explication"]                      # deux listes : laquelle ?
     assert "liste des index" not in _dite(clause.format("BT01").replace("La liste des index utilisés", "Les index utilisés"), "revision_prix")["explication"]
