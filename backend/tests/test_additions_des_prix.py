@@ -120,6 +120,28 @@ def test_un_montant_au_forfait_repris_du_prix_unitaire(lire):
     assert lire(*forfait, _total("=SUM(F4:F8)")) == ["Le total de la ligne 9 n'additionne pas « Installation de chantier » (ligne 3)"]
 
 
+def test_un_montant_qui_oublie_la_quantite_de_l_acheteur_se_dit(lire):
+    oubli = [*FACADE[:5], _ligne("Enduit à la chaux", "=E{n}"), _ligne("Reprise des bandeaux", "=+$E{n}", quantite=1), FACADE[7]]
+    assert lire(*oubli, _total("=SUM(F3:F8)")) == [
+        "Le montant de la ligne 6, colonne F, reprend le prix unitaire sans le multiplier par la quantité : le total ne compte qu'une unité de cet ouvrage"]
+
+
+def test_un_batiment_dont_toute_la_colonne_oublie_les_quantites(lire):
+    """Le prix unitaire une fois, puis une quantité et un montant par bâtiment ; au second, l'acheteur a recopié le prix unitaire seul."""
+    entete = ["Désignation", "Unité", "Prix unitaire HT", "Quantité", "Prix HT", "Quantité", "Prix HT"]
+    lignes = [[nom, "m²", None, 4, "=C{n}*D{n}", autre, "=C{n}"] for nom, autre in (("Enduit", 12), ("Bandeaux", None), ("Peinture", 30), ("Lavage", 1))]
+    total = ["Total HT", None, None, None, "=SUM(E2:E5)", None, "=SUM(G2:G5)"]
+    assert lire(entete, *lignes, total) == [
+        "Les montants des lignes 2 et 4, colonne G, reprennent le prix unitaire sans le multiplier par la quantité : le total ne compte qu'une unité de chacun "
+        "de ces ouvrages"]
+
+
+def test_un_total_repris_sans_quantite_a_cote_ne_dit_rien(lire):
+    """« =C3 » à droite d'une colonne de texte, « =C2 » d'une autre ligne, une quantité reprise : aucune n'est un montant qui oublie sa quantité."""
+    repris = [*FACADE, _total("=SUM(F3:F8)"), ["Report", None, None, 12, None, "=F9"], ["Rappel", None, None, 12, None, "=D{n}"]]
+    assert lire(*repris) == []
+
+
 def test_un_recapitulatif_sur_une_autre_feuille(lire):
     recapitulatif = [["", "Récapitulatif"], ["1", "Façades", None, None, None, "=DPGF!F9"], _total("=SUM(F2:F2)")]
     assert lire(*FACADE, _total("=SUM(F3:F8)"), Récapitulatif_des_prix=recapitulatif) == []

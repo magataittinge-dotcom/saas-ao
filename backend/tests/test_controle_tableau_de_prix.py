@@ -337,6 +337,20 @@ def test_un_batiment_ou_une_tranche_par_colonne(controle):
     assert tranches["total_ht"] is None         # deux totaux, aucun qui les réunisse
 
 
+@pytest.mark.parametrize("general, lu", [(1430.0, 1430.0), (None, None), (1999.0, None)])
+def test_le_total_general_de_batiments_qui_ont_chacun_leur_prix_ht(controle, general, lu):
+    """« Prix unitaire total », puis « Quantité | Prix HT » par bâtiment : le total du dernier n'est pas celui de l'offre. « TOTAL GENERAL DQE »
+    s'écrit sous une colonne d'unités ; absent, ou qui ne tombe pas juste, aucun total ne se dit."""
+    entete = ["Désignation de la prestation", "Unité", "Coût fourniture", "Coût main d'œuvre", "Prix unitaire total", "TVA",
+              "Unité", "Quantité", "Prix HT", "Unité", "Quantité", "Prix HT", "Quantité", "Quantité", "Prix HT"]
+    lignes = [["Enduit", "m²", 20, 30, 50, 0.1, "m²", 10, 500, "m²", 2, 100, "m²", None, 0], ["Peinture", "m²", 5, 15, 20, 0.1, "m²", 4, 80, "m²", 30, 600, "m²", 5, 100],
+              ["Lavage", "m²", 1, 4, 5, 0.1, "m²", None, 0, "m²", 10, 50, "m²", None, 0]]
+    pied = [[None] * 7 + ["Total HT", 580, None, "Total HT", 750, None, "Total HT", 100], [],
+            ["NOTA : les quantités sont indicatives"] + [None] * 6 + ["TOTAL GENERAL DQE" if general else None, None, general]]
+    rapport = controle([entete, *lignes, *pied])
+    assert (rapport["total_ht"], rapport["nb_lignes"], rapport["nb_lignes_remplies"], rapport["warnings"]) == (lu, 3, 3, [])
+
+
 def test_une_seule_colonne_de_prix_avec_un_total(controle):
     """« Prix HT » : prix unitaire ou montant de la ligne, rien ne le dit. Le total se lit s'il tombe juste ; sinon, aucune remarque."""
     entete = ["Désignation", "U", "Qté", "Prix HT"]

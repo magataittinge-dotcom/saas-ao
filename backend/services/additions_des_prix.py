@@ -9,15 +9,16 @@ passage celui du marché (« =SUM(E258:E275) », le total du marché à la ligne
 rangée dans les lignes que le seul total additionne entre dans le prix de base : l'entreprise paraîtrait plus chère que celle qui l'a vu.
 
 Un mot à la place d'une quantité (« PM ») que la formule multiplie met la ligne, puis le total, en erreur dès que le prix y est : cela se dit
-aussi, parce que l'entreprise ne peut pas corriger une feuille que l'acheteur a verrouillée."""
+aussi, parce que l'entreprise ne peut pas corriger une feuille que l'acheteur a verrouillée. De même un montant qui reprend le prix unitaire
+(« =J16 ») à côté d'une quantité de 12 : le total en est faussé pour tous les candidats."""
 import re
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from itertools import islice
+from itertools import islice, permutations
 from pathlib import Path
 from typing import Iterator, NamedTuple, Optional
 
-from openpyxl.utils import column_index_from_string
+from openpyxl.utils import column_index_from_string, get_column_letter
 
 from services.accords import enumerer
 from services.dpgf_ouvrages import norm, onglets_du_lot
@@ -73,6 +74,7 @@ class Additions(NamedTuple):
     chacune: int = 0                        # combien de fois, au moins, il compte chaque ligne, quand il les répète toutes
     options: list[tuple[int, int, int]] = []    # le total d'une option, la ligne où son addition commence, le total du marché pris au passage
     melees: tuple[int, list[tuple[str, list[int]]]] = (0, [])       # le total de base, et les options qu'il compte avec le reste
+    sans_quantite: dict[str, list[int]] = {}    # la colonne où un montant reprend le prix unitaire sans sa quantité → ses lignes
 
 
 class _Trop(Exception):
@@ -126,6 +128,10 @@ def phrases(a: Additions) -> list[str]:
         reste = sum(len(lignes) for _, lignes in a.melees[1][_NOMMEES:])
         dites.append(f"Le total de la ligne {a.melees[0]} compte aussi " + enumerer(noms + ([f"{reste} autre{'s' * (reste > 1)} ligne{'s' * (reste > 1)} en option"] if reste else []))
                      + " : ce n'est pas celui de l'offre de base seule")
+    for colonne, lignes in a.sans_quantite.items():
+        seule = len(lignes) == 1
+        dites.append(f"{'Le montant de la' if seule else 'Les montants des'} {_lignes(lignes)}, colonne {colonne}, {'reprend' if seule else 'reprennent'} le prix unitaire "
+                     f"sans le multiplier par la quantité : le total ne compte qu'une unité de {'cet ouvrage' if seule else 'chacun de ces ouvrages'}")
     for (mot, total), lignes in a.mots.items():
         seule = len(lignes) == 1
         dites.append(f"« {mot} » est écrit {'à la' if seule else 'aux'} {_lignes(lignes)}, là où la formule attend un nombre : une fois {'son' if seule else 'leur'} prix rempli, "
@@ -295,9 +301,31 @@ class _Classeur:
         rendues = []
         for rang, onglet in enumerate(self.onglets):
             a, melees = self._de(onglet, rang, totaux) or self._du_recapitulatif(onglet, rang, totaux), self._options_au_total(onglet, totaux)
-            if a or melees[1]:
-                rendues.append((a or Additions(onglet, rang, 0, [], [], [], {}, self.chiffres))._replace(melees=melees))
+            seuls = self._sans_quantite(onglet)
+            if a or melees[1] or seuls:
+                rendues.append((a or Additions(onglet, rang, 0, [], [], [], {}, self.chiffres))._replace(melees=melees, sans_quantite=seuls))
         return rendues
+
+    def _sans_quantite(self, onglet: str) -> dict[str, list[int]]:
+        """Les montants écrits « =J16 » quand leurs voisins sont « =J16*O16 », à côté d'une quantité de l'acheteur qui n'est pas 1. La colonne
+        de cette quantité : celle que multiplie la même colonne de montants, sinon celle qui la précède d'autant que chez les autres bâtiments."""
+        multiplies: dict[tuple[int, int], Counter] = defaultdict(Counter)           # montant, prix unitaire → quantités
+        ecarts: dict[int, Counter] = defaultdict(Counter)                           # prix unitaire → de la quantité au montant
+        for o, colonne, ligne in self.prix:
+            if o == onglet and len(cites := {c for _, c, l, *_ in _plages(self.formules[o, colonne, ligne]) if l == ligne}) == 2:
+                for quantite, unitaire in permutations(cites):
+                    multiplies[colonne, unitaire][quantite] += 1
+                    ecarts[unitaire][colonne - quantite] += 1
+        trouves: dict[str, list[int]] = defaultdict(list)
+        for colonne, ligne in sorted((c, n) for (o, c), lignes in self.rangs.items() if o == onglet and ecarts for n in lignes):
+            m = _PLAGE.fullmatch(self.formules[o := onglet, colonne, ligne].strip().lstrip("+"))
+            if m is None or m[1] or m[2] or m[5] or int(m[4]) != ligne or not ecarts[unitaire := column_index_from_string(m[3])]:
+                continue
+            siennes = multiplies[colonne, unitaire]
+            quantite = siennes.most_common(1)[0][0] if siennes else colonne - ecarts[unitaire].most_common(1)[0][0]
+            if (o, quantite, ligne) in self.nombres - self.uns:
+                trouves[get_column_letter(colonne)].append(ligne)
+        return dict(trouves)
 
     def _options_au_total(self, onglet: str, totaux: set[Case]) -> tuple[int, list[tuple[str, list[int]]]]:
         """Les lignes en option que compte chaque total de l'onglet : un autre total, qui les laisse de côté, est celui de la base. Elles se
