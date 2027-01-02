@@ -366,6 +366,29 @@ def test_ce_qui_reste_a_l_entreprise(ligne):
     assert (_lire(r.octets)[1], r.remplis) == (ligne, [])
 
 
+def test_un_acheteur_qui_vous_parle():
+    """Martigné : « Nom de votre entreprise », « Adresse professionnelle » restaient vides à côté d'un SIRET écrit."""
+    lignes = _lignes("Identification de votre société", [("Nom de votre entreprise", ""), ("N° SIRET", ""), ("Adresse professionnelle", ""), ("Code postal", ""), ("Ville", ""),
+                                                         ("Votre e-mail", ""), ("Votre offre", "")])
+    valeurs = dict(ligne.split(" | ") for ligne in lignes[1:])
+    assert all(valeurs[cle] for cle in list(valeurs)[:-1]) and valeurs["Votre offre"] == "" and valeurs["Nom de votre entreprise"].endswith("Menuiserie Dupont")
+    assert valeurs["Code postal"] not in valeurs["Adresse professionnelle"]
+
+
+def test_l_adresse_professionnelle_du_signataire_n_est_pas_celle_de_la_societe():
+    lignes = _lignes("Identification du titulaire", f"Nom, prénom : {POINTS}", f"Adresse professionnelle : {POINTS}", f"Raison sociale : {POINTS}", f"Adresse : {POINTS}")
+    assert lignes[2] == f"Adresse professionnelle : {POINTS}" and POINTS not in "".join(lignes[3:])
+
+
+@pytest.mark.parametrize("libelle, avec", [
+    ("Nom ou dénomination de l’entreprise (+ SIRET)", True), ("Raison sociale (et n° SIRET)", True), ("Nom et SIRET de l’entreprise", True),
+    ("Nom de l’entreprise (SIRET à l’annexe 2)", False), ("Nom de l’entreprise (et cachet)", False),
+])
+def test_le_siret_demande_avec_le_nom(libelle, avec):
+    _titre, ligne = _lignes("Identification du titulaire", f"{libelle} : {POINTS}")
+    assert "Menuiserie Dupont" in ligne and ligne.endswith("123 456 782 00012") == avec
+
+
 def test_une_case_pour_joindre_l_entreprise_porte_les_deux():
     assert _lignes("Identification du titulaire", [("Courriel / Tél / Fax", "   ")])[1] == "Courriel / Tél / Fax | contact@dupont.example, 02 97 00 00 00"
 

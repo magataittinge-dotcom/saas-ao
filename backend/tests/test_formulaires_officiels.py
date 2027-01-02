@@ -168,6 +168,14 @@ def test_les_trois_derniers_exercices_du_plus_ancien_au_plus_recent(cases, atten
     assert lignes[i + 1:i + 4] == attendu and lignes[i + 4] == "Part du marché"
 
 
+def test_une_case_qui_ne_dit_que_l_unite_attend_le_montant():
+    """Un formulaire de candidature à lui : « ……… € » dans chaque case, et rien ne s'y écrivait."""
+    cases = ["\u2002\u2002\u2002\u2002\u2002   \t€", "……… € HT", "euros"]
+    r = fp.preremplir(_word([["Chiffre d’affaires global", *cases], ["% dédié au marché", "%", "%", "%"]]), SOCIETE)
+    assert _lire(r.octets)[1:4] == ["1 950 000 € (2023)", "2 120 000 € (2024)", "2 240 000 € (2025)"]
+    assert fp.preremplir(_word([["Chiffre d’affaires global", "900 000 €", "€", "€"]]), SOCIETE).remplis == []
+
+
 def test_un_chiffre_d_affaires_deja_ecrit_ou_inconnu():
     tableau = [["Chiffre d’affaires global", "", ""]]
     assert fp.preremplir(_word([["Chiffre d’affaires global", "900 000 €", ""]]), SOCIETE).remplis == []

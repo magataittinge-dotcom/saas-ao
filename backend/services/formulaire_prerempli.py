@@ -149,6 +149,7 @@ _SOCIETE = re.compile(r"\b(?:engage la societe|(?:pour le )?compte de la societe
 # Les mots d'un libellé, du plus précis au plus vague. Tout ce qui reste après eux doit être un mot de liaison : sinon la ligne demande autre chose.
 _DEMANDES = tuple((cle, re.compile(rf"\b(?:{motif})\b")) for cle, motif in (
     ("nom+adresse", r"nom et adresse (?:de l entreprise|de la societe|du candidat|du titulaire|du soumissionnaire)"),
+    ("nom+siret", r"nom et (?:n |no |numero )?(?:de )?siret (?:de l entreprise|de la societe|du candidat|du titulaire|du soumissionnaire)"),
     ("courriel", r"adresses? (?:electroniques?|(?:e )?mails?|courriels?)|courriers? electroniques?|courriels?|e ?mails?|mels?|mails?"),
     ("telephone", r"telephones?(?: (?:et|ou) (?:de )?(?:telecopies?|fax|portables?|mobiles?))?|tel(?: (?:et |ou )?(?:fixe|portable|mobile|fax))?"),
     ("cp_ville", r"code postal (?:et |ou )?(?:ville|commune|localite)|cp (?:et )?ville"),
@@ -160,7 +161,7 @@ _DEMANDES = tuple((cle, re.compile(rf"\b(?:{motif})\b")) for cle, motif in (
     ("capital", r"capital(?: social)?"),
     ("rcs", r"registre du commerce(?: et des societes)?|rcs|registre professionnel"),
     ("forme", r"(?:forme|statut|nature) juridique"),
-    ("adresse", r"domiciliee?(?: e)? a|adresses?(?: postales?)?(?: et (?:du )?siege social)?|siege social|siege"),
+    ("adresse", r"domiciliee?(?: e)? a|^adresses? professionnelles?|adresses?(?: postales?)?(?: et (?:du )?siege social)?|siege social|siege"),
     ("signataire", r"madame (?:ou )?monsieur|monsieur (?:ou )?madame|soussignee?s?(?: e)?|noms? (?:et )?prenoms?|prenoms? (?:et )?noms?|represente(?: e|e)? par|signataire|m (?:ou )?mme|"
                    r"(?:personne )?habilitee? a signer"),
     ("qualite", r"qualites?|fonctions?"),
@@ -174,6 +175,7 @@ _LIAISON = frozenset("""de du des d la le les l et ou a au aux en n no numero nu
     pour compte unite etablissement qui executera prestation prestations candidat individuel membre groupement titulaire contractant soumissionnaire
     entreprise societe operateur activite economique code principal e s je nous immatricule immatriculee immatriculation inscrit inscrite inscription sur un
     renseignements civilite engage personne marche legal representant est concernant identite sous dont""".split())
+_A_VOUS = re.compile(r"\bvotre (?:(entreprise|societe)\b)?")
 _EPELE = re.compile(r"\b(?:s i r e [tn]|r c s|a p e|n a f|t v a)\b")
 _NOMMEE = re.compile(r"^(?:(?:l |la |je |j )?(?:atteste|certifie) que )?(?:representant(?:e)? (?:legale? )?(?:de )?)?(?:de )?(?:l |la |m )?(?:entreprise|societe)$")
 # « Désignation du signataire du marché : …… » sur la page de garde : l'engagement, plus loin, attend le sien
@@ -190,7 +192,9 @@ def _demandees(libelle: str) -> tuple[str, ...]:
     libelle = re.split(r",? à défaut\b", libelle)[0]
     dehors = cr.cle_de(re.sub(r"\([^)]*\)?|\[[^\]]*\]?", " ", libelle))
     dedans = cr.cle_de(" ".join(re.findall(r"\(([^)]*)", libelle)))
+    en_plus = re.match(r"[^(]*\((?:\+|et |avec )([^)]*)", libelle)
     dehors = _EPELE.sub(lambda m: m[0].replace(" ", ""), dehors)                         # « N° S.I.R.E.T. »
+    dehors = _A_VOUS.sub(lambda m: {"entreprise": "l entreprise", "societe": "la societe", None: ""}[m[1]], dehors)     # « Nom de votre entreprise »
     if _L_UN_OU_L_AUTRE.search(dehors) or _D_UN_AUTRE.match(dehors):
         return ("nom_si_societe",)
     if not dehors or len(dehors) > 260 or _PERSONNE.search(dehors) or _SI_DIFFERENTE.search(dedans) and "siege" in dehors and "postale" not in dehors:
@@ -217,6 +221,8 @@ def _demandees(libelle: str) -> tuple[str, ...]:
         cles = [c for c in cles if c not in ("nom_de_famille", "prenom")]
     if "nom" in cles and "signataire" not in cles:
         cles = [c for c in cles if c != "qualite"]
+    if en_plus:                                                                          # « Nom de l'entreprise (+ SIRET) »
+        cles += [c for c in _lire(cr.cle_de(en_plus[1]))[0] if c in ("siret", "siren", "adresse") and c not in cles]
     return tuple(cles)
 
 
@@ -440,6 +446,8 @@ def _a_ecrire(lignes: list[_Ligne], identite: Mapping[str, str], attestation: bo
                 continue
             if cles == ("forme",) and not champ.precis and _suivie_de_cases(champ.paragraphe):     # elle se coche, dessous
                 continue
+            if ligne.cle.startswith("adresse professionnelle") and "nom" not in ecrits:            # celle du signataire ; la société se nomme plus bas
+                continue
             if champ.bloc and any(not c.bloc and set(c.cles) & {"nom", "adresse"} for l in lignes[i + 1:i + 4] for c in l.champs):
                 continue
             demandes |= set(cles)
@@ -554,11 +562,15 @@ def _cocher_le_lot(du_lot, de_tous: list) -> None:
         cases_word.cocher(cases_word.cases(du_lot)[0])
 
 
+_CA_GLOBAL = re.compile(r"chiffres? d affaires? global")
+_QUE_L_UNITE = re.compile(r"[\s.…_]*(?:€|euros?)(?: *H\.?T\.?)?\s*$", re.I)       # « ……… € » : le montant a son unité, qui s'en va avec les points
+
+
 def _chiffre_d_affaires(corps, exercices: str) -> tuple[set[str], set[str]]:
     """« Chiffre d'affaires global | … | … | … » (DC2, F1), une case par exercice : le montant et son année, du plus ancien au plus récent."""
     for tr in islice(corps.iter(_TR), _LIGNES_MAX):
         libelle, *cases = cr._cellules(tr) or [None]
-        if not cases or not cr.cle_de(_ecrit(libelle)).startswith("chiffre d affaires global") or not all(map(_vide, cases)):
+        if not cases or not _CA_GLOBAL.match(cr.cle_de(_ecrit(libelle))) or not all(_vide(tc) or _QUE_L_UNITE.match(_ecrit(tc)) for tc in cases):
             continue
         for tc, montant in zip(cases, filter(None, exercices.split("\n"))):
             place = next(tc.iter(_P))
