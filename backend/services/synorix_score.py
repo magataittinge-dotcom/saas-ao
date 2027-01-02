@@ -41,6 +41,8 @@ _QUAL_KEYWORDS = {
     # « Diagnostic amiante », « lot 1 désamiantage » : le mot seul ne demande aucune qualification.
     "amiante_ss3": SS3,
     # « Amiante SS3 » n'est pas la SS4 : le retrait, et non l'intervention.
+    # Aucun certificat d'État ne l'atteste : « la compétence de dépollution plomb », « son habilitation à intervenir en contexte plomb ».
+    "plomb": re.compile(r"\b(?:competences?|qualifications?|habilitations?|certifi(?:e|cat|cation)s?|formations?)\b[^.;]{0,60}\bplomb\b(?! doux)"),
     "amiante_ss4": re.compile(rf"{SS4.pattern}|^(?!.*(?:{SS3.pattern})).*\b(?:formations?|habilitations?|attestations? de (?:competence|formation))\b[^.;]{{0,40}}\bamiante\b"),
 }
 # Ce que seul un sous-traitant, un cotraitant ou un tiers remettrait n'est pas exigé de l'entreprise.
@@ -48,10 +50,10 @@ _POUR_UN_AUTRE = frozenset({SOUS_TRAITANCE, GROUPEMENT, CAPACITES_TIERS})
 # « Qualibat 2112 ou trois références analogues » : sans le certificat, l'offre se défend autrement.
 _AUTREMENT = re.compile(r"\bequivalen|\btout (?:autre )?moyen|\bou (?:\w+ |d.){0,4}(?:references?|certificats?|attestations?|justificatifs?)\b")
 _QUAL_LABELS = {"qualibat": "Qualibat", "qualifelec": "Qualifelec", "fntp": "FNTP", "rge": "RGE", "caces": "CACES", "amiante_ss3": "Amiante SS3",
-                "amiante_ss4": "Amiante SS4"}
+                "amiante_ss4": "Amiante SS4", "plomb": "Dépollution plomb"}
 
 # Le coffre-fort n'a pas de type pour celles-ci : le nom du fichier, ou la qualification déclarée avec lui, le dit.
-_SANS_TYPE = ("qualifelec", "fntp")
+_SANS_TYPE = ("qualifelec", "fntp", "plomb")
 _AMIANTE = ("amiante_ss3", "amiante_ss4")
 # Les autres que nomme une pièce demandée : « Qualification OPQIBI 1901 », « Certificat Qualipaysage ». « Certificats de qualification
 # professionnelle » n'en nomme aucune.

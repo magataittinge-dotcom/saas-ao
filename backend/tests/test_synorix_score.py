@@ -135,6 +135,8 @@ LES_DEUX = _Req("Personnel habilité amiante sous-section 3 et 4.")
     ([SS4_REQ], "amiante.pdf", "ok", "Amiante SS4", "SS3"),
     ([LES_DEUX], "amiante_ss3_ss4.pdf", "ok", "Amiante SS3, Amiante SS4", "pas encore"),
     ([_Req("Formation à la prévention du risque amiante exigée.")], "amiante.pdf", "ok", "Amiante SS4", "SS3"),
+    ([_Req("Disposer de la compétence de dépollution plomb.")], "urssaf.pdf", "ko", "Dépollution plomb", "Amiante"),      # aucun certificat d'État : son nom le dit
+    ([_Req("Justifier de son habilitation à intervenir en contexte plomb.")], "Attestation_formation_plomb.pdf", "ok", "Dépollution plomb", "Amiante"),
     ([_Req("Voir la sous-section 3.2 du CCTP.")], "amiante.pdf", "ok", "Aucune qualification", "SS3"),
 ])
 def test_l_amiante_se_dit_par_sa_sous_section(demandes, fichier, statut, dit, tu):
@@ -309,3 +311,9 @@ def test_le_certificat_d_entretien_n_est_pas_celui_de_creation():
 def test_un_certificat_sans_intitule_ne_nomme_rien(nom):
     dit = _comp(_build(reqs=[_certificat(nom)], vault=[_VaultDoc("urssaf")]), "qualifications")
     assert dit["explication"] == "Le dossier demande vos certificats de qualification, sans en nommer un en particulier."
+
+
+@pytest.mark.parametrize("texte", ["Solins en plomb doux, conformes à la certification du fabricant.", "Éliminer les déchets de plomb dans une filière habilitée.",
+                                   "Attestation de compétence du soudeur ; plomb fourni par l'entreprise."])
+def test_le_plomb_d_un_ouvrage_ne_demande_aucune_competence(texte):
+    assert "plomb" not in _comp(_build(reqs=[_Req(texte)], vault=[_VaultDoc("urssaf")]), "qualifications")["explication"].lower()
