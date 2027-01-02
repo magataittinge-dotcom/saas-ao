@@ -158,7 +158,7 @@ def _ligne(lid: str, label: str, valeur: str, explication: str,
 
 
 # « demeurent fermes pendant la première année d'exécution », « fermes les douze premiers mois »
-_FERMES_UN_AN = re.compile(r"\bfermes?\b[^.;]{0,60}?\b(?:premiere (?:annee|periode)|(?:12|douze) premiers mois|periode initiale)\b")
+_FERMES_UN_AN = re.compile(r"\bfermes?\b[^.;]{0,60}?\b(?:(?:premiere|1 ?e?re) (?:annee|periode)|(?:12|douze) premiers mois|periode initiale)\b")
 _A_DEMANDER = re.compile(
     r"\brevis(?:ion|ee?s?|er)\b[^.;]{0,80}?\b(?:a l['’]initiative|(?:sur|a la) (?:simple )?demande (?:ecrite |expresse )*) ?(?:du|par le) (?:titulaire|prestataire|cocontractant)"
     r"|\ble (?:titulaire|prestataire|cocontractant) (?:\w+ ){0,4}?(?:demande|proposition) (?:\w+ ){0,2}?de revision")
@@ -178,7 +178,7 @@ def _dire_le_prix(prix: prix_du_marche.Prix, contrat: list[str]) -> tuple[str, s
         explication += f" Le contrat limite la hausse à {m[1] or m[2]} %."
     if prix.index_du_lot:
         seul = len(prix.index_du_lot) == 1
-        explication += f" Votre lot suit {'l’index' if seul else 'les index'} {enumerer(prix.index_du_lot)}{'' if seul else ', dans les proportions que la clause donne'}."
+        explication += f" Votre lot suit {'l’index' if seul else 'les index'} {enumerer(prix.index_du_lot)}."
     if prix.autres_index:
         explication += (f" Certains prix suivent {'un autre index' if len(prix.autres_index) == 1 else 'd’autres index'} "
                         f"({', '.join(prix.autres_index)}) : la clause dit lesquels. La formule ci-dessous vaut pour tous les autres.")
@@ -274,15 +274,18 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List, lot: Optional[str
 
     # ── Pénalités de retard ───────────────────────────────────────────────────
     lues = penalites.du_dossier(docs, infos.get("penalites_retard"))
-    retard = infos.get("penalites_retard") or lues.retard
+    dite = infos.get("penalites_retard")
+    repris = sum(re.search(rf"(?<!\d){montant.replace(' ', '[ .]?')}(?!\d)", dite or "") is not None for montant in lues.bareme)
+    du_bareme = bool(lues.bareme) and repris < 2       # « P = V x R / 1000 » en reprend un par hasard
+    retard = lues.retard if du_bareme or not dite else penalites.en_clair(dite)
     if retard:
         plafond = f", plafonnées à {lues.plafond} du montant" if lues.plafond else ", sans plafond" if lues.sans_plafond else ""
         if lues.majoree and not re.search(r"au[- ]del[àa]|major", retard, re.IGNORECASE):
             retard += f", puis {lues.majoree}"
         lignes.append(_ligne(
             "penalites", "Pénalités de retard", retard if penalites.dit_son_plafond(retard) else retard + plafond,
-            "Montant retenu automatiquement par jour de dépassement du délai "
-            "contractuel.",
+            "Montant retenu automatiquement par jour de dépassement du délai contractuel."
+            + (f" Le dossier écrit aussi la formule {lues.formule} : demandez à l'acheteur laquelle s'applique." if du_bareme and lues.formule else ""),
             additifs.source(infos, "penalites_retard") or lues.source or lues.source_du_plafond,
         ))
 

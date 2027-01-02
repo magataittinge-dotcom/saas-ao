@@ -83,6 +83,36 @@ def test_retenue_garantie_with_caution(lignes):
     assert "caution" in ligne["explication"].lower() or "garantie" in ligne["explication"].lower()
 
 
+BAREME = ("Variation des prix : révisables. Pénalités de retard P = V x R / 1000\n\n8.1 Pénalités\nPénalité pour retard. Le titulaire subit, par jour de retard, une "
+          "pénalité calculée selon le barème suivant :\nMontant initial du marché / Montant de la pénalité par jour\n  • Jusqu'à 49 999,99 € = 150 €\n"
+          "  • 50 000.00 € à 199 999.99 € = 300 €\n  • 200 000.00 € et plus = 1 000 €\nPour non-respect du tri, une pénalité de 90 euros par jour de retard.\n")
+
+
+@pytest.mark.parametrize("dite", [None, "P = V x R / 1000", "90 € par jour"])
+def test_le_bareme_des_penalites_l_emporte_et_la_formule_qui_le_contredit_se_dit(dite):
+    ligne = _dite(BAREME, "penalites", **({"penalites_retard": dite} if dite else {}))
+    assert ligne["valeur"] == "De 150 € à 1 000 € par jour, selon le montant du marché"
+    assert ligne["explication"].endswith("Le dossier écrit aussi la formule P = V x R / 1000 : demandez à l'acheteur laquelle s'applique.")
+    assert "Jusqu'à 49 999,99" in ligne["source"]["excerpt"]
+
+
+def test_le_bareme_que_l_analyse_a_releve_reste_dans_ses_mots():
+    dite = "150 €/jour (marché < 50 000 €), 300 € jusqu'à 200 000 €, 1 000 € au-delà"
+    ligne = _dite(BAREME, "penalites", penalites_retard=dite)
+    assert ligne["valeur"] == dite and "formule" not in ligne["explication"]
+
+
+@pytest.mark.parametrize("avant, apres", [
+    ("Jusqu'à 49 999,99 € = 150 €", ""),                                       # deux rangées ne font pas un barème
+    ("= 150 €", "= 400 €"),                                                    # ni des montants qui montent puis descendent
+    ("par jour", "par constat"),
+])
+def test_sans_bareme_certain_la_formule_se_dit_en_clair(avant, apres):
+    texte = BAREME.replace(avant, apres).split("Pour non-respect")[0].replace("de retard, une pénalité", "de retard une pénalité")
+    ligne = _dite(texte if avant != "par jour" else texte.replace("retard.", "chantier."), "penalites", penalites_retard="P = V x R / 1000")
+    assert ligne["valeur"] == "1/1 000 du montant des travaux en retard, par jour"
+
+
 def _dite(texte: str, id_: str, **infos) -> dict:
     from services.tresorerie import build_tresorerie
     return _by_id(build_tresorerie(infos, [_Doc("CCAP.pdf", "ccap", texte)]), id_)

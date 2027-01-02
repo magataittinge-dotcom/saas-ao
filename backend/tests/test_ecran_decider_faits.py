@@ -291,11 +291,30 @@ def test_l_index_du_lot_ne_se_devine_pas():
     assert index(INDEX_PAR_LOT.replace("\n6\n", "\n17\n"), "lot17") == ()                            # un numéro de page seul sur sa ligne
 
 
+LISTE_PAR_LOT = ("Les prix portés au B.P.U. de l'accord-cadre sont fermes durant la 1ère année d'exécution. Ils seront révisés à la date anniversaire "
+                 "par application de la formule suivante :\n          C(n) = In/Io\nLa liste des index utilisés est la suivante :\n   ▪  Lot 1 - Enduits\n\n"
+                 "  Code index      Libellé de l'index\nBT01     Tous corps d'état\nBT50     Rénovation des façades\n\n   ▪  Lot 2 - Couvertures\n\n"
+                 "  Code index      Libellé de l'index\nBT30     Couverture en zinc\nBT16b    Charpente\n\nLe calcul est fait par l'acheteur.\n"
+                 "Les prix du marché subséquent sont révisables.\nP = Po x [(indexM1/indexM0)]\n")
+
+
+def test_la_liste_des_index_sous_le_nom_de_chaque_lot():
+    def lu(texte=LISTE_PAR_LOT, lot="lot1"):
+        return prix_du_marche.du_dossier([_piece(texte)], lot)
+    assert (lu().formule, lu().index_du_lot) == ("C(n) = In/Io", ("BT01", "BT50"))                     # celle de l'accord-cadre, pas des contrats à venir
+    assert lu(lot="lot2").index_du_lot == ("BT30", "BT16b")
+    assert lu(lot="lot3").index_du_lot == ()
+    assert lu(LISTE_PAR_LOT.replace("Lot 2 - Couvertures", "Lot 1 - Couvertures")).index_du_lot == ()  # une seule liste nommée, deux fois
+    dit = next(li for li in build_tresorerie({}, [_piece(LISTE_PAR_LOT)], lot="lot1") if li["id"] == "revision_prix")
+    assert dit["valeur"] == "Prix fermes la première année, puis révisables"
+    assert dit["explication"].endswith("Votre lot suit les index BT01 et BT50.")
+
+
 def test_le_lot_lit_l_index_que_suit_son_prix():
     def dit(lot):
         return next(li for li in build_tresorerie({}, [_piece(INDEX_PAR_LOT)], lot=lot) if li["id"] == "revision_prix")["explication"]
     assert dit("lot7").endswith("Votre lot suit l’index BT46.")
-    assert dit("lot5").endswith("Votre lot suit les index BT38, BT40 et BT41, dans les proportions que la clause donne.")
+    assert dit("lot5").endswith("Votre lot suit les index BT38, BT40 et BT41.")
     assert "Votre lot" not in dit("lot1")
 
 
