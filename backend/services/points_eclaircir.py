@@ -25,6 +25,7 @@ from typing import Collection, Iterable, Optional
 from models.project import TYPE_CCP, TYPE_REUNIES
 from services import allotissement, remise, validite_offres, visite
 from services.accords import jour_en_lettres
+from services.lots_cites import intitule
 from services.options_cochees import consigne
 from services.piece_scannee import MARQUE, avis
 from services.texte_libre import abreger
@@ -316,14 +317,19 @@ def _de_la_validite(pieces: Collection) -> list[dict]:
 
 def _de_la_visite(pieces: Collection, lots: Collection[str]) -> list[dict]:
     """Une pièce exige la visite avant l'offre, le règlement non."""
-    d_autres = bool(lots) and all(visite.pour_d_autres_lots(pieces, lot) for lot in lots)
-    _, _, exigence, reglement = visite.du_dossier(pieces, au_reglement_seul=d_autres)
-    if reglement is None:
+    concernes = [lot for lot in lots if not visite.pour_d_autres_lots(pieces, lot)]
+    dossiers = [visite.du_dossier(pieces, lot=lot) for lot in concernes] if lots else [visite.du_dossier(pieces)]
+    dossier = next((d for d in dossiers if d.reglement), None)
+    if dossier is None:
         return []
+    exigence, reglement = dossier.source, dossier.reglement
     piece = abreger(PurePath(exigence["document"]).stem, 120)
+    dit = _VISITE_AU_REGLEMENT[reglement.dit]
+    if reglement.exigee_pour:
+        dit = f"Le règlement n'exige la visite du site que pour le{'s' * (len(reglement.exigee_pour) > 1)} {intitule(f'Lot {n}' for n in reglement.exigee_pour).lower()}"
     return [{
-        "question": f"{_VISITE_AU_REGLEMENT[reglement.dit]}, alors que la pièce « {piece} » l'exige avant la remise de l'offre : pourriez-vous préciser "
-                    "si elle est obligatoire et comment la faire attester ?",
+        "question": f"{dit}, alors que la pièce « {piece} » l'exige avant la remise de l'offre : pourriez-vous préciser "
+                    f"si elle est obligatoire{' pour les autres lots' if reglement.exigee_pour else ''} et comment la faire attester ?",
         "pourquoi": "Une visite obligatoire que l'entreprise n'a pas faite peut faire écarter son offre.",
         "source_document": reglement.source["document"], "source_page": None, "extrait": reglement.source["excerpt"],
     }]

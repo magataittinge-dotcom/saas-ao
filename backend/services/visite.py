@@ -93,7 +93,7 @@ _DEPUIS = re.compile(rf"\b(?:du|entre\s+le|a\s+partir\s+du|depuis\s+le)\s+{_JOUR
 _A_COMPTER_DE = re.compile(rf"\b(?:apres|depuis|a\s+partir\s+d|a\s+compter\s+d)(?:\s+l)?[eu]\s+{_SEMAINE}$")          # « aucune visite après le 15 » : le 15 reste possible
 _ET_LES = re.compile(rf"(?<![\d./])((?:{_SEMAINE}\d\d?(?:\s?er)?\s*(?:,|/|\bet\b|\bou\b)\s*(?:(?:et|ou)\s+)?(?:les?\s+)?)+){_SEMAINE}$")
 _AU_PLUS_TARD = re.compile(r"\b(?:avant|plus\s+tard|jusqu.au|limite|a\s+partir\s+du|a\s+compter\s+du)\b[^.;:]{0,20}$")     # une limite n'est pas un rendez-vous
-_LIGNE_DE_JOUR = re.compile(rf"[^\S\n]*\n\s*(?:(?:[>•·▪➢*–-]|o(?=\s))\s*)?(?:(?:et|ou)\s+)?(?:les?\s+)?{_SEMAINE}")      # « > Le mardi », avant « 19 janvier »
+_LIGNE_DE_JOUR = re.compile(rf"[^\S\n]*\n\s*(?:(?:[>•·▪➢*–-]|o(?=\s))\s*)?(?:(?:et|ou)\s+)?(?:(?:les?|au)\s+)?{_SEMAINE}")      # « > Le mardi », avant « 19 janvier »
 # Après un jour, l'heure du rendez-vous et celles qui la suivent.
 _AVANT_L_HEURE = re.compile(r"[\s,;:(–-]{0,4}(?:(?P<partir>a\s+partir\s+de\s+|des\s+)|a\s+|de\s+|entre\s+)?")
 # « 9 h - 12 h » est une plage ; un tiret à la ligne ouvre le créneau suivant
@@ -349,9 +349,11 @@ def _sans(dite: str) -> bool:
 
 
 class Reglement(NamedTuple):
-    """Ce que le règlement écrit de la visite qu'une autre pièce impose : « conseillée », « facultative » ou « aucune »."""
+    """Ce que le règlement écrit de la visite qu'une autre pièce impose : « conseillée », « facultative » ou « aucune ». `exigee_pour` : les seuls
+    lots pour qui il l'exige."""
     dit: str
     source: dict
+    exigee_pour: tuple[str, ...] = ()
 
 
 class Dossier(NamedTuple):
@@ -374,14 +376,16 @@ def conseillee(lue: Visite) -> bool:
     return lue.statut == "facultative" and bool(_CONSEILLEE.search(lue.phrase))
 
 
-def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None, au_reglement_seul: bool = False) -> Dossier:
+def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None, au_reglement_seul: bool = False, lot: Optional[str] = None) -> Dossier:
     """Ce que le dossier dit de la visite, son jour (`jour` s'il est déjà connu et que le texte le dit, dans son année), et sa source, écrite
     comme celle d'un champ critique : le passage du jour, sinon la phrase. Le règlement parle d'abord (de deux, le plus récent), sauf si une autre pièce exige la visite et
     pas lui : la source est alors ce qui l'exige, et `reglement` ce qu'il en écrit, s'il l'écrit. `au_reglement_seul` : les autres pièces ne
-    l'exigent que d'autres lots (`pour_d_autres_lots`)."""
+    l'exigent que d'autres lots (`pour_d_autres_lots`). `lot` : un règlement qui ne l'exige que pour d'autres ne l'exige pas de lui."""
     pieces = recentes_d_abord(pieces)
     au_reglement = _lues(pieces, types_portant("rc"), True)
-    exigee = [] if au_reglement_seul or any(lue.statut == "obligatoire" for lue, *_ in au_reglement) else _lues(pieces, types_portant("ccap", "cctp", TYPE_AE), False)
+    ailleurs = None if au_reglement_seul else pour_d_autres_lots([p for p in pieces if p.type in types_portant("rc")], lot)
+    au_reglement_suffit = au_reglement_seul or not ailleurs and any(lue.statut == "obligatoire" for lue, *_ in au_reglement)
+    exigee = [] if au_reglement_suffit else _lues(pieces, types_portant("ccap", "cctp", TYPE_AE), False)
     if not (lues := exigee or au_reglement):
         return Dossier()
     dits = [(j, debut, fin, nom, texte) for _, nom, texte in au_reglement + exigee for j, debut, fin in jours(texte, remise)
@@ -390,6 +394,9 @@ def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional
     lu = dits[0][0] if dits else None
     if not (exigee and au_reglement):
         return Dossier(lue, lu, _source(*dits[0][3:], *dits[0][1:3]) if dits else _source(nom, texte, lue.debut, lue.fin))
+    if ailleurs:
+        return Dossier(lue, lu, _source(nom, texte, lue.debut, lue.fin),
+                       Reglement("conseillée" if ailleurs.conseillee else "facultative", ailleurs.source, tuple(ailleurs.lots)))
     rc, nom_rc, texte_rc = max(au_reglement, key=lambda l: l[0].net)
     dit = "aucune" if rc.statut == "aucune" else "conseillée" if conseillee(rc) else "facultative"
     return Dossier(lue, lu, _source(nom, texte, lue.debut, lue.fin),
@@ -409,7 +416,9 @@ class Reponse(NamedTuple):
 
 _LOTS_SUIVANTS, _AUTRES_LOTS = re.compile(r"\blots?(?:\s+suivants?\b|(?=\s*:?\s*$))"), re.compile(r"\bautres\s+lots\b")
 _LIGNES_D_UNE_LISTE, _LIGNES_D_UN_BAS_DE_PAGE = 80, 5
-_LIGNE_DE_LOT = re.compile(r"[^\w\n]{0,8}lots?(?![^\W\d_])[^\n]*", re.I)
+_CONSEIL = r"\b(?:conseill|recommand|preconis|souhait)"
+_AUX_AUTRES, _SOUS_LA_LISTE = re.compile(rf"{_CONSEIL}[^.;:]{{0,60}}\bautres\s+lots\b|\bautres\s+lots\b[^.;:]{{0,80}}{_CONSEIL}", re.I), 1500
+_LIGNE_DE_LOT, _UN_MOT = re.compile(r"[^\w\n]{0,8}lots?(?![^\W\d_])[^\n]*", re.I), re.compile(r"\w")      # une puce restée seule ne finit pas la liste
 _ENTRE_EN_COMPTE = re.compile(r"\b(?:note|notation|notee?s?|criteres?|jugement|analyse|classement|appreciation)\b")
 _SANS_EFFET = re.compile(r"\b(?:sans|aucune?|pas|ni|n')\b[^.;:]{0,40}\b(?:note|notation|notee?s?|criteres?|jugement|analyse|classement|appreciation|incidence|impact)\b")
 # « La visite est très fortement recommandée », « Les visites ne sont pas obligatoires » ; ni « lors de la visite, … », ni une question.
@@ -443,7 +452,7 @@ def _ses_lots(texte: str, lue: Visite) -> Optional[set[str]]:
     lots: set[str] = set()
     debut = lue.debut - len(lue.avant) + suivants.end()
     for ligne in texte[debut:].split("\n")[1:]:
-        if ligne.strip() and not _LIGNE_DE_LOT.match(ligne):
+        if _UN_MOT.search(ligne) and not _LIGNE_DE_LOT.match(ligne):
             break
         lots.update(lots_cites(ligne)[:1])
     return lots or set(lots_cites(phrase)) or None
@@ -456,16 +465,18 @@ def _lots_au_dessus(texte: str, lue: Visite) -> set[str]:
         return set()
     lots: set[str] = set()
     for ligne in reversed(texte[:lue.debut - len(lue.avant)].split("\n")[-_LIGNES_D_UNE_LISTE:]):
-        if ligne.strip() and not _LIGNE_DE_LOT.match(ligne):
+        if _UN_MOT.search(ligne) and not _LIGNE_DE_LOT.match(ligne):
             break
         lots.update(lots_cites(ligne)[:1])
     return lots
 
 
 class AutresLots(NamedTuple):
-    """« Il est obligatoire de faire une visite des lieux pour les lots : LOT 01, LOT 02… » : ceux-là, et la phrase qui les dit."""
+    """« Il est obligatoire de faire une visite des lieux pour les lots : LOT 01, LOT 02… » : ceux-là, et la phrase qui les dit. `conseillee` :
+    « … et fortement recommandée pour les autres lots », sous la liste."""
     lots: list[str]
     source: dict
+    conseillee: bool = False
 
 
 def pour_d_autres_lots(pieces: Collection, lot: Optional[str]) -> Optional[AutresLots]:
@@ -480,7 +491,8 @@ def pour_d_autres_lots(pieces: Collection, lot: Optional[str]) -> Optional[Autre
         return None
     phrase, piece, _ = exigences[0]
     return AutresLots(sorted(set().union(*(lots for *_, lots in exigences)), key=lambda n: (int(n.rstrip(ascii_lowercase)), n)),
-                      _source(piece.file_name, piece.extracted_text, phrase.debut, phrase.fin))
+                      _source(piece.file_name, piece.extracted_text, phrase.debut, phrase.fin),
+                      any(_AUX_AUTRES.search(_strip_accents(p.extracted_text[v.debut:v.debut + _SOUS_LA_LISTE])) for v, p, _ in exigences))
 
 
 def _exigences(pieces: Collection, porteuses: Collection, reglement: bool) -> list[tuple[Visite, object, Optional[set[str]]]]:
@@ -499,7 +511,7 @@ def _lots_enumeres(texte: str, lue: Visite) -> Optional[set[str]]:
     for ligne in texte[lue.debut - len(lue.avant) + suivants.end():].split("\n")[1:_LIGNES_D_UNE_LISTE]:
         if _LIGNE_DE_LOT.match(ligne):
             lots, silence = lots | set(lots_cites(ligne)[:1]), 0
-        elif ligne.strip():
+        elif _UN_MOT.search(ligne):
             silence += 1
         if silence > _LIGNES_D_UN_BAS_DE_PAGE:
             break
