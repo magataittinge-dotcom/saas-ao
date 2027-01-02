@@ -342,7 +342,47 @@ def test_la_puce_vide_qui_finissait_la_liste_de_l_acheteur_ne_reste_pas_sous_la_
     assert [p.text for p in ecrit.paragraphs if p._p.pPr is not None and p._p.pPr.numPr is not None and not p.text.strip()] == []
 
 
+def test_un_grand_titre_lie_aux_proprietes_du_fichier_reste_celui_de_l_acheteur():
+    """Ville : deux grands titres étaient dans les champs « Titre » et « Objet » ; les nôtres s'écrivaient à leur place, en-têtes compris."""
+    lien = f'<w:dataBinding {nsdecls("w")} w:xpath="/ns1:coreProperties[1]/ns0:%s[1]" w:storeItemID="{{6C3C8BC8-F283-45AE-878A-BAB7291924A1}}"/>'
+    page = f'<w:dataBinding {nsdecls("w")} w:xpath="/ns0:CoverPageProperties[1]/ns0:Abstract[1]" w:storeItemID="{{55AF091B-3C7A-41E3-B477-F2FDAA23CFDA}}"/>'
+
+    def lier(doc):
+        en_champs_word(doc)
+        (titre,) = [x for x in doc.element.body.iter(qn("w:sdt")) if "ENVIRONNEMENTALE" in "".join(t.text for t in x.iter(qn("w:t")))]
+        en_tete = doc.sections[0].header
+        en_tete.paragraphs[0].text = "VALEUR ENVIRONNEMENTALE"
+        for ou, ou_lie in ((titre, "subject"), (en_tete._element, "title")):
+            if ou is not titre:
+                champ = parse_xml(f'<w:sdt {nsdecls("w")}><w:sdtPr/><w:sdtContent/></w:sdt>')
+                p = ou[0]
+                p.addprevious(champ)
+                champ[1].append(p)
+                ou = champ
+            ou.find(qn("w:sdtPr")).append(parse_xml(lien % ou_lie))
+        doc.element.body.find(f".//{qn('w:sdtPr')}").append(parse_xml(page))
+    fichier = cadre(*CADRE_A_CHAMPS, preparer=lier)
+    (liste,) = listes_du_memoire([{"texte": texte_docx(fichier), "source": {}, "cadre": True}])
+    ecrit = Document(io.BytesIO(remplir(fichier, memoire_pour(liste), libelles={p["id"]: p["libelle"] for p in liste["parties"]})))
+    restes = [x.get(qn("w:xpath")) for ou in (ecrit.element, ecrit.sections[0].header._element) for x in ou.iter(qn("w:dataBinding"))]
+    assert restes == ["/ns0:CoverPageProperties[1]/ns0:Abstract[1]"] and ecrit.core_properties.author == NOM
+
+
 # ── Se nommer ─────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("consigne, dit", [
+    ("Insérer le nom de l'Entreprise", NOM), ("Indiquer ici la raison sociale du candidat", NOM),
+    ("Insérer le nom de la personne à joindre", "Insérer le nom de la personne à joindre")])
+def test_la_consigne_qui_attend_le_nom_sur_la_couverture_lui_laisse_la_place(consigne, dit):
+    def en_champ(doc):
+        doc.paragraphs[1].runs[0].text = INVITE
+        en_champs_word(doc)
+        next(t for t in doc.element.body.iter(qn("w:t")) if t.text == INVITE).text = consigne
+    ecrit = Document(io.BytesIO(remplir(cadre("CADRE DE MÉMOIRE", "x", UN, [("",)], DEUX, [("",)], preparer=en_champ))))
+    textes = ["".join(t.text for t in p.iter(qn("w:t"))) for p in ecrit.element.body.iter(qn("w:p"))]
+    assert dit in textes and any(t.startswith("Candidat") for t in textes) == (dit != NOM)
+    assert (next(ecrit.element.body.iter(qn("w:showingPlcHdr")), None) is None) == (dit == NOM)
+
 
 @pytest.mark.parametrize("libelle, dit", [
     ("REPRESENTANT", True), ("Représentant légal", True), ("Nom du représentant", True), ("Nom et qualité du représentant de l'entreprise", True),

@@ -154,6 +154,7 @@ def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], 
         _ecrire(greffe, place, map_image, map_caption)
     _resserrer(lignes, reperes, {id(p.el) for p in places})
     _tenir_sur_sa_page(lignes, reperes, en_haut)
+    _detacher_des_proprietes(cible)
     _oublier_les_proprietes(cible)
     exporteur.poser_proprietes(cible, titre, lot, org_name)
     marquer_word(cible)
@@ -745,6 +746,9 @@ CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?
 # « Identification du candidat », puis « Nom : » : celui de l'entreprise, et non d'une personne
 _IDENTITE = re.compile(r"(?:\w+ )?(?:identification|identite|coordonnees|presentation) (?:du |de l |de la )?(?:candidat|entreprise|societe|soumissionnaire)$")
 _NOM_SEUL = ("nom", re.compile(r"nom$"))
+# « Insérer le nom de l'Entreprise », en grand sur la couverture : la consigne laisse sa place au nom
+_NOM_A_INSERER = re.compile(r"(?:a )?(?:inserer|indiquer|saisir|renseigner|inscrire|mentionner|preciser) (?:ici )?(?:le |la |votre )?(?:nom|raison sociale|denomination)(?: sociale)?"
+                            r" (?:du |de l |de la |de votre )(?:candidat|entreprise|societe|soumissionnaire)(?: candidate?| soumissionnaire)?(?: ici)?$")
 
 
 def champs_du_lot(lot: str | None) -> dict[str, str]:
@@ -769,6 +773,11 @@ def _se_nommer(lignes: list[_Ligne], debut: int, candidat: Sequence[tuple[str, s
         dessus = " ".join(filter(None, ligne.cles)) or dessus
         if i >= debut and ecrit not in en_tete:
             continue
+        if valeurs.get("nom") and ligne.tableau is None and _NOM_A_INSERER.match(cle_de(ecrit)):
+            _remplacer(ligne.el, 0, len(ecrit), valeurs["nom"])
+            _n_est_plus_une_invite(ligne.el)
+            nomme = True
+            continue
         cles = (*ligne.cles, *(ligne.debuts if places_a_remplir(ecrit) else ()))        # « Entreprise : [À compléter] (en capitales) »
         for champ, motif in (_NOM_SEUL, *CHAMPS) if _IDENTITE.match(au_dessus) else CHAMPS:
             valeur = valeurs.get(champ)
@@ -780,6 +789,13 @@ def _se_nommer(lignes: list[_Ligne], debut: int, candidat: Sequence[tuple[str, s
                 if champ == "nom" and ligne.tableau is None:
                     _dire_ou(lignes[i + 1:debut], valeurs)
     return nomme
+
+
+def _n_est_plus_une_invite(p) -> None:
+    """Word effacerait le nom au premier clic s'il le prenait encore pour l'invite de son champ."""
+    for champ in chain(p.iterancestors(qn("w:sdt")), p.iter(qn("w:sdt"))):
+        for el in champ.findall(f"{qn('w:sdtPr')}/{qn('w:showingPlcHdr')}"):
+            el.getparent().remove(el)
 
 
 def _dire_ou(suivantes: list[_Ligne], valeurs: Mapping[str, str]) -> None:
@@ -1112,6 +1128,14 @@ def _sans_en_tete_repete(cellule) -> None:
     rangées d'après au bas de la page (`tests/test_tableaux_dans_le_pdf.py`)."""
     for en_tete in list(cellule.iter(qn("w:tblHeader"))):
         en_tete.getparent().remove(en_tete)
+
+
+def _detacher_des_proprietes(doc) -> None:
+    """Un grand titre de l'acheteur écrit dans le champ « Titre » ou « Objet » du fichier : Word y remettrait les nôtres (vu : « PERFORMANCES
+    ENVIRONNEMENTALES » devenu « Lot 01 », sur sa page et dans l'en-tête des suivantes)."""
+    for partie in (doc.part, *(rel.target_part for rel in doc.part.rels.values() if rel.reltype in (RT.HEADER, RT.FOOTER))):
+        for lien in [x for x in partie.element.iter(qn("w:dataBinding")) if "coreProperties" in (x.get(qn("w:xpath")) or "")]:
+            lien.getparent().remove(lien)
 
 
 def _oublier_les_proprietes(doc) -> None:
