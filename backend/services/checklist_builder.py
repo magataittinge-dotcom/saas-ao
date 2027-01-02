@@ -52,7 +52,7 @@ from services.critical_fields import champs_ranges
 from services.dpgf_ouvrages import est_tableur, norm
 from services.equipe_dossier import PROFESSIONNELLE, habilitations_citees
 from services.exigences_du_lot import du_lot
-from services.formulaires_acheteur import DEBUT_LU, avec_ceux_qui_se_disent, avec_les_formulaires, donne_sa_declaration, pages_en_annexe
+from services.formulaires_acheteur import DEBUT_LU, avec_ceux_qui_se_disent, avec_les_formulaires, avec_leur_titre, donne_sa_candidature, donne_sa_declaration, pages_en_annexe
 from services.journaux import motif
 from services.lots_cites import en_tete
 from services.notes_remises import EXTRAIT
@@ -452,7 +452,8 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     cadres_lus = pieces_recues(db, project_id, ProjectDocument.file_name, ProjectDocument.related_lots, ProjectDocument.extracted_text).filter(
         ProjectDocument.type == CADRE).order_by(ProjectDocument.id).all()
     a_joindre = annexes_du_cadre.exigences_du_cadre(cadres_lus, lots, perimetre["lots_du_rc"])
-    plan = plan_checklist([*_selon_les_heures(_par_lot_vise(rows, lots, lots_detectes), lots, analyses), *a_joindre], declaration_a_remplir=donne_sa_declaration(propres))
+    plan = plan_checklist([*_selon_les_heures(_par_lot_vise(rows, lots, lots_detectes), lots, analyses), *a_joindre], declaration_a_remplir=donne_sa_declaration(propres),
+                          candidature_a_remplir=donne_sa_candidature(propres))
     reglements = [nom for (nom,) in pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc"))).with_entities(ProjectDocument.file_name)]
     lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre, reglements=reglements)
     lignes = _avec_les_annexes_de_l_acte(db, project_id, lignes)
@@ -460,7 +461,9 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     lignes = avec_les_cadres(lignes, [c for c in cadres if est_tableur(c.file_name)], rows, **perimetre)
     lignes = avec_les_formulaires(lignes, [*(c for c in cadres if not est_tableur(c.file_name)), *propres],
                                   lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
-    lignes = avec_ceux_qui_se_disent(lignes, _avec_leur_debut(db, propres), lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
+    debuts = _avec_leur_debut(db, propres)
+    lignes = avec_leur_titre(lignes, debuts, lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
+    lignes = avec_ceux_qui_se_disent(lignes, debuts, lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"])
     lignes = _avec_les_annexes_du_reglement(db, project_id, lignes)
     lignes = [l if l.trame_id else replace(l, label=l.devis) if l.devis else replace(l, label=f"{l.label}{OU_DEVIS}") if l.devis_accepte else l for l in lignes]
     lus = [champs] if (champs := champs_ranges(analyses, lot_ouvert)) else (analyses or {}).values()

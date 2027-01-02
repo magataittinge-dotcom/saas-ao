@@ -208,6 +208,8 @@ def test_le_reglement_les_veut_tous_et_l_un_se_veut_signe(client, ao, test_org, 
     ("CCAP.pdf", "C.C.A.P.\nLa signature du candidat vaut acceptation de l'acte d'engagement", False),
     ("CCAP.pdf", "C.C.A.P.\n" + "Les prix sont fermes. " * 100 + "Le devis signé vaut acte d'engagement.", False),
     ("CCAP.pdf", "C.C.A.P.\n" + "Sommaire. " * 200 + "Le présent document qui, signé par l’Acheteur1 et le titulaire, vaut acte\nd'engagement et CCAP.", True),
+    ("CONTRAT_LOT10.docx", "CONTRAT\n" + "Sommaire. " * 200 + "Le contrat comprend :\n1. Ce contrat (valant acte d’engagement et CCAP) et ses annexes", True),
+    ("CONTRAT_LOT10.docx", "CONTRAT\n" + "Sommaire. " * 200 + "Ce contrat est complété par l'ATTRI1. Elle vaut acte d'engagement.", False),
     ("CCAP.pdf", "C.C.A.P.\n" + "Sommaire. " * 200 + "Le présent document complète le RC. L'ATTRI1 vaut acte d'engagement.", False),
 ])
 def test_un_ccap_dit_quand_il_vaut_acte_d_engagement(nom, texte, attendu):

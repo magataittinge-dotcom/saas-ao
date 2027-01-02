@@ -75,6 +75,11 @@ def donne_sa_declaration(fichiers: list) -> bool:
     return any(_HONNEUR.search(_nom_lu(p.file_name)) for p in fichiers)
 
 
+def donne_sa_candidature(fichiers: list) -> bool:
+    """« 2-0_FORMULAIRE DE CANDIDATURE.docx » : il l'a écrit lui-même, à la place du DC1 et du DC2."""
+    return any(DE_L_ACHETEUR.search(_nom_lu(p.file_name)) for p in fichiers)
+
+
 def _nom_lu(fichier: str) -> str:
     return re.sub(r"[_\s-]+", " ", sans_accents(PurePath(fichier).stem).lower())
 
@@ -115,7 +120,7 @@ DEBUT_LU = 400                  # le titre et ce qui le suit
 def _titre_a_remplir(texte: str | None) -> tuple[str, str] | None:
     """Le nom de ce formulaire et la ligne qui le dit : « LISTE DES PROPOSITIONS DU SOUMISSIONNAIRE (à remplir obligatoirement) ». Lu dans ses
     trois premières lignes écrites : plus bas, c'est la consigne d'une case."""
-    for ligne in [l.strip() for l in (texte or "").splitlines() if re.search(r"\w", l)][:3]:
+    for ligne in _premieres_lignes(texte):
         plate = sans_accents(ligne).lower()
         if len(plate) != len(ligne) or len(ligne) > 160 or not (dit := _OBLIGATOIRE.search(plate)) or _PLUS_TARD.search(plate):
             continue
@@ -123,6 +128,25 @@ def _titre_a_remplir(texte: str | None) -> tuple[str, str] | None:
         if len(_mots(titre)) >= 2:
             return (titre[0] + titre[1:].lower() if titre.isupper() else titre), ligne
     return None
+
+
+def _premieres_lignes(texte: str | None) -> list[str]:
+    return [l.strip() for l in (texte or "").splitlines() if re.search(r"\w", l)][:3]
+
+
+def avec_leur_titre(lignes: list[ChecklistLine], fichiers: list, *, lot_ouvert: str | None, lots_du_rc: list[str]) -> list[ChecklistLine]:
+    """Les lignes, celles qu'aucun nom de fichier n'a servies avec le formulaire qui en porte le nom en titre : « 2-2_ATTESTATION_SALARIES.docx »,
+    « LISTE NOMINATIVE DES SALARIÉS ÉTRANGERS SOUMIS À AUTORISATION ». Tous ses mots, trois au moins, et un seul fichier ; sinon rien.
+    `fichiers` : des (pièce, début de son texte)."""
+    textes, pris = {p.id: texte for p, texte in fichiers}, {l.trame_id for l in lignes}
+    libres = [p for p, _ in fichiers if p.id not in pris and PurePath(p.file_name).suffix.lower() in _A_REMPLIR]
+    rendues = []
+    for ligne in lignes:
+        voulus = frozenset(_mots(ligne.label)) if (ligne.group, ligne.canonical_type, ligne.trame_id) == ("fournir", "autre", None) else frozenset()
+        siens = [p for p in get_documents_for_lot(libres, ligne.scope or lot_ouvert, lots_du_rc)
+                 if any(len(titre) <= 160 and voulus <= set(_mots(titre)) for titre in _premieres_lignes(textes[p.id]))] if len(voulus) >= 3 else []
+        rendues.append(replace(ligne, group="completer", trame_id=siens[0].id) if len(siens) == 1 else ligne)
+    return rendues
 
 
 def avec_ceux_qui_se_disent(lignes: list[ChecklistLine], fichiers: list, *, lot_ouvert: str | None, lots_du_rc: list[str]) -> list[ChecklistLine]:
