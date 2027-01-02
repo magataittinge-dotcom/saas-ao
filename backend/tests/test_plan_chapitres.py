@@ -246,6 +246,14 @@ def test_une_note_a_remettre_a_part_a_son_chapitre():
     assert [p["titre"] for p in note["_plan"]["parties"]] == [titre for _cle, titre in chapitres["Note environnementale"]]
 
 
+@pytest.mark.parametrize("suite, details", [
+    ("■ Remise des offres électroniques :\nLes candidats doivent satisfaire aux prérequis du profil d'acheteur.", ""),
+    ("■ Outils de relevé :\nUn tableau par chantier.", "- Outils de relevé :\nUn tableau par chantier.")])
+def test_l_article_qui_suit_la_liste_n_est_pas_un_detail_de_son_dernier_point(suite, details):
+    texte = f"La note environnementale indiquera :\n- la gestion des déchets ;\n- le bilan des émissions de gaz à effet de serre ;\n- la qualité des données\n{suite}\n"
+    assert [p["details"] for p in _listes(texte)[0]["parties"]] == ["", "", details]
+
+
 @pytest.mark.parametrize("liste", [
     {"texte": "Le mémoire technique comprendra :\n- les moyens humains ;\n- la méthodologie ;\n- la gestion des déchets et de l'environnement.\nArticle 7"},
     {"texte": "1. Moyens humains\nVos équipes.\n2. Méthodologie\nVotre méthode.\n3. Planning\n", "cadre": True}])
