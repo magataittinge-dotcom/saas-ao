@@ -156,14 +156,15 @@ def test_ce_qu_une_autre_piece_demande_va_a_la_partie_qui_le_traite(avec_cadre):
 
 
 def test_ce_que_le_ccap_demande_dans_une_note_a_part_a_ses_parties(dossier):
-    """Le CCAP dit ce que doit contenir le « mémoire environnemental » : des parties de plus, jamais les chapitres du mémoire."""
+    """Le CCAP dit ce que doit contenir le « mémoire environnemental » : un chapitre à lui, après ceux du mémoire, qui ne changent pas."""
     _piece(dossier, "rc", "RC 2.pdf", RC_TROIS)
     avant = [c for _cle, _titre, c in _parties(_suivi(dossier))]
     _piece(dossier, "ccap", "CCAP.pdf", A_PART + "\nLe mémoire technique est limité à 12 pages.")
     plan, limite = _redaction(dossier)
-    titres = {titre for _cle, titre, _chapitre in _parties(plan)}
+    titres = {titre for _cle, titre, chapitre in _parties(plan) if chapitre == "Mémoire environnemental"}
     assert {"Durabilité des équipements", "Réparabilité des équipements"} <= titres
-    assert {c for _cle, _titre, c in _parties(plan)} <= set(avant) and limite is None       # la longueur ne se lit pas dans le CCAP
+    chapitres = list(dict.fromkeys(c for _cle, _titre, c in _parties(plan)))
+    assert set(chapitres[:-1]) <= set(avant) and chapitres[-1] == "Mémoire environnemental" and limite is None       # la longueur ne se lit pas dans le CCAP
     demandes = {d["libelle"] for p in plan for d in p["demandes"]}
     assert {"La composition et la provenance des matériaux", "La durabilité des équipements (durée de vie)"} <= demandes
 

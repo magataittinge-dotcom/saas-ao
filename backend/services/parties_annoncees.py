@@ -1026,8 +1026,9 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
             if parties := _parties(t, elements, source, annonce.phrase):
                 a_part = objet.split() == ["memoire", "environnemental"]
                 memoire = objet.startswith(("memoire", "offre")) and not a_part
-                plan = entree.get("plan", True) and not a_part and not (objet.startswith("not") and objet.endswith(("environnementale", "environnementales")))
-                sortie.append({"cadre": bool(entree.get("cadre")), "plan": plan, "memoire": memoire, "jointes": annonce.jointes,
+                note = objet.startswith("not") and objet.endswith(("environnementale", "environnementales"))
+                sortie.append({"cadre": bool(entree.get("cadre")), "plan": entree.get("plan", True) and not a_part and not note, "memoire": memoire,
+                               "note": "Mémoire environnemental" if a_part else objet.capitalize() if note else None, "jointes": annonce.jointes,
                                "partielle": annonce.partielle, "groupe": entree.get("groupe"), "a_cote": bool(entree.get("a_cote")), "parties": parties})
     return sortie
 
