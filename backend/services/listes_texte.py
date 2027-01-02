@@ -33,7 +33,7 @@ def fond(texte: str) -> str:
 
 TIRETS = "-–—−‐‑"
 # Ronds, carrés, flèches, coches ; les puces des polices de symboles (Wingdings) sortent des PDF en zone privée.
-PUCES = "•·●*▪■◼□◻►▶▸‣○◦➢➤➔→⇒✓✔❖◆♦"
+PUCES = "•·●*▪■◼□◻❑❒❏☐▢►▶▸‣○◦➢➤➔→⇒✓✔❖◆♦"
 CLASSE_PUCES = re.escape(TIRETS + PUCES) + "\uf000-\uf0ff"          # à mettre entre crochets dans une expression
 _MEME_PUCE = {**dict.fromkeys(TIRETS, "-"), **dict.fromkeys("•·●\uf0b7", "•")}
 _RE_PUCE = re.compile(rf"\s*([{CLASSE_PUCES}])\s*")
