@@ -341,6 +341,22 @@ def _visite(db, statut, lot="lot1"):
     db.commit()
 
 
+@pytest.mark.parametrize("statut, attendue", [("obligatoire", ["obligatoire"]), ("facultative", []), ("aucune", [])])
+def test_l_attestation_demandee_a_d_autres_lots_suit_le_cahier_qui_oblige_celui_ci_a_la_visite(client, ao, test_org, statut, attendue):
+    """Un vrai cinéma : le règlement l'exige des lots 2, 3 et 14 ; le cahier commun exige la visite de tous, « sous peine de se voir écarter »."""
+    _visite(ao, statut)
+    _refaire(ao, test_org)
+    assert _lignes(client, "attestation_visite_template") == []                 # personne n'en parle : rien ne s'invente
+    ao.add(ComplianceItem(id="visite-lot-2", project_id=AO, exigence_text="Lot 2 : joindre l'attestation de visite du site", category="offre",
+                          priority="obligatoire", status="non_couvert", lot="lot2",
+                          piece={"type": "attestation_visite", "nom": "Attestation de visite du site", "quand": "depot", "si": None}))
+    ao.commit()
+    _refaire(ao, test_org)
+    lignes = _lignes(client, "attestation_visite_template")
+    assert [l["obligation"] for l in lignes] == attendue
+    assert all(l["source_document"] == "RC.pdf" and l["source_page"] == 4 for l in lignes)
+
+
 @pytest.mark.parametrize("statut, obligation", [
     ("obligatoire", "obligatoire"), ("facultative", "facultatif"), ("non_mentionnee", "facultatif"), ("aucune", None)])
 def test_l_attestation_de_visite_de_l_acheteur_est_dans_la_liste(client, ao, test_org, statut, obligation):

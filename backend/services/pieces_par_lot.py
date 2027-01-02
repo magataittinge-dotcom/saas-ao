@@ -83,24 +83,25 @@ def avec_les_cadres(lignes: list[ChecklistLine], cadres: list, exigences: list, 
 
 
 def avec_l_attestation_de_visite(lignes: list[ChecklistLine], trames: list, visites: list[dict], *, lot_ouvert: str | None,
-                                 lots_du_rc: list[str], en_annexe: bool = False) -> list[ChecklistLine]:
+                                 lots_du_rc: list[str], en_annexe: bool = False, pour_d_autres: bool = False) -> list[ChecklistLine]:
     """Les lignes, et celle de l'attestation que l'acheteur donne à remplir, à part ou `en_annexe` de son règlement, sans que rien ne la
     demande : à joindre quand la visite est obligatoire, au choix sinon. `visites` : ce que l'analyse dit de la visite, pour le lot
     ouvert ou pour chacun. Demandée par le règlement, elle ne se joint que si la visite est faite quand l'acheteur a répondu, depuis, qu'elle
-    n'est que recommandée ou prise en compte (`visite.reponse_de_l_acheteur`)."""
+    n'est que recommandée ou prise en compte (`visite.reponse_de_l_acheteur`). `pour_d_autres` : le règlement ne demande cette attestation
+    qu'à d'autres lots ; celui qu'un cahier oblige à la visite la joint aussi."""
     trame = _la_trame(_trames_du_lot(trames, lot_ouvert, lots_du_rc))
-    if any(l.canonical_type == VISITE for l in lignes):
+    if any(l.canonical_type == VISITE and l.scope in (None, "all", lot_ouvert or l.scope) for l in lignes):
         dites = [v.get("value") or {} for v in visites]
         libre = bool(dites) and all(d.get("statut") == "facultative" and (d.get("conseillee") or d.get("compte")) for d in dites)
         return [replace(l, si=AUTRE_CONDITION, quand=l.quand or DEPOT) if libre and l.canonical_type == VISITE and l.si is None else l for l in lignes]
-    if trame is None and not en_annexe:
-        return lignes
     statuts = {(v.get("value") or {}).get("statut"): v for v in visites}
+    if trame is None and not en_annexe and not (pour_d_autres and lot_ouvert and "obligatoire" in statuts):
+        return lignes
     if statuts and set(statuts) == {"aucune"}:
         return lignes
     groupe, libelle = PIECES[VISITE]
     source = (statuts["obligatoire"].get("source") or {}) if "obligatoire" in statuts else {}
-    return [*lignes, ChecklistLine(None, groupe, VISITE, libelle, "", source.get("excerpt"), source_document=source.get("document"),
+    return [*lignes, ChecklistLine(lot_ouvert if pour_d_autres else None, groupe, VISITE, libelle, "", source.get("excerpt"), source_document=source.get("document"),
                                    source_page=source.get("page"), trame_id=trame and trame.id, quand=DEPOT, si=None if "obligatoire" in statuts else AU_CHOIX)]
 
 

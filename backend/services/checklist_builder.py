@@ -476,7 +476,8 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     lignes = _sans_les_variantes_refusees(_avec_les_actes_dus(lignes, champs, lot_ouvert), infos, champs, lot_ouvert)
     lignes = avec_l_attestation_de_visite(lignes, trames.get(VISITE, []), [c["visite_site"] for c in lus if c.get("visite_site")],
                                           lot_ouvert=lot_ouvert, lots_du_rc=perimetre["lots_du_rc"],
-                                          en_annexe=not trames.get(VISITE) and attestation_en_annexe(db, project_id) is not None)
+                                          en_annexe=not trames.get(VISITE) and attestation_en_annexe(db, project_id) is not None,
+                                          pour_d_autres=any((r.piece or {}).get("type") == VISITE for r in rows))
     # B2 §7 n°2 — « Actualiser » garde les choix : les lignes sont lues, détachées, puis remplacées d'un seul tenant.
     anciennes = db.query(ChecklistItem).filter(ChecklistItem.project_id == project_id).populate_existing().all()
     remplis = {p.id: p for p in db.query(ProjectDocument).options(load_only(ProjectDocument.id, ProjectDocument.controle)).filter(
