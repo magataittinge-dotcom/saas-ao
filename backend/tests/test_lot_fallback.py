@@ -13,6 +13,8 @@ Règles :
   • Jamais de lot sans libellé en sortie (anomalie loggée, pas affichée).
 """
 
+from types import SimpleNamespace
+
 import pytest
 
 from models.project import Project, ProjectDocument
@@ -52,6 +54,23 @@ def test_extract_announced_count_none_when_absent():
     assert extract_announced_lot_count(RC_SANS_ANNONCE) is None
     assert extract_announced_lot_count("") is None
     assert extract_announced_lot_count("Le lot 4 concerne l'électricité.") is None
+
+
+@pytest.mark.parametrize("texte, type_, nombre", [
+    ("2.1 Allotissement\nLa présente consultation fait l’objet d’un lot unique :\n- Lot n°6 : Menuiseries extérieures", "rc", 1),
+    ("Le présent contrat a pour objet le lot n°6 menuiseries extérieures des travaux de la piscine.", "rc", 1),
+    ("Le présent marché a pour objet la relance du lot 4 - Électricité.", "rc", 1),
+    ("Le présent marché a pour objet les lots 4 et 6.", "rc", None),
+    ("Le présent marché a pour objet le lot 4, le lot 5 et le lot 6.", "rc", None),
+    ("Le présent marché a pour objet le lot n°6 : menuiseries.", "acte_engagement_template", None),          # un acte d'engagement par lot
+    ("Marché à lot unique. Le lot unique comprend la voirie.", "rc", None),
+    ("Le présent contrat a pour objet le lot n°6. L'opération est divisée en 21 lots.", "rc", 21),
+])
+def test_un_seul_lot_nomme(texte, type_, nombre):
+    """« Lot N°20-CVC01.pdf » parmi les plans : le règlement, lui, n'attribue qu'un lot. Aucun appel d'IA, et un seul lot proposé."""
+    from services.lot_detector import extract_announced_from_docs
+
+    assert extract_announced_from_docs([SimpleNamespace(type=type_, extracted_text=texte, file_name="x.pdf")]) == nombre
 
 
 def test_extract_announced_count_bounds():

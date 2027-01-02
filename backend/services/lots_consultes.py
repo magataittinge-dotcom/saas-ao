@@ -24,6 +24,8 @@ _DANS_LA_PHRASE = r"(?:(?!\blots?\s+(?:n\W{0,3})?\d)(?:[^.;]|\.(?=\d))){0,160}?"
 
 # « les lots 2, 6, 9 et 20 définis à l'article 1.1 font l'objet de la présente consultation »
 _OBJET = re.compile(rf"(?:\bseu\w{{1,8}}\s+)?(?:\bles?\s+)?{_LOTS}{_DANS_LA_PHRASE}\bf(?:ai|on)t\s+l'objet\s+de\s+{_CETTE}")
+# « le présent contrat a pour objet le lot n°6 menuiseries extérieures »
+_A_POUR_OBJET = re.compile(rf"\b(?:consultation|marche|contrat|accord-cadre)\s+a\s+pour\s+objet\s+les?\s+{_LOTS}")
 # « la présente consultation concerne le lot 15 uniquement », « concerne uniquement la relance des lots suivants : »
 _CONCERNE = re.compile(r"(?:\b(?:la\s+presente|cette|la)\s+)?\bconsultation\s+(?:ne\s+)?(?:concerne|porte|vise)\b")
 _SEULEMENT = re.compile(r"\b(?:uniquement|seulement|exclusivement|seuls?|relance|ne\s+(?:concerne|porte|vise)\s+que)\b")
@@ -91,6 +93,8 @@ def lots_consultes(reglements: Collection[str], detectes: Collection[str]) -> Op
 def _dits_l_objet(t: Texte) -> Iterator[tuple[set[str], int, int]]:
     for m in islice(_OBJET.finditer(t.plie), _REGARDEES):
         yield _numeros(t, m), *m.span()
+    for m in islice(_A_POUR_OBJET.finditer(t.plie), _REGARDEES):
+        yield _numeros(t, m), m.start(), t.lignes(m.end(), 1)[0].fin
 
 
 def _dits_concernes(t: Texte) -> Iterator[tuple[set[str], int, int]]:

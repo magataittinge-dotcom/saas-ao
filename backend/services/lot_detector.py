@@ -1099,6 +1099,12 @@ _ANNOUNCED_PATTERNS = [
     ),
 ]
 
+# « La présente consultation fait l'objet d'un lot unique : - Lot n°6 : Menuiseries », « Le présent contrat a pour objet le lot n°6 » : un seul, même
+# quand les plans joints portent les numéros des autres (« Lot N°20-CVC01 »). Dans le règlement seulement : un acte d'engagement peut être propre à un lot.
+_UN_SEUL_NOMME = r"lot\s+(?:n\W{0,3})?\d{1,2}[a-z]?\b(?!\s*(?:,|;|et|a|au|ou)\s*(?:les?\s+)?(?:lots?\s+)?(?:n\W{0,3})?\d)"
+_UN_SEUL_LOT = re.compile(rf"\blot\s+unique\s*:\s*\W{{0,4}}{_UN_SEUL_NOMME}"
+                          rf"|\b(?:consultation|marche|contrat|accord-cadre)\s+a\s+pour\s+objet\s+(?:la\s+relance\s+du\s+|le\s+){_UN_SEUL_NOMME}")
+
 _ANNOUNCED_MAX = 60  # au-delà, valeur aberrante pour un DCE BTP
 
 
@@ -1132,6 +1138,9 @@ def extract_announced_from_docs(documents) -> Optional[int]:
         count = extract_announced_lot_count(text)
         if count is not None:
             return count
+    for doc in prioritized:
+        if (getattr(doc, "type", "") or "") in types_portant("rc") and _UN_SEUL_LOT.search(_normalize(getattr(doc, "extracted_text", None) or "")):
+            return 1
     return None
 
 
@@ -1145,7 +1154,7 @@ _ALLOTISSEMENT_NIE = re.compile(
     r"|\bpas\s+l'objet\s+d'(?:une?\s+)?(?:allot\w+|(?:decompo|divis|decoup|repart|separ|fractionn)\w*\s+en\s+lots\b)"
     r"|\ballotissement\s*[:\-]?\s*(?:non|neant|sans\s+objet)\b"
     r"|\b(?:porte\s+sur|attribution\s+d'|(?:conclu\s+)?sous\s+(?:la\s+)?forme\s+d')\s*un\s+marche\s+unique\b(?!\s+(?:par|pour|regroup|comprenant)\b)"
-    r"|(?<!pas passe en )(?<!pas en )(?<!pas un )\blot\s+unique\b")
+    r"|(?<!pas passe en )(?<!pas en )(?<!pas un )\blot\s+unique\b(?!\s*:\s*\W{0,4}lot\s+(?:n\W{0,3})?\d)")
 _ALLOTISSEMENT_AFFIRME = re.compile(rf"\b(?:est|sont)\s+(?:\w+\s+)?allot\w+|\blots?\s+suivants\b|\ben\s+{_COMBIEN}\s+lots?\b")
 # « au lot n°…… » : un blanc à remplir, pas un lot.
 _LOT_CITE = re.compile(r"\ballot\w+|\blots?\s+(?:n\s*°?\s*)?\d")

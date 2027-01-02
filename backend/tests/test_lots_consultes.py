@@ -20,6 +20,8 @@ def _dits(texte, detectes=TOUS):
     ("Seuls les lots 2, 6, 9 et 12 définis à l’article 1.1 font l’objet de la présente consultation.", {"2", "6", "9", "12"}),
     ("Seusl les lots 2, 6, 9 et 12 font l’objet de la présente consultation.", {"2", "6", "9", "12"}),        # la faute de frappe d'un vrai règlement
     ("Le lot n°05 fait l'objet de cette consultation.", {"5"}),
+    ("Le présent contrat a pour objet le lot n°6 menuiseries extérieures et intérieures\ndes travaux d'extension de la piscine.", {"6"}),
+    ("La consultation a pour objet les lots 6 et 11 de l'opération.", {"6", "11"}),
     ("Les lots 3 à 5 font l'objet de la consultation.", {"3", "4", "5"}),
     ("La présente consultation concerne uniquement le lot 11 - Peinture.", {"11"}),
     ("La consultation ne porte que sur le lot n° 7.", {"7"}),
