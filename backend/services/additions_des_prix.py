@@ -5,13 +5,15 @@
 Des faits, lus dans les formules, avant même qu'un prix y soit : quelles lignes, sous quel total. Jamais un avis sur un prix. Une formule qui
 n'est pas une simple addition (une condition, une somme divisée par deux) couvre tout ce qu'elle cite, et ne compte rien deux fois : dans le
 doute, rien n'est dit. Une option, une variante, une tranche qui a son propre total ne sont pas des oublis ; son total qui reprend au
-passage celui du marché (« =SUM(E258:E275) », le total du marché à la ligne 262) est une erreur.
+passage celui du marché (« =SUM(E258:E275) », le total du marché à la ligne 262) est une erreur. À l'inverse, une prestation supplémentaire
+rangée dans les lignes que le seul total additionne entre dans le prix de base : l'entreprise paraîtrait plus chère que celle qui l'a vu.
 
 Un mot à la place d'une quantité (« PM ») que la formule multiplie met la ligne, puis le total, en erreur dès que le prix y est : cela se dit
 aussi, parce que l'entreprise ne peut pas corriger une feuille que l'acheteur a verrouillée."""
 import re
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
+from itertools import islice
 from pathlib import Path
 from typing import Iterator, NamedTuple, Optional
 
@@ -20,14 +22,16 @@ from openpyxl.utils import column_index_from_string
 from services.accords import enumerer
 from services.dpgf_ouvrages import norm, onglets_du_lot
 from services.garde_archives import controler_tableur
+from services.lecture_ods import onglets_ods
 from services.lecture_xls import feuilles_xls, formules_xls, ouvrir_xls
 from services.lecture_xlsx import ouvrir_xlsx
 from services.texte_libre import abreger
 
-TABLEURS = (".xlsx", ".xlsm", ".xls")
+TABLEURS = (".xlsx", ".xlsm", ".xls", ".ods")
 _LIGNES, _COLONNES = 5_000, 40      # lues par onglet
 _FORMULES = 12_000                  # par classeur
 _PAS = 3_000_000                    # additions suivies, au plus : un fichier hostile en enchaînerait sans fin
+_CASES = 500_000                    # cases parcourues, au plus, pour chercher les options qu'un total compte
 _MIN_LIGNES = 3                     # en deçà, un tableau n'a rien à oublier
 _UNITE = 12                         # caractères, au plus : « m² », « Ens. », « Forfait »
 _NOMMEES = 4                        # groupes de lignes nommés dans une phrase
@@ -48,6 +52,10 @@ _TVA, _TTC = re.compile(r"\bt ?v ?a\b"), re.compile(r"\bt ?t ?c\b|\btoutes taxes
 _HT, _SANS_NOM = re.compile(r"\bh ?t\b|\bhors taxes?\b"), re.compile(r"\b(?:sous|s|total|h ?t|hors|taxes?|du|de|des|la|le|chapitre|partie|poste)\b|[^a-z]")
 _A_PART = re.compile(r"\b(?:options?|optionnel\w*|variantes?|p ?s ?e ?\d*|(?:plus|moins) values?|non compris\w*|facultati\w*|eventuel\w*|supplementaires?|alternati\w*|"
                      r"pour memoire|p ?m|bpu|bordereau)\b")
+# « PSE 1 : vernissage… », « Option n°1 : Luminaires », « Reprise des tableaux (Option) » ; pas l'isolant en polystyrène expansé, lui aussi « PSE »
+_EN_OPTION = re.compile(r"^[\W\d]*(?:P\.?S\.?E\b\.?|options?\b|variantes?\b|prestations?\s+suppl[ée]mentaires?\b)(?!\s+d(?:e|es|u)\b|\s+d['’])"
+                        r"|\((?:en\s+)?(?:option|PSE|variante)(?:\s*n?\s*[°o]?\s*\d+)?\)", re.I)
+_PAS_UNE_OPTION = re.compile(r"\b(?:voir|hors|sans|non compris\w*|pour m[ée]moire|isolant\w*|polystyr\w*|[ée]p(?:aisseur)?|mm)\b", re.I)
 
 Case = tuple[str, int, int]         # onglet, colonne, ligne
 
@@ -64,6 +72,7 @@ class Additions(NamedTuple):
     recapitulatif: str = ""                 # l'onglet où s'écrit ce total, quand ce n'est pas celui des prix
     chacune: int = 0                        # combien de fois, au moins, il compte chaque ligne, quand il les répète toutes
     options: list[tuple[int, int, int]] = []    # le total d'une option, la ligne où son addition commence, le total du marché pris au passage
+    melees: tuple[int, list[tuple[str, list[int]]]] = (0, [])       # le total de base, et les options qu'il compte avec le reste
 
 
 class _Trop(Exception):
@@ -112,6 +121,11 @@ def phrases(a: Additions) -> list[str]:
                      f"{_lignes(list(prises))}, pas le hors taxes et la TVA écrits juste au-dessus")
     for option, debut, general in a.options:
         dites.append(f"Le total de la ligne {option} additionne depuis la ligne {debut} : il ajoute à ses propres lignes le total de la ligne {general}")
+    if a.melees[1]:
+        noms = [f"« {nom} » ({_lignes(lignes)})" for nom, lignes in a.melees[1][:_NOMMEES]]
+        reste = sum(len(lignes) for _, lignes in a.melees[1][_NOMMEES:])
+        dites.append(f"Le total de la ligne {a.melees[0]} compte aussi " + enumerer(noms + ([f"{reste} autre{'s' * (reste > 1)} ligne{'s' * (reste > 1)} en option"] if reste else []))
+                     + " : ce n'est pas celui de l'offre de base seule")
     for (mot, total), lignes in a.mots.items():
         seule = len(lignes) == 1
         dites.append(f"« {mot} » est écrit {'à la' if seule else 'aux'} {_lignes(lignes)}, là où la formule attend un nombre : une fois {'son' if seule else 'leur'} prix rempli, "
@@ -149,6 +163,11 @@ def _onglets_xls(chemin: Path) -> Iterator[tuple[str, Iterator[list]]]:
                              for n in range(min(feuille.nrows, _LIGNES)))
 
 
+def _onglets_ods(chemin: Path) -> Iterator[tuple[str, Iterator[list]]]:
+    for nom, lignes in onglets_ods(chemin, lignes_vides_exactes=True, formules=True):
+        yield nom, (valeurs[:_COLONNES] for valeurs in islice(lignes, _LIGNES))
+
+
 class _Classeur:
     def __init__(self, chemin: Path):
         self.formules: dict[Case, str] = {}
@@ -164,12 +183,12 @@ class _Classeur:
         for onglet, colonne, ligne in sorted(self.formules):
             self.rangs[onglet, colonne].append(ligne)
         self.vus: dict[Case, tuple[Counter, frozenset]] = {}
-        self.pas = 0
+        self.pas = self.cases = 0
 
     def _lire(self, chemin: Path) -> None:
         with open(chemin, "rb") as fichier:
             zippe = fichier.read(2) == b"PK"         # un .xlsx renommé .xls reste un .xlsx
-        for titre, lignes in (_onglets_xlsx if zippe else _onglets_xls)(chemin):
+        for titre, lignes in (_onglets_ods if zippe and chemin.suffix.lower() == ".ods" else _onglets_xlsx if zippe else _onglets_xls)(chemin):
             self.onglets.append(titre)
             for n, valeurs in enumerate(lignes, 1):
                 for k, valeur in enumerate(valeurs, 1):
@@ -273,7 +292,59 @@ class _Classeur:
 
     def relire(self) -> list[Additions]:
         totaux = {c for c in self.formules if c not in self.prix and self._est_un_total(c)}
-        return [a for rang, onglet in enumerate(self.onglets) if (a := self._de(onglet, rang, totaux) or self._du_recapitulatif(onglet, rang, totaux))]
+        rendues = []
+        for rang, onglet in enumerate(self.onglets):
+            a, melees = self._de(onglet, rang, totaux) or self._du_recapitulatif(onglet, rang, totaux), self._options_au_total(onglet, totaux)
+            if a or melees[1]:
+                rendues.append((a or Additions(onglet, rang, 0, [], [], [], {}, self.chiffres))._replace(melees=melees))
+        return rendues
+
+    def _options_au_total(self, onglet: str, totaux: set[Case]) -> tuple[int, list[tuple[str, list[int]]]]:
+        """Les lignes en option que compte chaque total de l'onglet : un autre total, qui les laisse de côté, est celui de la base. Elles se
+        reconnaissent aussi quand l'acheteur n'a mis aucune formule sur ses lignes, et laisse l'entreprise écrire ses montants."""
+        candidats = sorted((c for c in totaux if c[0] == onglet and c in self.additions and not _A_PART.search(self._texte(onglet, c[2]))), key=lambda c: (c[2], c[1]))
+        comptees = {c: self._lignes_comptees(c) for c in candidats}
+        large = max(map(len, comptees.values()), default=0)
+        entiers = [c for c in candidats if len(comptees[c]) * 2 >= large]
+        if large < _MIN_LIGNES:
+            return 0, []
+        les_leurs = [{(o, n) for o, _, n in comptees[c]} for c in entiers]            # le hors taxes et le TTC ont parfois chacun sa colonne
+        noms: dict[str, list[int]] = defaultdict(list)
+        for ligne in sorted({c[2] for c in comptees[entiers[0]] if c[0] == onglet and all((onglet, c[2]) in lignes for lignes in les_leurs)}):
+            if nom := self._en_option(onglet, ligne):
+                noms[nom].append(ligne)
+        return (entiers[0][2], list(noms.items())) if sum(map(len, noms.values())) * 2 < len(comptees[entiers[0]]) else (0, [])
+
+    def _lignes_comptees(self, total: Case) -> set[Case]:
+        """Les cases à chiffrer qu'un total additionne, sous-totaux dépliés."""
+        vues, pile = set(), [total]
+        while pile:
+            case = pile.pop()
+            for autre, c1, r1, c2, r2 in self.additions[case]:
+                onglet = autre.replace("''", "'") if autre else case[0]
+                for c in range(c1, min(c2, _COLONNES) + 1):
+                    for ligne in range(r1, min(r2, _LIGNES) + 1):
+                        self.cases += 1
+                        if self.cases > _CASES:
+                            return set()
+                        if (vue := (onglet, c, ligne)) not in vues:
+                            vues.add(vue)
+                            if vue in self.additions:
+                                pile.append(vue)
+        return {c for c in vues if c in self.prix or c not in self.formules and self._se_chiffre(c, ())}
+
+    def _en_option(self, onglet: str, ligne: int) -> str:
+        """Son nom si la ligne se dit en option, ou celui du titre juste au-dessus d'elle."""
+        for n in range(ligne, max(0, ligne - 30), -1):
+            titre = max(self.textes.get((onglet, n), {}).values(), key=len, default="")
+            chiffree = n < ligne and any((onglet, c, n) in self.prix or self._se_chiffre((onglet, c, n), ()) for c in range(1, _COLONNES + 1))
+            if chiffree or not re.search(r"[^\W\d_]{3}", titre):
+                continue
+            if _EN_OPTION.search(titre) and not _PAS_UNE_OPTION.search(titre):
+                return abreger(" ".join(titre.split()), 70)
+            if n < ligne:
+                break
+        return ""
 
     def _du_recapitulatif(self, onglet: str, rang: int, totaux: set[Case]) -> Optional[Additions]:
         """Les prix dans un onglet qui n'a pas de total, et le total dans un autre, qui n'a pas de prix : « Récap DQE »."""

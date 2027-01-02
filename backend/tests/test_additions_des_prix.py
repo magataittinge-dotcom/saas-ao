@@ -1,5 +1,6 @@
 """Les lignes que le total d'un tableau de prix oublie, ou compte deux fois (`services/additions_des_prix.py`), lues dans les formules."""
 import io
+import zipfile
 
 import openpyxl
 import pytest
@@ -198,6 +199,95 @@ def test_le_total_d_une_option_qui_reprend_celui_du_marche(lire, formule, titre,
     lignes = [*FACADE, _total("=SUM(F3:F8)"), ["3", "PRESTATION SUPPLÉMENTAIRE"], _ligne("Éclairage du cheminement", unite="U"), _ligne("Alimentation", unite="U"), _total(formule, titre)]
     phrase = "Le total de la ligne 13 additionne depuis la ligne 8 : il ajoute à ses propres lignes le total de la ligne 9"
     assert (phrase in lire(*lignes)) == dit
+
+
+PSE = "PSE : contrôle d'accès des locaux vélos"
+
+
+def _dite(nom, lignes="ligne 9", total=10):
+    return f"Le total de la ligne {total} compte aussi « {nom} » ({lignes}) : ce n'est pas celui de l'offre de base seule"
+
+
+@pytest.mark.parametrize("montant", [PRODUIT, None])                  # l'acheteur n'a pas toujours mis de formule sur ses lignes
+@pytest.mark.parametrize("nom, dite", [
+    (PSE, True), ("PSE 1 : Lot 12 : Vernissage de la cabine", True), ("Option n°1 : Luminaires 600x600", True), ("Reprise des tableaux (Option)", True),
+    ("VARIANTE : désamiantage par encapsulage", True), ("Prestation supplémentaire éventuelle : bornes", True),
+    ("Isolant PSE sous dallage 100 mm", False), ("PSE ép. 80 mm sous chape", False), ("Options de finition du garde-corps", False),
+    ("OPTION – Renforcement du plancher : voir en fin de cadre", False), ("Plus-value pour accès difficile", False), ("Ventilation des combles", False),
+])
+def test_une_option_rangee_dans_le_total_de_base_se_dit(lire, nom, dite, montant):
+    """Vu dans cinq vrais dossiers sur quarante-trois : rempli tel quel, le prix de base comprend la prestation supplémentaire."""
+    lignes = [l if l[2:3] in ([], [None]) or l is ENTETE else [*l[:5], montant] for l in FACADE]
+    assert lire(*lignes, _ligne(nom, montant=montant), _total("=SUM(F3:F9)")) == ([_dite(nom)] if dite else [])
+
+
+def test_une_option_sous_son_titre_porte_le_nom_du_titre(lire):
+    titre = "PRESTATIONS SUPPLÉMENTAIRES ÉVENTUELLES (PSE)"
+    lignes = [*FACADE, ["3", titre], _ligne("Socle de coffret", unite="U"), _ligne("Boîtes aux lettres", unite="U")]
+    assert lire(*lignes, _total("=SUM(F3:F11)")) == [_dite(titre, "lignes 10 et 11", 12)]
+    assert lire(*lignes, ["4", "REMARQUES"], _ligne("Nettoyage"), _total("=SUM(F3:F13)")) == [_dite(titre, "lignes 10 et 11", 14)]
+
+
+def test_un_total_de_base_qui_la_laisse_de_cote_suffit(lire):
+    """« Total de base », puis « Total avec la variante » : l'acheteur a fait les deux."""
+    option = _ligne("PSE 1 : éclairage du cheminement", unite="U")
+    assert lire(*FACADE, _total("=SUM(F3:F8)"), option, _total("=F9+F10", "TOTAL GENERAL HT")) == []
+    assert lire(*FACADE, option, _total("=SUM(F3:F9)"), _total("=F10-F9", "TOTAL GENERAL HT")) == [_dite("PSE 1 : éclairage du cheminement")]
+    assert lire(*FACADE, option, _total("=SUM(F3:F9)", "TOTAL HT, PSE comprise")) == []              # le total le dit lui-même
+    # le hors taxes et le TTC chacun dans sa colonne
+    deux = [[*l, f"=F{n}*1.2"] if l[5:] == [PRODUIT] else l for n, l in enumerate([*FACADE, option], 1)]
+    assert lire(*deux, [None, "TOTAL HT", None, None, None, "=SUM(F3:F9)", "=SUM(G3:G9)"]) == [_dite("PSE 1 : éclairage du cheminement")]
+
+
+def test_un_tableau_tout_en_options_ne_dit_rien(lire):
+    assert lire(ENTETE, ["1", "OPTIONS"], _ligne("Option 1 : bancs"), _ligne("Option 2 : bornes"), _ligne("Option 3 : abris"), _total("=SUM(F3:F5)")) == []
+
+
+def test_des_plages_demesurees_ne_disent_rien_des_options(lire, monkeypatch):
+    monkeypatch.setattr(additions_des_prix, "_CASES", 5)
+    assert lire(*FACADE, _ligne(PSE), _total("=SUM(F3:F9)")) == []
+
+
+def _ods(onglets: dict) -> bytes:
+    """Comme LibreOffice l'enregistre : les formules dans sa langue, et un million de lignes vides au bas de chaque onglet."""
+    def cellule(v):
+        if v is None:
+            return "<table:table-cell/>"
+        if isinstance(v, str) and v.startswith("="):
+            return f'<table:table-cell table:formula="of:{v}" office:value-type="float" office:value="0"><text:p>0</text:p></table:table-cell>'
+        if isinstance(v, str):
+            return f'<table:table-cell office:value-type="string"><text:p>{v}</text:p></table:table-cell>'
+        return f'<table:table-cell office:value-type="float" office:value="{v}"><text:p>{v}</text:p></table:table-cell>'
+    vides = '<table:table-row table:number-rows-repeated="1048500"><table:table-cell table:number-columns-repeated="1024"/></table:table-row>'
+    tables = "".join(f'<table:table table:name="{nom}">' + "".join("<table:table-row>" + "".join(map(cellule, ligne)) + "</table:table-row>" for ligne in lignes)
+                     + vides + "</table:table>" for nom, lignes in onglets.items())
+    ns = "urn:oasis:names:tc:opendocument:xmlns"
+    sortie = io.BytesIO()
+    with zipfile.ZipFile(sortie, "w") as z:
+        z.writestr("mimetype", "application/vnd.oasis.opendocument.spreadsheet")
+        z.writestr("content.xml", f'<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="{ns}:office:1.0" xmlns:table="{ns}:table:1.0" '
+                                  f'xmlns:text="{ns}:text:1.0"><office:body><office:spreadsheet>{tables}</office:spreadsheet></office:body></office:document-content>')
+    return sortie.getvalue()
+
+
+def test_un_ods_se_relit_jusqu_au_dernier_onglet(tmp_path):
+    """Un vrai classeur .ods de douze lots, un onglet par lot : rien ne s'en lisait, et au-delà du cinquième onglet même les lignes manquaient."""
+    def onglet(total, *ajouts):
+        lignes = [[*l[:5], f"=[.D{n}]*[.E{n}]"] if l[5:] == [PRODUIT] else l for n, l in enumerate([*FACADE, *ajouts], 1)]
+        return [*lignes, _total(total)]
+    onglets = {f"Lot_{n}": onglet("=SUM([.F3:.F8])") for n in range(2, 12)}
+    onglets["Lot_12"] = onglet("=SUM([.F3:.F9])", _ligne("PSE 1 : vernissage"))
+    onglets["Lot_13"] = onglet("=SUM([.F4:.F8])")
+    onglets["Récap"] = [[None, "TOTAL HT", None, None, None, "=[$Lot_2.F9]+[$'Lot_12'.F10]"]]
+    chemin = tmp_path / "DPGF.ods"
+    chemin.write_bytes(_ods(onglets))
+    assert {a.onglet: phrases(a) for a in relire(str(chemin))} == {
+        "Lot_12": [_dite("PSE 1 : vernissage")], "Lot_13": ["Le total de la ligne 9 n'additionne pas « Installation de chantier » (ligne 3)"]}
+    # le même classeur, rempli pour le lot 12 : le contrôle du dépôt le voit, et le dit
+    onglets["Lot_12"] = [[*l[:4], 10.0, l[3] * 10.0] if isinstance((l[3:] or [None])[0], int) else l for l in onglets["Lot_12"][:-1]] + [_total(540.0)]
+    chemin.write_bytes(_ods(onglets))
+    rapport = check_dpgf(chemin)
+    assert (rapport["nb_lignes"], rapport["nb_lignes_vides"]) == (6, 0), rapport
 
 
 def test_un_total_qui_ne_couvre_presque_rien_n_est_pas_celui_du_tableau(lire):
