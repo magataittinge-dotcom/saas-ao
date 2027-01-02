@@ -88,7 +88,7 @@ _AUTRE_COLONNE = re.compile(
     re.IGNORECASE,
 )
 # « Façades – sans montant minimum et avec montant maximum 6 000 000 € » : les bornes de l'accord-cadre ne sont pas le nom du lot.
-_SES_BORNES = re.compile(r"\s*[-–—,;:(]\s*(?:(?:(?:sans|avec)\s+(?:un\s+)?)?(?:montant\s+)?(?:minimum|maximum)\b|(?:sans|avec|montant)\s+(?:mini|maxi)\b(?!-)).*$", re.IGNORECASE)
+_SES_BORNES = re.compile(r"\s*[-–—,;:(]\s*(?:(?:(?:sans|avec)\s+(?:un\s+)?)?(?:montant\s+)?(?:minimum|maximum)\b|(?:sans|avec|montant)\s+(?:mini|maxi)\b(?!-)|montant\s*$).*$", re.IGNORECASE)
 # « Lot 01 — 913 26 96 Peinture » : le numéro que l'acheteur donne au marché du lot, six chiffres au moins.
 _NUMERO_DE_MARCHE = re.compile(r'[\s:–—-]*(?=(?:[\s./-]?\d){6})\d[\d\s./:–—-]+(?=[^\W\d_]{2})')
 _LOT_CELL_CONTENT = re.compile(r'\blot\s*n?[°º]?\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?)\b', re.IGNORECASE)
@@ -192,12 +192,19 @@ def _sans_colonnes(texte: str) -> str:
     return libelle[numero.end():] if numero else libelle
 
 
+# « Établissements : Établissements - Département des Côtes d'Armor » : la colonne de l'objet répète celle du lot
+_NOM_REPETE = re.compile(r'^([^\W\d_][^:\n]{2,60}?)\s*:\s*(?=\1\b)', re.IGNORECASE)
+
+_POINT_FINAL = re.compile(r'(?<=[^\W\d_]{4})\.$')     # « Côtes d'Armor. » ; « etc. » garde le sien
+
+
 def _intitule(texte: str) -> str:
     """La désignation d'un lot telle qu'elle s'affiche, jusque sur la page de garde du mémoire : entière et seule ; au-delà de
     120 caractères, coupée au dernier mot et finie par « … »."""
     libelle = _sans_colonnes(texte).strip(' ,;:—–-_')
     entre_guillemets = re.fullmatch(r'[«“"(]\s*([^«»“”"()]+?)\s*[»”")]', libelle)
     libelle = entre_guillemets.group(1) if entre_guillemets else libelle
+    libelle = _POINT_FINAL.sub("", _NOM_REPETE.sub("", libelle))
     return abreger(libelle[:1].upper() + libelle[1:], _INTITULE_MAX)
 
 def _get_ods_sheet_names(file_path: str) -> List[str]:

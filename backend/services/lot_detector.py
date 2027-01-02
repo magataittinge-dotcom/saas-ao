@@ -215,6 +215,8 @@ _LIGNE_PLEINE = 40
 
 
 _TIRET_AU_BOUT = re.compile(r'\w\s?[-–—]\s*$')
+# « Département des ⏎ Côtes d'Armor » : un nom ne finit pas là
+_LIAISON_AU_BOUT = re.compile(r"(?:\b(?:et|de|du|des|à|au|aux|en|la|les?|pour|sur)|\b[dl]['’])\s*$")
 _TITRE_DE_PIECE = re.compile(
     r"(?:r[eè]glement|cahier|acte|bordereau|d[eé]composition|d[eé]tail|march[eé]|consultation|dossier|ma[iî]tre|plans?|notice|avis"
     r"|(?:rc|ccap|cctp|ccp|ae|dce|dpgf|bpu|dqe)\b)", re.IGNORECASE)
@@ -236,6 +238,8 @@ def _avec_la_suite(label: str, lignes: List[str], debut: int, suivant: Optional[
         ligne = lignes[debut].strip() if debut < len(lignes) else ""
         if (_TIRET_AU_BOUT.search(label) and ligne[:1].isupper() and len(ligne) <= _LIGNE_PLEINE and ligne[-1] not in ".:;"
                 and not _TITRE_DE_PIECE.match(ligne)):
+            return f"{label} {ligne}"
+        if _LIAISON_AU_BOUT.search(label) and ligne[:1].isalpha() and not _TITRE_DE_PIECE.match(ligne):
             return f"{label} {ligne}"
         return f"{label} {ligne}" if len(label) >= _LIGNE_PLEINE and _POURSUIT.match(ligne) and ligne[0] not in "-–—,/&+" else label
     entre = [l.strip() for l in lignes[debut:suivant] if l.strip()]
@@ -347,6 +351,8 @@ _NOMBRE = re.compile(r'\d+(?![^\W\d_])')      # « 45 | 000 € », « 1 | .1 Ob
 
 # « … les articles R. 2122- ⏎ 7 du Code de la commande publique » : une phrase coupée par la marge, pas la rangée du lot 7
 _PROSE = re.compile(r"(?:du|des?|d['’]|l['’]|les?|la|et|ou|aux?|à|en|par|pour|sur|dans)(?:\b|(?<=['’]))")
+# Le délai et le montant d'un lot, retournés à la ligne sous son nom : « 12 mois à compter de la notification », « 90 000,00 € HT »
+_DELAI_OU_MONTANT = re.compile(r"(?:mois|semaines?|jours?|ann[ée]es?|ans?)\b|(?:H\.?\s?T|TTC)\b\W*$", re.IGNORECASE)
 
 
 def _lot_du_tableau(raw_id: str, label: str) -> Optional[LotDetection]:
@@ -365,7 +371,7 @@ def _lots_en_rangees(lignes: List[str], debut: int, motif: re.Pattern) -> List[L
         rangee = motif if motif.match(lignes[i]) else _LOT_TABLE_ROW_ALPHA
         m = rangee.match(lignes[i])
         texte = _COLONNE_DEVANT.sub('', m.group(2)) if m else ""
-        if not m or (_NOMBRE.match(texte) and not _NUMERO_DE_MARCHE.match(texte)) or _PROSE.match(texte):
+        if not m or (_NOMBRE.match(texte) and not _NUMERO_DE_MARCHE.match(texte)) or _PROSE.match(texte) or _DELAI_OU_MONTANT.match(texte):
             if lignes[i].strip():
                 manquees += 1
                 if manquees >= 3:

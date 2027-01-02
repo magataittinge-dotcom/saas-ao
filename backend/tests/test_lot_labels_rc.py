@@ -235,3 +235,18 @@ def test_le_nom_du_premier_lot_s_arrete_au_second_que_la_phrase_cite():
     assert _noms("Pour le lot 01 – Désamiantage et 04 – Couverture : une certification est demandée\n") == ["Lot 01 — Désamiantage"]
     assert _noms("Lot 2 : Voirie et réseaux, 3 : Espaces verts\n") == ["Lot 2 — Voirie et réseaux"]
     assert _noms("Lot 2 : Chauffage et 12 radiateurs\n") == ["Lot 2 — Chauffage et 12 radiateurs"]
+
+
+def test_le_delai_et_le_montant_d_un_lot_ne_sont_pas_des_lots():
+    """Un tableau « Type | Objet | Délais » rendu par un PDF : « 12 mois » et « 90 000,00 € HT » passaient pour les lots 12 et 90, et l'IA
+    était appelée pour les nommer."""
+    rc = ("REGLEMENT DE LA CONSULTATION\nLa consultation est décomposée en 3 lots :\nType Objet Délais\n"
+          "Lot Lot n°1 - Ateliers municipaux : Ateliers municipaux - Département des \nMonts d'Argile. - montant maximum 120 000,00 € HT\n"
+          "(CPV 45262522-6 : Travaux de maçonnerie)\n12 mois à compter de la \nnotification du contrat\n"
+          "Lot Lot n°2 - Logements - Agence Plaine et Bois - montant maximum \n90 000,00 € HT\n"
+          "(CPV 45262522-6 : Travaux de maçonnerie)\n12 mois à compter de la \nnotification du contrat\n"
+          "Lot Lot n°3 - Logements - Agence Centre - montant \nmaximum 45 000,00 € HT\n"
+          "(CPV 45262522-6 : Travaux de maçonnerie)\n12 mois à compter de la \nnotification du contrat\n")
+    assert [(lot.id, lot.nom) for lot in _detect_lots_from_rc_text(rc, "rc")] == [
+        ("lot1", "Lot 1 — Ateliers municipaux - Département des Monts d'Argile"), ("lot2", "Lot 2 — Logements - Agence Plaine et Bois"),
+        ("lot3", "Lot 3 — Logements - Agence Centre")]
