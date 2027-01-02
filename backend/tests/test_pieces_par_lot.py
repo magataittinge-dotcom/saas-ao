@@ -355,6 +355,7 @@ def test_l_attestation_demandee_a_d_autres_lots_suit_le_cahier_qui_oblige_celui_
     lignes = _lignes(client, "attestation_visite_template")
     assert [l["obligation"] for l in lignes] == attendue
     assert all(l["source_document"] == "RC.pdf" and l["source_page"] == 4 for l in lignes)
+    assert {i.lot for i in ao.query(ChecklistItem).filter_by(document_type_required="attestation_visite_template")} <= {"lot1", "lot2"}      # pas à tous les lots
 
 
 @pytest.mark.parametrize("statut, obligation", [

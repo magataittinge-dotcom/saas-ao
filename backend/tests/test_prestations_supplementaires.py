@@ -401,6 +401,9 @@ Liste des PSE :
 bois de la cabine
 - PSE 2 : Lot 13 : Fourniture de rehausseurs
 Chacun des lots fera l'objet d'un marché séparé.
+La durée des travaux est de trois mois.
+L'offre est établie en euros.
+PSE 3 : voir le planning de la maîtrise d'œuvre
 """
 CAHIER_QUI_LES_IMPOSE = "0.2.6 PRESTATIONS SUPPLEMENTAIRES EVENTUELLES (PSE)\nLes prestations supplémentaires éventuelles (PSE) doivent obligatoirement être chiffrées sous peine de nullité des offres.\n"
 NOMMEES = [{"code": "PSE 1", "nom": "Vernissage de l'ensemble des éléments bois de la cabine", "lot": "lot12"}, {"code": "PSE 2", "nom": "Fourniture de rehausseurs", "lot": "lot13"}]

@@ -2,6 +2,7 @@
 tout DC1 ou DC2 peut recevoir du marché et des trois derniers exercices. Entreprise, acheteur et montants inventés."""
 import io
 import zipfile
+from copy import deepcopy
 
 import pytest
 from docx import Document
@@ -281,5 +282,11 @@ def test_la_case_du_lot_se_coche_ou_son_numero_s_ecrit():
     """« au lot n°12 », écrit à côté d'une case vide : l'acte d'un vrai cinéma partait avec le lot et sans la coche."""
     r = fp.preremplir(_cases((False, TOUS), (True, VARIANTE), (False, LE_LOT)), SOCIETE, marche=MARCHE)
     assert (r.remplis, _cochees(r.octets)) == (["numéro du lot"], [False, True, True])
+    deux = Document(io.BytesIO(_cases((False, TOUS), (False, LE_LOT))))
+    ligne = deux.paragraphs[-1]._p
+    ligne.append(deepcopy(next(ligne.iter(qn("w:checkBox"))).getparent().getparent().getparent()))       # deux cases : laquelle est celle du lot ?
+    sortie = io.BytesIO()
+    deux.save(sortie)
+    assert not any(_cochees(fp.preremplir(sortie.getvalue(), SOCIETE, marche=MARCHE).octets))
     sans_lot = fp.preremplir(_cases((True, TOUS), (False, LE_LOT)), SOCIETE, marche={})
     assert (sans_lot.remplis, _cochees(sans_lot.octets)) == ([], [True, False])

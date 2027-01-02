@@ -234,6 +234,11 @@ def test_un_total_de_base_qui_la_laisse_de_cote_suffit(lire):
     assert lire(*FACADE, _total("=SUM(F3:F8)"), option, _total("=F9+F10", "TOTAL GENERAL HT")) == []
     assert lire(*FACADE, option, _total("=SUM(F3:F9)"), _total("=F10-F9", "TOTAL GENERAL HT")) == [_dite("PSE 1 : éclairage du cheminement")]
     assert lire(*FACADE, option, _total("=SUM(F3:F9)", "TOTAL HT, PSE comprise")) == []              # le total le dit lui-même
+    assert lire(*FACADE, option, _total("=SUM(F3:F9)"), _total("=SUM(F3:F8)", "TOTAL HT DE LA BASE")) == []      # le second total la laisse de côté
+    # des sous-totaux, que le total reprend
+    lignes, sous = FACADE[2:8], [_total(f"=SUM({plage})", "SOUS-TOTAL") for plage in ("F3:F4", "F6:F7", "F9:F11")]
+    tableau = [*FACADE[:2], *lignes[:2], sous[0], *lignes[2:4], sous[1], *lignes[4:], option, sous[2], _total("=F5+F8+F12", "TOTAL GENERAL HT")]
+    assert lire(*tableau) == [_dite("PSE 1 : éclairage du cheminement", "ligne 11", 13)]
     # le hors taxes et le TTC chacun dans sa colonne
     deux = [[*l, f"=F{n}*1.2"] if l[5:] == [PRODUIT] else l for n, l in enumerate([*FACADE, option], 1)]
     assert lire(*deux, [None, "TOTAL HT", None, None, None, "=SUM(F3:F9)", "=SUM(G3:G9)"]) == [_dite("PSE 1 : éclairage du cheminement")]
@@ -276,13 +281,13 @@ def test_un_ods_se_relit_jusqu_au_dernier_onglet(tmp_path):
         lignes = [[*l[:5], f"=[.D{n}]*[.E{n}]"] if l[5:] == [PRODUIT] else l for n, l in enumerate([*FACADE, *ajouts], 1)]
         return [*lignes, _total(total)]
     onglets = {f"Lot_{n}": onglet("=SUM([.F3:.F8])") for n in range(2, 12)}
-    onglets["Lot_12"] = onglet("=SUM([.F3:.F9])", _ligne("PSE 1 : vernissage"))
+    onglets["Lot_12"] = onglet("=SUM([.F3:.F11])", [], [None], _ligne("PSE 1 : vernissage"))          # deux lignes vides gardent leur place
     onglets["Lot_13"] = onglet("=SUM([.F4:.F8])")
-    onglets["Récap"] = [[None, "TOTAL HT", None, None, None, "=[$Lot_2.F9]+[$'Lot_12'.F10]"]]
+    onglets["Récap"] = [[None, "TOTAL HT", None, None, None, "=[$Lot_2.F9]+[$'Lot_12'.F12]"]]
     chemin = tmp_path / "DPGF.ods"
     chemin.write_bytes(_ods(onglets))
     assert {a.onglet: phrases(a) for a in relire(str(chemin))} == {
-        "Lot_12": [_dite("PSE 1 : vernissage")], "Lot_13": ["Le total de la ligne 9 n'additionne pas « Installation de chantier » (ligne 3)"]}
+        "Lot_12": [_dite("PSE 1 : vernissage", "ligne 11", 12)], "Lot_13": ["Le total de la ligne 9 n'additionne pas « Installation de chantier » (ligne 3)"]}
     # le même classeur, rempli pour le lot 12 : le contrôle du dépôt le voit, et le dit
     onglets["Lot_12"] = [[*l[:4], 10.0, l[3] * 10.0] if isinstance((l[3:] or [None])[0], int) else l for l in onglets["Lot_12"][:-1]] + [_total(540.0)]
     chemin.write_bytes(_ods(onglets))
