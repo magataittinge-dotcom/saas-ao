@@ -168,11 +168,38 @@ def test_les_trois_derniers_exercices_du_plus_ancien_au_plus_recent(cases, atten
     assert lignes[i + 1:i + 4] == attendu and lignes[i + 4] == "Part du marché"
 
 
+def test_une_case_qui_ne_dit_que_l_unite_attend_le_montant():
+    """Un formulaire de candidature à lui : « ……… € » dans chaque case, et rien ne s'y écrivait."""
+    cases = ["\u2002\u2002\u2002\u2002\u2002   \t€", "……… € HT", "euros"]
+    r = fp.preremplir(_word([["Chiffre d’affaires global", *cases], ["% dédié au marché", "%", "%", "%"]]), SOCIETE)
+    assert _lire(r.octets)[1:4] == ["1 950 000 € (2023)", "2 120 000 € (2024)", "2 240 000 € (2025)"]
+    assert fp.preremplir(_word([["Chiffre d’affaires global", "900 000 €", "€", "€"]]), SOCIETE).remplis == []
+
+
 def test_un_chiffre_d_affaires_deja_ecrit_ou_inconnu():
     tableau = [["Chiffre d’affaires global", "", ""]]
     assert fp.preremplir(_word([["Chiffre d’affaires global", "900 000 €", ""]]), SOCIETE).remplis == []
     r = fp.preremplir(_word(tableau), {**SOCIETE, "ca": ""})
     assert (r.remplis, r.a_renseigner) == ([], ["chiffre d’affaires"])
+
+
+@pytest.mark.parametrize("libelle, lu", [("Effectifs moyens", True), ("Effectif moyen annuel", True), ("Effectifs moyens de l’entreprise", True),
+                                         ("Effectifs", False), ("Effectifs moyens affectés au chantier", False)])
+def test_les_effectifs_moyens_se_disent_par_exercice_comme_le_chiffre_d_affaires(libelle, lu):
+    tableau = [["Chiffre d’affaires global", "€", "€", "€"], [libelle, "", "", ""]]
+    r = fp.preremplir(_word(tableau), {**SOCIETE, "effectifs": "11 (2024)\n12 (2025)"})
+    assert r.remplis == ["chiffre d’affaires", *["effectifs"] * lu]
+    assert _lire(r.octets)[4:] == ([libelle, "11 (2024)", "12 (2025)"] if lu else [libelle])
+    assert fp.preremplir(_word(tableau), SOCIETE).a_renseigner == ["effectif moyen"] * lu
+
+
+@pytest.mark.parametrize("cases, vides", [
+    ((["", "", ""], ["", "", ""]), ["chiffre d’affaires", "effectifs"]), ((["1,2 M€", "", ""], ["", "", ""]), ["effectifs"]),
+    ((["€", "€", "€"], ["12", "", ""]), ["chiffre d’affaires"]), ((["société créée en 2026", "", ""], ["3", "", ""]), [])])
+def test_une_ligne_annuelle_laissee_vide_se_dit_au_depot(cases, vides):
+    def formulaire(ca, effectifs):
+        return _word([["Chiffre d’affaires global", *ca], ["Effectifs moyens", *effectifs]])
+    assert fp.encore_vides(formulaire(*cases), formulaire(["€"] * 3, [""] * 3)) == vides
 
 
 # ── La route ──────────────────────────────────────────────────────────────────

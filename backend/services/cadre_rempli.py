@@ -36,6 +36,10 @@ from services import docx_exporter as exporteur
 from services import memoire_markdown as md
 from services.cadre_bordures import en_cases
 from services.cadre_questions import en_rangees
+from services.colonnes_cadre import cellules as _cellules
+from services.colonnes_cadre import colonnes as _colonnes
+from services.colonnes_cadre import donner_de_la_place
+from services.colonnes_cadre import entier as _entier
 from services.docx_greffe import Greffe
 from services.garde_archives import MO, controler_cadre
 from services.listes_texte import (
@@ -55,6 +59,8 @@ _MONTRE = tuple(qn(f"w:{nom}") for nom in ("drawing", "pict", "object", "sdt", "
     "{http://schemas.openxmlformats.org/markup-compatibility/2006}AlternateContent",)
 _MARQUES = frozenset(qn(f"w:{nom}") for nom in ("rStyle", "i", "iCs", "color", "highlight", "shd"))
 _LARGE = 0.35               # part de la largeur du tableau à partir de laquelle une cellule vide attend un texte, pas un numéro
+_NOMMEE = 0.15              # de même, quand la tête de la colonne dit que l'entreprise y répond
+_LA_NOTRE = re.compile(r"\b(?:reponses?|developpes? par|(?:par|du) (?:le )?(?:candidat|soumissionnaire|titulaire)|(?:par |de )l entreprise)\b")
 _AUTOUR = 45                # lettres de plus, au plus, sur la ligne d'un titre : son numéro, ses points
 _COUPE = 50                 # lettres d'un titre que le mémoire a raccourci : le cadre peut le continuer aussi loin qu'il veut
 _EN_TETE = 35               # de même, d'une ligne qui commence par lui
@@ -146,6 +152,7 @@ def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], 
     for place in (en_tete, *places):
         _ecrire(greffe, place, map_image, map_caption)
     _resserrer(lignes, reperes, {id(p.el) for p in places})
+    _tenir_sur_sa_page(lignes, reperes, en_haut)
     _oublier_les_proprietes(cible)
     exporteur.poser_proprietes(cible, titre, lot, org_name)
     marquer_word(cible)
@@ -494,7 +501,7 @@ def _places(cible, lignes: list[_Ligne], reperes: list[Repere], contenu, carte: 
 
     def servir(place, debut, fin, chapitre, sections):
         """Ses sections dans la place ; dans chacun de ses encadrés, quand le titre en a plusieurs, celles de leurs sous-parties qui lui répondent."""
-        encadres = _encadres(lignes, debut, fin)
+        encadres = _encadres(cible, lignes, debut, fin)
         siens = [place] + [_Place("cellule", cellule, place.largeur_cm) for _, cellule in encadres[1:]] if len(encadres) > 1 and encadres[0][1] is place.el else [place]
         for rang, ici in enumerate(siens):
             if len(siens) == 1:
@@ -533,7 +540,7 @@ def _places(cible, lignes: list[_Ligne], reperes: list[Repere], contenu, carte: 
     return places
 
 
-def _encadres(lignes: list[_Ligne], debut: int, fin: int) -> list[tuple[frozenset[str], Any]]:
+def _encadres(cible, lignes: list[_Ligne], debut: int, fin: int) -> list[tuple[frozenset[str], Any]]:
     """Les encadrés d'un même titre, et de quoi parle la question écrite dans chacun, ou juste au-dessus : « Mesures prévues pour la sécurité
     des agents | (vide) », puis « Moyens mis en œuvre pour la signalisation | (vide) »."""
     trouves, question, vu = [], list(lignes[debut].cles), lignes[debut].tableau
@@ -544,7 +551,7 @@ def _encadres(lignes: list[_Ligne], debut: int, fin: int) -> list[tuple[frozense
             vu = ligne.tableau
             rangees = [l for l in lignes if l.tableau is vu]
             case, siennes = _encadre(rangees), [cle for rangee in rangees for cle in rangee.cles]
-            place = _cellule_vide(case) if case is not None and all(len(_cellules(rangee.el)) == 1 for rangee in rangees) else None
+            place = _cellule_vide(cible, case) if case is not None and all(len(_cellules(rangee.el)) == 1 for rangee in rangees) else None
             question += siennes
             if place is not None and any(question):
                 trouves.append((_racines_precises(" ".join(question)), place.el))
@@ -589,7 +596,7 @@ def _place(cible, lignes: list[_Ligne], debut: int, fin: int, *, stricte: bool) 
     if titre.tableau is not None:
         rangees = [titre, *(l for l in dessous if l.tableau is titre.tableau)]
         for rangee in rangees:
-            if (cellule := _cellule_vide(rangee)) is not None:
+            if (cellule := _cellule_vide(cible, rangee)) is not None:
                 return cellule
         if len(rangees) > 1:
             return _Place("rangee", rangees[-1].el, _largeur_tableau(titre.tableau))
@@ -600,7 +607,7 @@ def _place(cible, lignes: list[_Ligne], debut: int, fin: int, *, stricte: bool) 
         dessous = [l for l in dessous if l.tableau is not titre.tableau]
     for ligne in dessous:
         if ligne.tableau is not None and (case := _encadre([l for l in lignes if l.tableau is ligne.tableau])) is not None:
-            return _cellule_vide(case)
+            return _cellule_vide(cible, case)
     corps = []
     for ligne in dessous:
         if ligne.tableau is None and fin == len(lignes) and any(se_signe(cle) for cle in ligne.cles):
@@ -651,19 +658,6 @@ def se_signe(cle: str) -> bool:
     return cle.startswith("fait a ") or cle in ("fait a", "a le", "le candidat", "l entreprise") or bool(mots & _SIGNER) and mots <= _AUTOUR_DE_SIGNER
 
 
-def _cellules(tr) -> list:
-    return [tc for tc in tr.iter(_TC) if next(a for a in tc.iterancestors() if a.tag == _TR) is tr]
-
-
-def _entier(el, attribut: str = "w:w") -> int:
-    valeur = "" if el is None else el.get(qn(attribut), "")
-    return int(valeur) if valeur.isdecimal() and len(valeur) < 7 else 0
-
-
-def _colonnes(tableau) -> list[int]:
-    return [_entier(col) for col in tableau.findall(f"{qn('w:tblGrid')}/{qn('w:gridCol')}")]
-
-
 def _largeur_tableau(tableau) -> float:
     return _en_cm(sum(_colonnes(tableau)) or _entier(tableau.find(f"{qn('w:tblPr')}/{qn('w:tblW')}")))
 
@@ -672,7 +666,7 @@ def _en_cm(twips: int) -> float:
     return min(max((twips - _MARGES_CELLULE) * Twips(1) / Cm(1), 4.0), exporteur.LARGEUR_UTILE_CM) if twips else 12.0
 
 
-def _cellule_vide(ligne: _Ligne) -> _Place | None:
+def _cellule_vide(cible, ligne: _Ligne) -> _Place | None:
     """La cellule vide de cette rangée où un texte tient, la plus large. Vide à gauche du texte, elle attend un numéro."""
     colonnes, vues, rang, cellules = _colonnes(ligne.tableau), [], 0, _cellules(ligne.el)
     premier_texte = next((n for n, tc in enumerate(cellules) if not _vierge(tc)), 0)
@@ -686,7 +680,16 @@ def _cellule_vide(ligne: _Ligne) -> _Place | None:
     if not vues:
         return None
     largeur, tc = max(vues, key=lambda v: v[0])
-    return _Place("cellule", tc, _en_cm(largeur)) if largeur >= _LARGE * (sum(colonnes) or largeur) else None
+    if largeur < (_NOMMEE if len(vues) == 1 and _nommee_pour_repondre(ligne, tc) else _LARGE) * (sum(colonnes) or largeur):
+        return None
+    donner_de_la_place(cible, ligne.tableau, tc, round(exporteur.LARGEUR_UTILE_CM * Cm(1) / Twips(1)) + _MARGES_CELLULE)
+    return _Place("cellule", tc, _en_cm(max(largeur, _entier(tc.find(f"{qn('w:tcPr')}/{qn('w:tcW')}")))))
+
+
+def _nommee_pour_repondre(ligne: _Ligne, tc) -> bool:
+    """« Critères | Ce qui est attendu | Réponse du candidat | Points », quatre colonnes égales : l'acheteur dit laquelle est la nôtre."""
+    cases, tete = _cellules(ligne.el), _cellules(next(ligne.tableau.iter(_TR)))
+    return len(tete) == len(cases) and bool(_LA_NOTRE.search(cle_de(_texte(tete[cases.index(tc)]))))
 
 
 def _attend(tc) -> bool:
@@ -719,6 +722,7 @@ CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?
            ("siret", re.compile(r"(?:n |no |numero )?(?:de )?siret$")),
            ("representant", re.compile(r"(?:(?:nom|identite) (?:et (?:qualite|fonction) )?(?:du |de son )?)?representant(?: legal)?(?: (?:du |de l |de la )(?:candidat|entreprise|societe|soumissionnaire))?$")),
            ("adresse", re.compile(r"adresse(?: (?:du |de l |de la )(?:candidat|entreprise|societe|siege))?$")),
+           ("effectif", re.compile(r"(?:nombre|effectif) (?:total )?(?:de |d )?(?:salarie(?: ?e)?(?: ?s)?|employe(?: ?e)?(?: ?s)?|collaborateurs)(?: (?:dans|de) (?:l entreprise|la societe))?$")),
            ("lot", re.compile(rf"(?:offre |(?:(?:le |ce )?cadre (?:de (?:reponse|memoire) )?)?concerne )?(?:pour )?(?:le )?lot(?: concerne| vise)?(?: {_NUMERO} et {_INTITULE})?$|"
                               rf"(?:{_NUMERO} et {_INTITULE}|{_INTITULE} et {_NUMERO}) (?:de |du )?lot(?: concerne| vise)?$")),
            ("numero", re.compile(rf"{_NUMERO} (?:de |du )?lot$|(?:offre )?(?:pour )?(?:le )?lot {_NUMERO}$")),
@@ -909,8 +913,13 @@ def _ajouter_au_paragraphe(p, texte: str) -> None:
     if places := places_a_remplir(_texte(p)):
         _remplacer(p, *places[0], texte.strip())
         return
+    pointille = re.search(r"[._…]{3,}[\s._…]*$|…$", _texte(p))
     for t in p.iter(_T):
         t.text = re.sub(r"[\s._…]{3,}$|[…_]+$", "", t.text or "")
+    for t in reversed(list(p.iter(_T)) if pointille else []):                 # « …… » puis « .. », dans un autre morceau du même paragraphe
+        if (t.text or "").strip(" ._…\xa0"):
+            break
+        t.text = re.sub(r"[._…]+", "", t.text or "")
     if (restent := [el for el in p.iter(_T, _TAB) if el.tag == _TAB or el.text]) and (restent[-1].tag == _TAB or restent[-1].text[-1].isspace()):
         texte = texte.lstrip()
     run = OxmlElement("w:r")
@@ -1110,6 +1119,16 @@ def _laisser_grandir(tr) -> None:
     for nom in ("w:trHeight", "w:cantSplit"):
         for el in pr.findall(qn(nom)) if pr is not None else ():
             pr.remove(el)
+
+
+def _tenir_sur_sa_page(lignes: list[_Ligne], reperes: list[Repere], chapitres: Collection[str]) -> None:
+    """Un chapitre dont l'acheteur compte les pages, dans une rangée de son tableau : elle passe tout entière à la page suivante plutôt que de
+    se couper. Plus longue que la page, elle se coupe quand même."""
+    for i, chapitre, section in reperes:
+        if section is None and lignes[i].tableau is not None and chapitre.id in chapitres:
+            pr = lignes[i].el.get_or_add_trPr()
+            if pr.find(qn("w:cantSplit")) is None:
+                pr.insert(0, OxmlElement("w:cantSplit"))
 
 
 def _resserrer(lignes: list[_Ligne], reperes: list[Repere], ecrites: set[int]) -> None:

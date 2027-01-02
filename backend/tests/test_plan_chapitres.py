@@ -402,6 +402,17 @@ def test_un_critere_ne_va_pas_a_tout_le_plan_quand_l_acheteur_ne_donne_qu_un_cad
     assert len(d_un_cadre) == 1 and pm.rattacher_criteres(plan, criteres, ailleurs)["par_partie"] == d_un_cadre
 
 
+def test_ce_qui_suit_les_deux_points_dit_lequel_des_deux_chapitres():
+    """Martigné : deux sous-critères de sécurité, deux rangées au cadre ; chaque chapitre servait les deux, et le mémoire se répétait."""
+    [suivie] = _listes("1. Sécurité du chantier – prévention\n2. Sécurité du chantier – CSPS\n3. Moyens humains\n", cadre=True)
+    criteres = _notes("Sécurité du chantier : mesures de prévention propres au lot", "Sécurité du chantier : coordination avec le CSPS", "Sécurité du chantier : accueil")
+    plan = pc.proposer(criteres, [suivie])
+    titres = {p["cle"]: p["chapitre"]["titre"] for p in plan}
+    servis = {titres[cle]: [f["nom"].partition(" : ")[2] for f in fiches] for cle, fiches in pm.rattacher_criteres(plan, criteres, suivie["parties"])["par_partie"].items()}
+    assert servis == {"Sécurité du chantier – prévention": ["mesures de prévention propres au lot", "accueil"],
+                      "Sécurité du chantier – CSPS": ["coordination avec le CSPS", "accueil"]}           # « accueil » ne dit pas lequel : les deux
+
+
 def test_un_sous_critere_va_au_chapitre_dont_la_demande_l_ecrit():
     """« Optimisation du transport des matériaux » allait aux fiches techniques des matériaux, seule partie qui parle de matériaux."""
     listes = _listes("Le mémoire technique comprendra :\n- les moyens humains ;\n- les dispositions environnementales : optimisation du transport des "
@@ -1084,6 +1095,13 @@ def test_un_cadre_par_critere_avec_un_seul_chapitre_chacun():
     listes = [_cadre_lu(cadre([("Question", "Réponse du candidat"), (question, "")]), nom) for question, nom in (("Moyens humains", "A"), ("Planning", "B"))]
     assert _noms(pc.cadres_reunis(listes)) == ["A", "B"]
     assert pc.cadres_reunis(listes[:1]) == [] and pc.cadres_reunis([]) == []
+
+
+def test_un_cadre_a_cote_vient_en_dernier():
+    """Martigné : trois questions sur l'insertion, pour un lot, à côté du cadre technique de tous."""
+    action = _cadre_lu(cadre("ACTION D'INSERTION", "1. Accueil du stagiaire", "2. Partenaires de l'emploi", "3. Suivi de l'immersion"), "1. Action.docx")
+    technique = _cadre_lu(cadre("- Moyens humains", "- Méthodologie"), "2. Mémoire.docx")
+    assert _noms(pc.cadres_reunis([{**action, "a_cote": True}, technique])) == ["2. Mémoire.docx", "1. Action.docx"]
 
 
 def test_le_memoire_environnemental_vient_apres_le_memoire_technique():

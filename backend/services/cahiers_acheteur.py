@@ -23,7 +23,7 @@ _PARTIES = (("ccap", re.compile(r"\bc ?c ?a ?p\b|\badministrati")), ("cctp", re.
 _ACTE = r"\b(?:vaut|valant|tenant lieu d|faisant office d)\b\W*(?:comme |d\W*|l\W*)*(?:acte d\W*engagement|ae)\b"
 _VAUT_ACTE = re.compile(_ACTE)
 # « Le présent document qui, signé par les représentants de l'acheteur et du titulaire, vaut acte d'engagement » : à son premier article.
-_CE_DOCUMENT_VAUT_ACTE = re.compile(r"\b(?:le present (?:document|contrat|marche|cahier|c ?c ?a? ?p)|ce document)\b(?P<avant>[^.;]{0,200}?)" + _ACTE + r"(?P<apres>[^.;]{0,160})")
+_CE_DOCUMENT_VAUT_ACTE = re.compile(r"\b(?:le present|ce) (?:document|contrat|marche|cahier|c ?c ?a? ?p)\b(?P<avant>[^.;]{0,200}?)" + _ACTE + r"(?P<apres>[^.;]{0,160})")
 _LE_CCAP_VAUT_ACTE = re.compile(r"(?:\bc ?c ?a? ?p\b|\bcahier des clauses (?:administratives )?particulieres\b)\W{0,3}(?:c ?c ?a? ?p\b\W{0,3})?" + _ACTE)
 _AUTRE_PIECE = re.compile(r"\n\s*(?=[^\W\d_a-zà-ÿ]|[•*–-])")          # la ligne suivante d'une liste, pas la suite de la phrase
 _PARTICULIERES = re.compile(r"\bclauses particulieres\b|\bc ?c ?p\b")

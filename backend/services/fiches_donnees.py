@@ -478,6 +478,11 @@ def exercices_declares(cfg: Optional[MemoireConfig]) -> list[dict]:
     return sorted(lignes, key=lambda x: x["annee"], reverse=True)
 
 
+def effectif_declare(cfg: Any) -> int:
+    """Combien de personnes l'entreprise déclare : ses effectifs par métier, à défaut l'effectif moyen du dernier exercice. 0 : elle ne le dit pas."""
+    return sum(e["effectif"] for e in _effectifs(cfg)) or next((n for e in exercices_declares(cfg) if (n := _entier(e["effectif"]))), 0)
+
+
 def _identite(db: Session, org: Organization, cfg: Optional[MemoireConfig], jour: date) -> dict:
     societe = _societe(org, cfg, db)
     capital = _g(org, "capital_social")

@@ -250,6 +250,14 @@ def test_une_question_sur_le_prix_et_une_source_introuvable_sont_ecartees(client
     assert [p["question"] for p in r.json()["points"]] == [Q1["question"]]
 
 
+def test_la_visite_exigee_d_autres_lots_n_est_pas_une_question_du_notre():
+    _, rc = _pieces()
+    ccap = SimpleNamespace(type="ccap", file_name="CCAP.pdf", related_lots=["all"], extracted_text="Les entreprises des lots suivants :\n- Lot n°01 : Gros-œuvre\n- Lot n°02 : Terrassements\ndevront obligatoirement effectuer une "
+                         "visite du site avant la remise de leur offre.\n")
+    assert [p["question"] for p in pe.du_texte([rc, ccap], ["lot10"])] == []
+    assert len(pe.du_texte([rc, ccap], ["lot1"])) == len(pe.du_texte([rc, ccap], ["lot10", "lot2"])) == len(pe.du_texte([rc, ccap])) == 1
+
+
 def test_la_question_de_la_visite_s_enregistre_avec_sa_source(client, db_session, test_org, modele):
     _projet(db_session, test_org.id)
     db_session.query(ProjectDocument).filter_by(file_name="RC-demo.pdf").update({"extracted_text": RC + "1.4 La visite du site est conseillée."})

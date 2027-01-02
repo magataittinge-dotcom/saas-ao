@@ -431,7 +431,7 @@ def _acte_a_part(exigence) -> Optional[str]:
     return nomme and (ACTE_DES_PSE if nomme[1] else ACTE_DE_LA_VARIANTE)
 
 
-def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPlan:
+def plan_checklist(rows, *, declaration_a_remplir: bool = False, candidature_a_remplir: bool = False) -> ChecklistPlan:
     """Classe puis consolide une liste d'exigences (ComplianceItem) en lignes de
     checklist. Consolidation par (scope, type de pièce) ; non-pièces exclues.
     Une pièce demandée plusieurs fois garde sa demande la plus forte.
@@ -443,7 +443,8 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
 
     ``rows`` : itérable d'objets portant ``exigence_text``, ``lot``,
     ``source_excerpt``, ``piece``. Fonction PURE (aucune DB) — testable directement.
-    ``declaration_a_remplir`` : l'acheteur joint son modèle de déclaration sur l'honneur.
+    ``declaration_a_remplir`` : l'acheteur joint son modèle de déclaration sur l'honneur ; ``candidature_a_remplir`` : son propre
+    formulaire de candidature, qu'il demande donc à la place du DC1.
     """
     def _scope(r):
         return None if getattr(r, "lot", None) in (None, "_commun") else r.lot
@@ -466,6 +467,8 @@ def plan_checklist(rows, *, declaration_a_remplir: bool = False) -> ChecklistPla
             return
         if de_base and (a_part := _acte_a_part(r)):
             lue = replace(lue, group="fournir", canonical_type="autre", label=a_part)
+        if candidature_a_remplir and lue.canonical_type in ("dc1", "dc2") and DE_L_ACHETEUR.match(_norm(nom := r.piece.get("nom") if isinstance(getattr(r, "piece", None), dict) else None)):
+            lue = replace(lue, group="fournir", canonical_type="autre", label=nom)
         if lue.quand == demandees.DEPOT and getattr(r, "category", None) == "candidature" and _passage(r) in promises:
             lue = replace(lue, quand=demandees.ATTRIBUTION)       # le règlement, s'il la demande au dépôt, garde le dernier mot (`_absorber`)
         excerpt = getattr(r, "source_excerpt", None)
@@ -817,8 +820,10 @@ def _tenir_compte_des_formulaires(plan: ChecklistPlan, declaration_a_remplir: bo
     dume, honneur = au_depot.get("dume"), au_depot.get("declaration_honneur")
     remplacants = [*nationaux, *filter(None, [dume])]
     propre = next((l for l in plan.lines if l.canonical_type == "autre" and l.scope is None and l.quand != demandees.ATTRIBUTION
-                   and DE_L_ACHETEUR.match(_norm(l.label))), None) if remplacants and all(l.si == demandees.AU_CHOIX for l in remplacants) else None
+                   and DE_L_ACHETEUR.match(_norm(l.label))), None) if all(l.si == demandees.AU_CHOIX for l in remplacants) else None
     _ranger_les_renseignements(plan, propre or next((au_depot[t] for t in _FORMULAIRES if t in au_depot), None))
+    if not remplacants:
+        propre = None
     if propre:
         propre.quand, propre.si = demandees.DEPOT, None
         for formulaire in remplacants:

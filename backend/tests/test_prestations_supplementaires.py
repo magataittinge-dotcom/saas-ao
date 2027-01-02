@@ -64,6 +64,30 @@ def test_le_lot_ecrit_apres_le_code_est_le_sien():
                  "PSE 1 : Lot n° 2 : Faux-plafonds et isolation\n6. DELAIS\n") == [("lot2", "PSE 1", "Faux-plafonds et isolation")]
 
 
+PSE_SANS_NUMERO = """3.4 Prestations supplémentaires éventuelles (PSE)
+La consultation permet de réaliser des prestations supplémentaires relatives à :
+• Lot 02 : Gros-œuvre
+o un support en béton pour la cuve de récupération des
+eaux de pluie
+• Lot 05 : Menuiseries extérieures
+o des stores à lames orientables ;
+o l'habillage des tableaux
+• Lot 07 : Peinture
+• Lot 10 : Électricité
+o L'éclairage de l'allée.
+Si ces PSE sont retenues, elles le seront à l'attribution du contrat.
+Vous devez obligatoirement chiffrer ces PSE dans votre offre, à défaut celle-ci sera irrégulière.
+3.5 Variantes
+"""
+
+
+def test_celles_que_le_reglement_nomme_sous_chaque_lot_sans_les_numeroter():
+    """Martigné : l'obligation vient après la liste, et aucune prestation n'a de numéro ; l'écran disait « à voir au dossier » sans les nommer."""
+    assert _lues(PSE_SANS_NUMERO) == [("lot2", "PSE", "Support en béton pour la cuve de récupération des eaux de pluie"),
+                                      ("lot5", "PSE", "Stores à lames orientables"), ("lot5", "PSE", "Habillage des tableaux"), ("lot7", "PSE", None),
+                                      ("lot10", "PSE", "Éclairage de l'allée")]
+
+
 def test_sans_lots_ni_liste_l_obligation_reste_dite():
     assert _lues("Les candidats doivent obligatoirement répondre à la PSE 1 : pose d'un portail.") == [(None, "PSE 1", "Pose d'un portail")]
     champ, _ = pse.du_dossier([_piece("Le candidat est tenu de répondre aux prestations supplémentaires éventuelles décrites au CCTP.")])
@@ -246,6 +270,7 @@ def test_sans_page_qui_dise_son_lot_seul_un_cahier_d_un_lot_ou_une_prestation_un
     article = "6.6 PRESTATIONS SUPPLEMENTAIRES EVENTUELLES\n6.6.1 PLINTHES BOIS\n6.6.2 PORTE PALIERE\n7.1 NETTOYAGE\n7.1.1 BENNES\n"
     autre = article.replace("6.", "8.").replace("PLINTHES BOIS", "FAIENCES")
     assert _au_cahier(article, "6") == [("lot6", "PSE 6.6.1", "PLINTHES BOIS"), ("lot6", "PSE 6.6.2", "PORTE PALIERE")]
+    assert _au_cahier(article.replace("SUPPLEMENTAIRES", "SUPPLEMANTAIRE"), "6") == _au_cahier(article, "6")              # écrit ainsi dans un vrai cahier
     assert [lot for lot, *_ in _au_cahier(article, "all")] == [None, None]
     assert _au_cahier(article + autre, "all") == []                                 # celles de quel lot ?
     assert _au_cahier("6.6 PRESTATIONS SUPPLEMENTAIRES EVENTUELLES\nSans objet.\n7.1 NETTOYAGE\n7.1.1 BENNES\n", "6") == []

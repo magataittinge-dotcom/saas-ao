@@ -33,7 +33,7 @@ def fond(texte: str) -> str:
 
 TIRETS = "-–—−‐‑"
 # Ronds, carrés, flèches, coches ; les puces des polices de symboles (Wingdings) sortent des PDF en zone privée.
-PUCES = "•·●*▪■◼□◻►▶▸‣○◦➢➤➔→⇒✓✔❖◆♦"
+PUCES = "•·●*▪■◼□◻❑❒❏☐▢►▶▸‣○◦➢➤➔→⇒✓✔❖◆♦"
 CLASSE_PUCES = re.escape(TIRETS + PUCES) + "\uf000-\uf0ff"          # à mettre entre crochets dans une expression
 _MEME_PUCE = {**dict.fromkeys(TIRETS, "-"), **dict.fromkeys("•·●\uf0b7", "•")}
 _RE_PUCE = re.compile(rf"\s*([{CLASSE_PUCES}])\s*")
@@ -284,7 +284,7 @@ class Texte:
 
 FIN_DE_PHRASE = re.compile(r"[:;]|[.!?](?=\s|$)")
 FIN_FORTE = re.compile(r"[.!?;](?=\s|$)")                       # « Mémoire technique : 20 pages » est une seule phrase
-_ABREGE = re.compile(r"(?:\b(?:art|cf|ex|p|pp|al|m|mm|st|ste|ref|env|max|min|tel|no|num|inc)|n°?)$")
+_ABREGE = re.compile(r"(?:\b(?:art|cf|ex|p|pp|al|m|mm|st|ste|ref|env|max|min|tel|no|num|inc|n)|n°)$")
 _ARTICLE_DE_CODE = re.compile(r"\b[lrd]\.\s*\d{3}")                    # « L. 2141-1 », « R. 2143-6 », « D. 8222-5 »
 _NUMERO_SEUL = re.compile(r"\s*\(?(?:\d{1,2}|[a-z]|[ivx]{1,5})$")
 

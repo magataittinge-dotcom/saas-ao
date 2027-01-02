@@ -464,8 +464,10 @@ _EN_SUSPENS = re.compile(r"\b(?:concernant|relati(?:f|ve)s?\s+aux?|portant\s+sur
 
 def _elements(rubriques: Iterable[Rubrique]) -> list[_Element]:
     """Les éléments du premier niveau, avec leurs sous-rubriques. Ce qui est écrit dessous (consignes, sous-éléments) est rangé
-    dans leurs lignes ; de même ce qui suit un deux-points ou une case du tableau (« Moyens humains : organigramme, CV »)."""
-    sortie: list[_Element] = []
+    dans leurs lignes ; de même ce qui suit un deux-points ou une case du tableau (« Moyens humains : organigramme, CV »), sauf quand
+    c'est lui qui distingue deux éléments (« Sécurité : prévention », « Sécurité : coordination »)."""
+    rubriques, sortie = list(rubriques), []
+    avant = Counter(_cle(r.titre.partition(":")[0]) for r in rubriques if r.niveau == 0 and ":" in r.titre and "\t" not in r.titre)
     for r in rubriques:
         brut = sans_ses_points(sans_etiquette(r.titre.strip("\t ")))
         titre, signe, suite = brut.partition("\t" if "\t" in brut else ":")
@@ -473,7 +475,7 @@ def _elements(rubriques: Iterable[Rubrique]) -> list[_Element]:
             nom, _, reste = suite.partition(":")
             if nom.strip() and len(titre) + len(nom) <= _MAX_EN_SUSPENS:
                 titre, suite = f"{titre.rstrip()} {nom.strip()}", reste
-        elif signe == ":" and not (4 <= len(titre.strip()) <= 90 and suite.strip()):
+        elif signe == ":" and (not (4 <= len(titre.strip()) <= 90 and suite.strip()) or avant[_cle(r.titre.partition(":")[0])] > 1 and len(brut) <= MAX_TITRE):
             titre, suite = brut, ""
         dessous = [x for x in (" ".join(suite.split()), *r.texte) if len(x) > 3 and not _champ(x)]
         lu = _element(titre, r.debut, r.fin, r.fin_titre, r.numero, dessous)
@@ -742,6 +744,38 @@ def _reponses_annoncees(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
     return sortie
 
 
+# « ARTICLE | CRITERES | POINTS DEVELOPPES PAR LE CANDIDAT | POINTS », puis « 2.2. Moyens humains Moyens humains adaptés… Notation : … | 6 »
+_COLONNE_DE_REPONSE = re.compile(r"\W*(?:(?:points? developpes?|elements? (?:fournis|apportes)|precisions?|descriptions?|commentaires?|developpements?) (?:par|du|de) (?:le |l.\s?)?"
+                                 r"(?:candidat|entreprise|soumissionnaire)|reponses?(?: (?:du|de) (?:l.\s?)?(?:candidat|entreprise|soumissionnaire))?)\W*")
+_CASE_NUMEROTEE = re.compile(r"\s*(\d{1,2}(?:\.\d{1,2}){1,2})\.?\s+(?=[^\W\d_])")
+_POINTS_SEULS = re.compile(r"\W*\d{1,3}(?:[.,]\d+)?\s*(?:points?|pts?|%)?\W*")
+_NOUVELLE_PHRASE = re.compile(r"(?<=\w)\s+(?=[A-ZÀ-Ý][a-zà-ÿ]+(?:['’ ]\s?[a-zà-ÿ(]|\s*:))")      # deux paragraphes de la case, mis bout à bout par la lecture
+
+
+def _rangees_notees(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
+    """Un tableau dont une colonne, vide, attend la réponse du candidat entre le sous-critère numéroté et ses points : chaque rangée est un
+    chapitre. Le critère, fusionné à gauche, n'est que le groupe. Vide si l'en-tête ne nomme pas cette colonne, ou si elle est déjà écrite."""
+    debut = next((i for i, x in enumerate(lignes) if len(cases := x.plie.split("\t")) >= 3 and any(_COLONNE_DE_REPONSE.fullmatch(c) for c in cases[1:])), None)
+    if debut is None:
+        return []
+    sortie: list[Rubrique] = []
+    for ligne in lignes[debut + 1:]:
+        if not ligne.brut:
+            continue
+        cases = ligne.brut.split("\t")
+        rang = next((n for n, case in enumerate(cases) if _CASE_NUMEROTEE.match(case)), None)
+        if rang is None or len(cases) < 2 or not all(_POINTS_SEULS.fullmatch(c) for c in cases[rang + 1:]) or rang == len(cases) - 1:
+            break
+        numero = _CASE_NUMEROTEE.match(cases[rang])
+        dite, depart = cases[rang][numero.end():], ligne.debut + sum(len(c) + 1 for c in cases[:rang]) + numero.end()
+        coupe = _NOUVELLE_PHRASE.search(dite)
+        titre = (dite[:coupe.start()] if coupe else dite).strip()
+        if len(titre) > MAX_TITRE:
+            return []
+        sortie.append(Rubrique(0, numero[1], titre, depart - len(numero[0].lstrip()), ligne.debut + len(ligne.brut), depart + len(titre), [dite[coupe.end():].strip()] if coupe else [], case=True))
+    return sortie if len(sortie) >= 2 else []
+
+
 def _rangees_a_remplir(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
     """« Modes opératoires Décrire les méthodes… | [À compléter par l'entreprise] » : chaque rangée d'un tableau à deux colonnes, l'une dite
     par l'acheteur, l'autre laissée à l'entreprise. Vide, la seconde ne laisse rien dans le texte : c'est l'en-tête (« | Réponse du
@@ -837,6 +871,8 @@ def rubriques_du_cadre(t: Texte) -> list[Rubrique]:
     lignes = lignes[titre:]
     if annoncees := _reponses_annoncees(t, lignes):
         return annoncees
+    if notees := _rangees_notees(t, lignes):
+        return notees
     meilleure: list[Rubrique] = []
     note, essais, puces = (0, 1), 0, set()                     # des numéros simples, à défaut « 1.1 », à défaut des puces
     for i, ligne in enumerate(lignes):
@@ -959,7 +995,7 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
                 memoire = objet.startswith(("memoire", "offre")) and not a_part
                 plan = entree.get("plan", True) and not a_part and not (objet.startswith("not") and objet.endswith(("environnementale", "environnementales")))
                 sortie.append({"cadre": bool(entree.get("cadre")), "plan": plan, "memoire": memoire, "jointes": annonce.jointes,
-                               "partielle": annonce.partielle, "groupe": entree.get("groupe"), "parties": parties})
+                               "partielle": annonce.partielle, "groupe": entree.get("groupe"), "a_cote": bool(entree.get("a_cote")), "parties": parties})
     return sortie
 
 

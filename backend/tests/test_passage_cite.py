@@ -64,8 +64,7 @@ Le pli est remis avant la date limite. La demande de l'acheteur est satisfaite o
     ("L'acte d'engagement (AE) et ses annexes Oui", "L'acte d'engagement (AE) et ses annexes", "oui"),
     ("Relevé d'Identité Bancaire", "Relevé d'Identité Bancaire", "non"),
     ("Le mémoire technique justifiant des dispositions que compte prendre le candidat pour",
-     "Le mémoire technique justifiant des dispositions que compte prendre le candidat pour mener à bien sa prestation. Ce document sert au "
-     "jugement.", "oui"),
+     "Le mémoire technique justifiant des dispositions que compte prendre le candidat pour mener à bien sa prestation.", "oui"),
     ("Indication des techniciens ou des organismes techniques, qu'ils", "Indication des techniciens ou des organismes techniques, qu'ils soient "
      "ou non intégrés au candidat, et notamment des responsables du contrôle de la qualité", "non"),
     # hors du tableau : après lui, ou sous un autre article
@@ -313,3 +312,11 @@ def test_un_article_de_loi_ne_coupe_pas_la_phrase(phrase):
 def test_un_lot_nomme_par_une_lettre_finit_sa_phrase():
     lue, _ = LecteurRc("Le candidat répond au lot L. 12 jours suffisent.").phrase("Le candidat répond au lot", 400)
     assert lue == "Le candidat répond au lot L."
+
+
+@pytest.mark.parametrize("case", ["❑", "☐", "□", "▢", "❒", "❏", "\uf06f"])
+def test_une_liste_a_cases_finit_chaque_piece_a_la_suivante(case):
+    """Une liste de contrôle, une case devant chaque pièce : sous « Fiches techniques », l'écran citait les cinq pièces d'après."""
+    pieces = ("Les fiches techniques des produits", "CVs, diplômes, attestations de formation", "Cas groupement et/ou sous-traitance le cas échéant")
+    lecteur = LecteurRc("Article 6 – Contenu de l'offre\n" + "".join(f"{case} {p}\n" for p in pieces))
+    assert [lecteur.phrase(p, 300)[0] for p in pieces] == list(pieces)

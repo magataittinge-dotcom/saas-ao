@@ -43,6 +43,13 @@ def _lu(texte, type_="rc"):
     ("Il n'y aura pas de négociation.", ("exclue", None, False)), ("Aucune négociation ne sera engagée.", ("exclue", None, False)),
     ("Les offres ne pourront faire l'objet d'aucune négociation.", ("exclue", None, False)),
     ("PSE Sans\nNégociation Sans\nVisite sur site Obligatoire", ("exclue", None, False)),
+    # comment elle se passe ne dit pas qu'elle aura lieu, et ce qui vient après elle ne dit pas qu'elle n'a pas lieu
+    ("6.2 Négociation\nLa commune se réserve la possibilité d'ouvrir une phase de négociation avec les trois meilleures offres. Elle pourra attribuer le marché "
+     "sur la base des offres initiales sans négociation.\nLa négociation sera menée dans le respect du principe d'égalité de traitement.", ("reservee", "les trois meilleures offres", True)),
+    ("L'acheteur se réserve la possibilité de négocier.\nLes offres remises à l'issue peuvent faire l'objet d'une régularisation.\nLes offres finales ne feront pas "
+     "l'objet d'une négociation.", ("reservee", None, False)),
+    ("La présente procédure permet la tenue d'une négociation.\nL'acheteur se réserve la possibilité d'engager une négociation avec les trois (3) offres ayant "
+     "obtenu les meilleures notes.", ("reservee", "les trois offres", False)),
 ])
 def test_ce_que_le_reglement_dit_de_la_negociation(texte, lu):
     assert _lu(texte) == lu

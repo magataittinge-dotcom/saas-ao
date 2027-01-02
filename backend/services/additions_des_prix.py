@@ -4,7 +4,8 @@
 
 Des faits, lus dans les formules, avant même qu'un prix y soit : quelles lignes, sous quel total. Jamais un avis sur un prix. Une formule qui
 n'est pas une simple addition (une condition, une somme divisée par deux) couvre tout ce qu'elle cite, et ne compte rien deux fois : dans le
-doute, rien n'est dit. Une option, une variante, une tranche qui a son propre total ne sont pas des oublis.
+doute, rien n'est dit. Une option, une variante, une tranche qui a son propre total ne sont pas des oublis ; son total qui reprend au
+passage celui du marché (« =SUM(E258:E275) », le total du marché à la ligne 262) est une erreur.
 
 Un mot à la place d'une quantité (« PM ») que la formule multiplie met la ligne, puis le total, en erreur dès que le prix y est : cela se dit
 aussi, parce que l'entreprise ne peut pas corriger une feuille que l'acheteur a verrouillée."""
@@ -39,7 +40,7 @@ _NOMBRE = re.compile(r"[-+]?[\d\s.,]+%?")                                     # 
 _LIEN = re.compile(r"\s*(?:SUM\s*\(|SUBTOTAL\s*\(\s*(?:10)?9\s*,|[+,()\s])")
 # « =C175 », « =CONCATENATE("Sous total : ",B16) » : le titre d'un chapitre, recopié devant son total ou au récapitulatif
 _MORCEAU = re.compile(r'"([^"]*)"|\$?([A-Z]{1,3})\$?(\d{1,7})(?![\w(:])')
-_TITRE_RECOPIE = re.compile(rf"(?:CONCAT(?:ENATE)?\()?(?:{_MORCEAU.pattern})(?:\s*[&,]\s*(?:{_MORCEAU.pattern}))*\)?")
+_TITRE_RECOPIE = re.compile(rf"\+?(?:CONCAT(?:ENATE)?\()?(?:{_MORCEAU.pattern})(?:\s*[&,]\s*(?:{_MORCEAU.pattern}))*\)?")
 _ARRONDI = re.compile(r"^\s*ROUND\s*\((.*),\s*\d\s*\)\s*$", re.S)
 _TOTAL = re.compile(r"\btota(?:l|ux)\b|^montant (?:h ?t|hors taxes?|global|du lot|des travaux)\b")
 _SOUS_TOTAL = re.compile(r"\b(?:sous|s) tota(?:l|ux)\b|\btotal (?:h ?t )?\d+(?: \d+)*$")            # « TOTAL 2.4 » : celui du chapitre 2.4
@@ -62,6 +63,7 @@ class Additions(NamedTuple):
     chiffres: frozenset[int]                # le rang de tous les onglets de prix du classeur
     recapitulatif: str = ""                 # l'onglet où s'écrit ce total, quand ce n'est pas celui des prix
     chacune: int = 0                        # combien de fois, au moins, il compte chaque ligne, quand il les répète toutes
+    options: list[tuple[int, int, int]] = []    # le total d'une option, la ligne où son addition commence, le total du marché pris au passage
 
 
 class _Trop(Exception):
@@ -108,6 +110,8 @@ def phrases(a: Additions) -> list[str]:
     for prises, lignes in ailleurs.items():
         dites.append(f"{'Le total TTC de la' if len(lignes) == 1 else 'Les totaux TTC des'} {_lignes(lignes)} {'additionne' if len(lignes) == 1 else 'additionnent'} {'la' if len(prises) == 1 else 'les'} "
                      f"{_lignes(list(prises))}, pas le hors taxes et la TVA écrits juste au-dessus")
+    for option, debut, general in a.options:
+        dites.append(f"Le total de la ligne {option} additionne depuis la ligne {debut} : il ajoute à ses propres lignes le total de la ligne {general}")
     for (mot, total), lignes in a.mots.items():
         seule = len(lignes) == 1
         dites.append(f"« {mot} » est écrit {'à la' if seule else 'aux'} {_lignes(lignes)}, là où la formule attend un nombre : une fois {'son' if seule else 'leur'} prix rempli, "
@@ -150,6 +154,7 @@ class _Classeur:
         self.formules: dict[Case, str] = {}
         self.textes: dict[tuple[str, int], dict[int, str]] = defaultdict(dict)       # onglet, ligne → colonne → texte
         self.nombres: set[Case] = set()                                              # les quantités de l'acheteur
+        self.uns: set[Case] = set()
         self.onglets: list[str] = []
         self._lire(chemin)
         self.additions = {c: p for c, f in self.formules.items() if (p := _additionnees(f))}
@@ -170,6 +175,8 @@ class _Classeur:
                 for k, valeur in enumerate(valeurs, 1):
                     if isinstance(valeur, (int, float)) and valeur:
                         self.nombres.add((titre, k, n))
+                        if valeur == 1:
+                            self.uns.add((titre, k, n))
                     if not isinstance(valeur, str) or not valeur.strip():
                         continue
                     if not valeur.startswith("="):
@@ -196,12 +203,24 @@ class _Classeur:
             colonnes = {column_index_from_string(c) for o, c, l, _ in citees if l == ligne and not o}
             if ("*" in formule or "PRODUCT" in formule) and len(colonnes) >= 2 and all(l == ligne and not o for o, _, l, _ in citees):
                 produits[case] = colonnes
+                if len(colonnes) == 2 and (repris := self._repris(onglet, ligne, colonnes)):
+                    self.additions[case] = [repris]
+                    del produits[case]
         servent = {(onglet, c, ligne) for (onglet, _, ligne), colonnes in produits.items() for c in colonnes}
         prix = set(produits) - servent
         forfaits = {(o, c, l) for (o, c, l), f in self.formules.items()                    # « =E9 » : au forfait, le prix unitaire est le montant
                     if (m := _PLAGE.fullmatch(f.strip().lstrip("+"))) and not (m[1] or m[2] or m[5]) and int(m[4]) == l}
         colonnes = {p[:2] for p in prix}
         return {p for p in prix | {f for f in forfaits if f[:2] in colonnes} if self._se_chiffre(p, produits.get(p, ()))}
+
+    def _repris(self, onglet: str, ligne: int, colonnes: set[int]) -> Optional[tuple]:
+        """Au récapitulatif, « 1 Ens × le total du chapitre, repris de sa ligne » (« =D244*C244 », « =E9 » en D244) : un total repris, pas un prix."""
+        for repris, fois in (sorted(colonnes), sorted(colonnes, reverse=True)):
+            m = _PLAGE.fullmatch(self.formules.get((onglet, repris, ligne), "").strip().lstrip("+"))
+            if m and not (m[1] or m[2] or m[5]) and int(m[4]) != ligne and (onglet, fois, ligne) in self.uns:
+                if (onglet, column_index_from_string(m[3]), int(m[4])) in self.formules:
+                    return None, repris, ligne, repris, ligne
+        return None
 
     def _se_chiffre(self, prix: Case, citees) -> bool:
         """Une unité, ou une quantité de l'acheteur : la même formule, recopiée jusque sur les titres et les lignes vides, n'y chiffre rien."""
@@ -294,7 +313,16 @@ class _Classeur:
             return sans_total
         ailleurs = set().union(*(fois.keys() | vus for c in totaux if c != total and self._a_son_compte(c, total, totaux) for fois, vus in (self.compte(c),)))
         oubliees, repetees, chacune = self._ecarts_du_total(onglet, total, attendus - pris - ailleurs)
-        return Additions(onglet, rang, total[2], oubliees, repetees, ttc, mots, self.chiffres, "", chacune) if oubliees or repetees else sans_total
+        options = self._options_qui_enjambent(total, totaux)
+        if not (oubliees or repetees or options):
+            return sans_total
+        return Additions(onglet, rang, total[2], oubliees, repetees, ttc, mots, self.chiffres, "", chacune, options)
+
+    def _options_qui_enjambent(self, total: Case, totaux: set[Case]) -> list[tuple[int, int, int]]:
+        """« Total HT PSE » qui additionne de la ligne 258 à la ligne 275, quand le total du marché est à la 262. Partie de ce total même, ce serait
+        « le marché, option comprise »."""
+        return sorted((ligne, debut, total[2]) for onglet, colonne, ligne in totaux if onglet == total[0] and _A_PART.search(self._texte(onglet, ligne))
+                      for autre, c1, debut, c2, fin in self.additions.get((onglet, colonne, ligne), ()) if not autre and c1 == c2 == total[1] and debut < total[2] <= fin)
 
     def _ecarts_du_total(self, onglet: str, total: Case, absents: set[Case]) -> tuple[list[tuple[str, list[int]]], list[int], int]:
         oubliees = self._nommer(onglet, {p for p in absents if not self._a_part(p, total)}, total)

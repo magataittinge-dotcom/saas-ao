@@ -112,6 +112,13 @@ def _dite(texte: str, id_: str, **infos) -> dict:
     ("Avance de 7 %. Je souhaite bénéficier de l'avance : oui / non si le montant du marché est supérieur à 200 000 € HT, le versement de l'avance est "
      "conditionné par une garantie à première demande.",
      ["Pour un marché de plus de 200\u00a0000\u00a0€ HT, il faut"], ["d'avance,", "Prévue au-dessus"]),
+    ("Une avance de 5 % est versée au titulaire, demande de garantie possible (si supérieure à 15 000 € HT).", [], ["Prévue au-dessus de 15"]),
+    # Martigné : le seuil d'une PME n'est pas celui des autres, et les 15 000 € sont ceux de la garantie, pas de l'avance
+    ("Une avance de 10 % est versée si le montant du marché est supérieur à 50 000 € HT. Si vous êtes une petite ou moyenne entreprise, ce taux est "
+     "porté à 20 % et s'applique dès que le montant ci-avant atteint 40 000 € HT. Demande de garantie possible (si supérieure à 15 000 € TTC). Pour toute "
+     "avance inférieure à 15 000 € TTC, aucune caution bancaire n'est à fournir. Dans les autres cas, vous devez présenter une garantie à première demande.",
+     ["Prévue au-dessus de 50\u00a0000\u00a0€ HT, dès 40\u00a0000\u00a0€ HT pour une PME.",
+      "Au-dessus de 15\u00a0000\u00a0€ TTC d'avance, il faut d'abord une garantie à première demande de votre banque."], ["Prévue au-dessus de 15"]),
     ("Une avance de 5 % est versée. Si le montant du marché est supérieur à 200 000 € HT, une visite est obligatoire. La retenue de garantie est "
      "remplacée par une garantie à première demande.", [], ["garantie", "au-dessus", "Pour un marché"]),
     ("Une avance de 5 % est versée. 7.2 Garanties financières de l'avance\nLe titulaire doit justifier de la constitution d'une caution\npersonnelle et "

@@ -10,7 +10,7 @@ from models.compliance_item import ComplianceItem
 from models.project import Project, ProjectDocument
 from services.checklist_builder import generate_checklist_from_db
 from services.checklist_typology import ChecklistLine, plan_checklist
-from services.formulaires_acheteur import avec_ceux_qui_se_disent, avec_les_formulaires
+from services.formulaires_acheteur import avec_ceux_qui_se_disent, avec_les_formulaires, avec_leur_titre
 from services.titre_de_piece import apres_lecture
 
 AO = "ao-formulaires"
@@ -257,6 +257,43 @@ def test_la_declaration_sur_l_honneur_de_l_acheteur_a_sa_ligne(client, ao, test_
     [sienne] = [l for nom, l in lignes.items() if "honneur" in nom]
     assert (sienne["document_type_required"], sienne["template_project_doc_id"], sienne["signature_required"]) == ("declaration_honneur", "dsh", True)
     assert "Lettre de candidature (DC1)" in lignes
+
+
+def test_le_formulaire_de_candidature_de_l_acheteur_remplace_le_dc1(client, ao, test_org):
+    """« Le formulaire de candidature (qui remplace les DC1 et DC2) » : l'IA y voit un DC1, et l'écran en proposait le modèle officiel."""
+    ao.add(ComplianceItem(id="fc", project_id=AO, exigence_text="Formulaire de candidature", source_excerpt="Le formulaire de candidature (qui remplace les DC1 et DC2)",
+                          category="candidature", priority="obligatoire", status="non_couvert", lot="_commun",
+                          piece={"type": "dc1", "nom": "Formulaire de candidature", "quand": "depot", "si": None}))
+    ao.commit()
+    generate_checklist_from_db(ao, AO, test_org.id)
+    assert "Lettre de candidature (DC1)" in _liste(client) and "Formulaire de candidature" not in _liste(client)        # sans le sien, l'officiel
+    ao.add(ProjectDocument(id="fdc", project_id=AO, type="autre", file_name="2-0_FORMULAIRE DE CANDIDATURE.docx", file_url="/uploads/f", related_lots=["all"],
+                           extracted_text=""))
+    ao.commit()
+    generate_checklist_from_db(ao, AO, test_org.id)
+    lignes = _liste(client)
+    assert lignes["Formulaire de candidature"]["template_project_doc_id"] == "fdc" and "Lettre de candidature (DC1)" not in lignes
+
+
+SALARIES = "(APPLICATION DES ARTICLES…)\nLISTE NOMINATIVE DES SALARIÉS ÉTRANGERS SOUMIS A AUTORISATION DE TRAVAIL\nJe, soussigné :"
+
+
+@pytest.mark.parametrize("demande, debuts, attendu", [
+    ("Liste nominative des salariés étrangers", [SALARIES], "f0.docx"),
+    ("Liste nominative des salariés étrangers", [SALARIES, SALARIES], None),                                         # lequel ?
+    ("Liste nominative des salariés étrangers", ["Fiche\nA\nB\nListe nominative des salariés étrangers"], None),   # plus bas, il ne fait qu'en parler
+    ("Liste des salariés", [SALARIES], None), ("Liste nominative des sous-traitants étrangers", [SALARIES], None),
+])
+def test_le_titre_du_formulaire_dit_la_piece_quand_son_nom_ne_le_dit_pas(demande, debuts, attendu):
+    fichiers = [(_piece(f"f{n}.docx"), debut) for n, debut in enumerate(debuts)]
+    [ligne] = avec_leur_titre([_ligne(demande)], fichiers, lot_ouvert=None, lots_du_rc=[])
+    assert (ligne.group, ligne.trame_id) == (("completer", attendu) if attendu else ("fournir", None))
+    assert avec_leur_titre([_ligne(demande, trame="x")], fichiers, lot_ouvert=None, lots_du_rc=[])[0].trame_id == "x"
+
+
+def test_un_formulaire_deja_donne_a_sa_ligne_n_en_sert_pas_une_autre():
+    lignes = [_ligne("Attestation des salariés", trame="f0.docx"), _ligne("Liste nominative des salariés étrangers")]
+    assert [l.trame_id for l in avec_leur_titre(lignes, [(_piece("f0.docx"), SALARIES)], lot_ouvert=None, lots_du_rc=[])] == ["f0.docx", None]
 
 
 def test_un_formulaire_range_apres_coup_prend_sa_ligne(client, ao):

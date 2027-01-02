@@ -308,12 +308,12 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
     dits = (parse_french_date(visite_date or ""), next((j for j, *_ in visite.jours(details, jour)), None), parse_french_date(details))
     fermes = set() if deplacee else visite.jours_fermes(details, docs, jour)
     jour_dit = next((j for j in dits if j and j not in fermes and not any(a <= j <= b for a, b in (*sans, *visite.sans_visite(details, jour)))), None)
-    lue, jour_lu, source, au_reglement = visite.du_dossier(docs, jour, jour_dit)
+    confirmee = additifs.source(infos, "visite_site.obligatoire")
+    autres = None if confirmee else visite.pour_d_autres_lots(docs, lot)
+    lue, jour_lu, source, au_reglement = visite.du_dossier(docs, jour, jour_dit, au_reglement_seul=bool(autres))
     lue = lue or visite.lire(details)
     jour_dit = jour_lu or jour_dit
     visite_date = jour_dit.isoformat() if jour_dit else None if dits[0] else visite_date
-    confirmee = additifs.source(infos, "visite_site.obligatoire")
-    autres = None if confirmee else visite.pour_d_autres_lots(docs, lot)
     notee = _visite_notee(criteres)
     if autres:
         statut = "facultative"
@@ -352,7 +352,7 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
         valeur["conseillee"] = True
     if autres and statut == "facultative":
         valeur["exigee_pour"] = intitule(f"Lot {n}" for n in autres.lots).lower()
-        source = reponse and reponse.source or autres.source
+        source = reponse and reponse.source or (source if lue and visite.conseillee(lue) else autres.source)
     elif au_reglement and not confirmee:                  # le règlement la conseille, une autre pièce l'exige : les deux se disent
         valeur["reglement"] = au_reglement.dit
     else:

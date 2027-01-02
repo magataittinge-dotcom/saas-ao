@@ -26,6 +26,9 @@ def _lu(texte: str):
     ("Le marché comporte une clause obligatoire d'insertion par l'activité économique.", {}),
     # la première phrase dit qu'il y en a, la suite combien
     ("Le marché comporte une clause d'insertion sociale.\nTrois modalités sont possibles.\nLe nombre d'heures d'insertion est de 60 heures.", {"heures": 60}),
+    # un stagiaire à accueillir : ni des heures de travail, ni une embauche
+    ("18.2 Insertion sociale\nPour ce lot, vous accueillez en découverte un stagiaire pendant 35 heures minimum.", {"stage": 35}),
+    ("18.2 Insertion sociale\nVous accueillez un stagiaire pendant 35 heures.\nLe nombre d'heures d'insertion est de 70 heures.", {"heures": 70}),
 ])
 def test_ce_que_le_marche_impose(texte, attendu):
     assert _lu(texte) == attendu
@@ -68,6 +71,21 @@ EN_TABLEAU = ("Le titulaire s'engage à réaliser le nombre d'heures d'insertion
 def test_un_tableau_dont_seul_l_en_tete_parle_d_heures(texte):
     lu, source = insertion_sociale.du_dossier([_piece(texte)])
     assert lu == {"par_lot": {"lot1": 35, "lot2": 1070, "lot8": 35, "lot17": 35}} and source["excerpt"] == "Lots Volume d’Heures d'insertion"
+
+
+def test_une_duree_dite_aussi_en_semaines():
+    """« 70 heures (environ 2 semaines) » : aucune rangée n'était lue, et le lot passait pour dispensé."""
+    texte = ("Les heures d'insertion sont réparties par lot :\nLot 2 : Gros-œuvre : 70 heures (environ 2 semaines)\n"
+             "Lot 6 : Isolation : 105 heures (environ 3 semaines)\n")
+    assert _lu(texte) == {"par_lot": {"lot2": 70, "lot6": 105}}
+
+
+def test_un_stagiaire_que_le_lot_n_a_pas_a_accueillir():
+    assert _lu("18.2 Insertion sociale\nLe titulaire n'est pas tenu d'accueillir un stagiaire pendant 35 heures.") in (None, {})
+
+
+def test_un_stagiaire_hors_de_l_insertion_ne_se_dit_pas():
+    assert _lu("Le titulaire accueille un stagiaire de l'école pendant 35 heures.") is None
 
 
 def test_un_en_tete_sans_rangee_lisible_laisse_lire_les_lignes_qui_nomment_leur_lot():

@@ -734,6 +734,37 @@ def test_une_autre_piece_qui_l_exige_la_garde_obligatoire():
     assert visite.pour_d_autres_lots([rc], "lot12") and visite.pour_d_autres_lots([rc, ccap], "lot12") is None
 
 
+CONTRAT_COMMUN = """7.3 Connaissance des lieux
+Les entreprises des lots suivants :
+- Lot n°01 : Gros-œuvre
+- Lot n°02 : Terrassements
+devront obligatoirement effectuer une visite du site avant la remise de leur offre.
+"""
+RC_CONSEILLE = "5.3 Visite du site\nLa visite du site est fortement conseillée avant la remise de l'offre.\n5.4 Questions\n"
+
+
+def test_un_cahier_commun_qui_ne_l_exige_que_de_deux_lots_n_oblige_pas_les_autres():
+    """Le contrat de douze lots ne l'exigeait que des deux premiers, le règlement la conseillait : l'électricien la lisait « Obligatoire »."""
+    rc = _piece("RC.pdf", "rc", RC_CONSEILLE)
+    ccap = SimpleNamespace(**{**vars(_piece("CCAP.pdf", "ccap", CONTRAT_COMMUN)), "related_lots": ["all"]})
+    infos = {"visite_site": {"obligatoire": False, "details": None, "date": None}}
+    assert visite.pour_d_autres_lots([rc, ccap], "lot10").lots == ["1", "2"]
+    assert visite.pour_d_autres_lots([rc, ccap], "lot1") is None and visite.pour_d_autres_lots([rc, ccap], "lot2") is None
+    champ = build_critical_fields(infos, None, [rc, ccap], "lot10")["visite_site"]
+    assert (champ["value"]["statut"], champ["value"]["conseillee"], champ["value"]["exigee_pour"]) == ("facultative", True, "lots 1 et 2")
+    assert "conseillée" in champ["source"]["excerpt"]
+    for lot in ("lot1", "lot2"):
+        assert build_critical_fields(infos, None, [rc, ccap], lot)["visite_site"]["value"]["statut"] == "obligatoire"
+    muet = build_critical_fields(infos, None, [MUET, ccap], "lot10")["visite_site"]
+    assert muet["value"]["exigee_pour"] == "lots 1 et 2" and muet["source"]["document"] == "CCAP.pdf"
+
+
+def test_le_cahier_d_un_seul_lot_ne_dispense_personne():
+    """Ce qu'un cahier propre à un lot écrit ne vaut que pour lui, et s'il exige la visite, c'est de lui."""
+    ccap = SimpleNamespace(**{**vars(_piece("CCAP lot 10.pdf", "ccap", CONTRAT_COMMUN)), "related_lots": ["lot10"]})
+    assert visite.pour_d_autres_lots([ccap], "lot10") is None
+
+
 def test_une_reponse_de_l_acheteur_ou_un_additif_l_emporte_sur_les_lots_du_reglement():
     rc = _piece("RC.pdf", "rc", POUR_CERTAINS_LOTS)
     reponse = _piece("Réponse 1.pdf", "additif", "La visite du site est désormais obligatoire pour le lot 12.\n")

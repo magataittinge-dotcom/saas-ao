@@ -117,9 +117,11 @@ def identite(db: Session, org_id: str) -> dict[str, str]:
     if org is None:
         return {}
     profil = db.query(MemoireConfig).filter(MemoireConfig.organization_id == org_id).first()
+    exercices = [e for e in exercices_declares(profil) if e["annee"]]
     return regles.identite_de(
         nom=raison_sociale_de(org, db) or nom_entreprise_effectif(org, db), siret=org.siret or "", adresse=org.address or "",
         forme=org.forme_juridique or "", capital=org.capital_social, greffe=org.greffe_rcs or "", ape=org.naf_code or "",
         courriel=org.email_contact or "", telephone=org.telephone or "",
         dirigeant=(profil.gerant_nom if profil else "") or "", fonction=(profil.gerant_titre if profil else "") or "",
-        chiffre_affaires=[(e["annee"], euros(e["valeur"], ht=False)) for e in exercices_declares(profil) if e["annee"] and e["valeur"]])
+        chiffre_affaires=[(e["annee"], euros(e["valeur"], ht=False)) for e in exercices if e["valeur"]],
+        effectifs=[(e["annee"], e["effectif"]) for e in exercices if e["effectif"]])

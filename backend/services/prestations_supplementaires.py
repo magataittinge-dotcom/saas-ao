@@ -59,7 +59,7 @@ _SA_PAGE = re.compile(r"\D\s\d{1,3}\s*$")             # un sommaire sans points 
 _NUMEROTEE = re.compile(r"\s*(?:\d|$)")                    # le titre suivant, ou une ligne vide : le nom s'arrête avant
 # Sans numéro à elles, un article du cahier les réunit : « 6.6 PRESTATIONS SUPPLÉMENTAIRES ÉVENTUELLES », puis « 6.6.1 Portes palières », une par
 # sous-article. Ou son titre en est une : « 1.12.13. PSE : contrôle d'accès des locaux vélos ».
-_PRESTATIONS = r"(?:prestations?\s+sup+lementaires?(?:\s+eventuelles?)?|p\.?s\.?e\.?)"
+_PRESTATIONS = r"(?:prestations?\s+sup+lem[ae]ntaires?(?:\s+eventuelles?)?|p\.?s\.?e\.?)"
 _ARTICLE_DES_PSE = re.compile(rf"^[^\w\n]{{0,4}}(?P<article>\d{{1,2}}(?:\.\d{{1,2}}){{0,3}})\.?[^\S\n]*[-–—]?[^\S\n]*(?:les\s+)?{_PRESTATIONS}[^\S\n]*"
                               r"(?:\([^)\n]{1,30}\)[^\S\n]*)?(?:$|[:–—-][^\S\n]*(?P<nom>$|(?=[^\W\d_])))", re.M)
 _SOUS_ARTICLE = re.compile(r"^[^\w\n]{0,4}(\d{1,2}(?:\.\d{1,2}){0,4})\.?[^\S\n]*[-–—:]?[^\S\n]*(?=[^\W\d_])", re.M)
@@ -77,6 +77,10 @@ _PLUS_TARD = re.compile(r"\b(?:reconduction|tranche|marches?\s+(?:similaires?|co
 _CHIFFREES_A_PART = re.compile(r"\bchiffrage\s+(?:distinct|separe|a\s+part)\s+(?:de\s+l.\s?option\b|des\s+options?\s*:)\s*(?=\w)")
 _ENTRE_OPTIONS = re.compile(r",\s*(?![^()]*\))|\s+et\s+(?![^()]*\))")
 _VALABLE_SANS = re.compile(r"\b(?:absence|defaut)\b[^.]{0,100}?\b(?:n.\s?(?:invalid|elimin|entrain)|ne\s+(?:rend|sera|constitue)\w*\s+pas)")
+# « …réaliser des prestations supplémentaires relatives à : / • Lot 02 : Gros-œuvre / o un support en béton », puis « Vous devez chiffrer ces PSE »
+_LISTE_PAR_LOT = re.compile(rf"{_PSE}[^:;]{{0,80}}:[^\S\n]*\n\s*(?=[^\w\n]{{0,4}}lot\s*(?:n\s?[°o]\s?)?0?\d{{1,2}}\b)")
+_PUCE = re.compile(r"\s*(?:[^\w\s]|o(?=\s))\s*(?=[^\W\d_])")
+_SON_ARTICLE = re.compile(r"^(?:l[ea]s?\s+|l['’]\s?|une?\s+|des?\s+|du\s+)", re.I)
 _CAHIERS = ("cctp", "dpgf")
 _SECTION = 6000
 _A_COTE = 100
@@ -111,7 +115,7 @@ def du_dossier(pieces: Iterable, citees: re.Pattern = _CITEES) -> tuple[Optional
                 continue
             titre = _TITRE.search(t.plie, m.end(), m.end() + _SECTION)
             debut, fin = t.plie.rfind("\n", 0, m.start()) + 1, titre.start() if titre else m.end() + _SECTION
-            lues = _variantes(t, debut, fin) if citees is _VARIANTES else _prestations(t, debut, fin)
+            lues = _variantes(t, debut, fin) if citees is _VARIANTES else _prestations(t, debut, fin) or _listees(t, debut, fin)
             if citees is not _VARIANTES and (not lues or premiere):         # la liste d'un titre n'empêche pas le cahier d'un autre lot d'en avoir
                 lues += [une for une in _des_cahiers(pieces) if not lues or une["lot"] not in {None, *(dite["lot"] for dite in lues)}]
             return ({"prestations": lues, "ecartee": bool(_ECARTE.search(t.plie, debut, fin))},
@@ -227,6 +231,34 @@ def _prestations(t: Texte, debut: int, fin: int) -> list[dict]:
     return list(trouvees.values())
 
 
+def _listees(t: Texte, debut: int, fin: int) -> list[dict]:
+    """Celles que le règlement nomme sous chaque lot, sans les numéroter, au-dessus ou au-dessous de la phrase qui les impose. Un lot sans rien
+    sous son nom en a une, qui ne se dit pas ici."""
+    listes = [m for m in _LISTE_PAR_LOT.finditer(t.plie, max(0, debut - _SECTION // 2), fin)]
+    if not listes:
+        return []
+    liste = min(listes, key=lambda m: abs(m.start() - debut))
+    lues: list[dict] = []
+    coupe = None                                     # le nom que la ligne suivante peut finir
+    for ligne in t.lignes(liste.end(), _SECTION):
+        if annonce := _LOT_ANNONCE.match(ligne.plie):
+            lues.append({"code": "PSE", "nom": None, "lot": f"lot{int(annonce[1])}"})
+            coupe = None
+        elif puce := _PUCE.match(ligne.plie):
+            nom = _SON_ARTICLE.sub("", ligne.brut[puce.end():].strip())
+            une = {**lues[-1], "nom": nom}
+            lues[-1:] = [une] if lues[-1]["nom"] is None else [lues[-1], une]
+            coupe = une
+        elif coupe and ligne.brut.strip() and suit(coupe["nom"], ligne.brut.strip(), pleine=False):
+            coupe["nom"] += f" {ligne.brut.strip()}"
+        elif ligne.brut.strip():
+            break
+    for une in lues:
+        nom = (une["nom"] or "").rstrip(" .;,")
+        une["nom"] = abreger(nom[:1].upper() + nom[1:], _NOM) or None
+    return lues[:_TROP]
+
+
 def _des_cahiers(pieces: list) -> list[dict]:
     """« L'ensemble des PSE définies dans le CCTP du lot » : celles que son cahier, sinon son tableau de prix, nomme et numérote en titre ; à
     défaut, celles qu'un article de son cahier réunit, ou qu'une phrase y demande."""
@@ -318,7 +350,7 @@ def _nom_dans_la_phrase(t: Texte, debut: int) -> Optional[str]:
     """« la fourniture et la pose de douches 90x90 » : ce que la phrase demande, sans son article."""
     fin = FIN_DE_PHRASE.search(t.plie, debut, debut + _EXTRAIT)
     dite = " ".join(t.brut[debut:fin.start() if fin else debut + _EXTRAIT].split())
-    dite = re.sub(r"^(?:l[ea]s?\s+|l['’]\s?|une?\s+|des?\s+)", "", dite, flags=re.I)
+    dite = _SON_ARTICLE.sub("", dite)
     return abreger(dite[:1].upper() + dite[1:], _NOM) if dite[:1].isalpha() else None
 
 

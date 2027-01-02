@@ -27,11 +27,15 @@ _HEURES = (
     re.compile(rf"\b(?:heures?|volume|nombre|horaire)\b[^.;%\n]{{0,40}}(?:\n[^.;%\n]{{0,40}})?\binsertion\b(?:(?!\b(?:penalite|par\s+heure)\b)[^.;%€]){{0,120}}?\b{_N}{_H}"),
     re.compile(rf"\b{_N}{_H}[^.;%€]{{0,60}}?\binsertion\b"),
 )
+# « vous accueillez un stagiaire pendant 35 heures minimum », à l'article « Insertion sociale » : ni des heures de travail, ni une embauche
+_STAGE = re.compile(rf"\b(?:accueil\w*|recev\w*|recoi\w*)\b[^.;%€]{{0,60}}?\b(?:stagiaires?|stages?|immersion)\b[^.;%€]{{0,80}}?\b{_N}{_H}")
+_A_COTE = 700
 _PART = re.compile(r"\b(\d{1,2}(?:[.,]\d+)?)\s*%[^.;€]{0,60}?\b(?:heures?|temps|horaires?|effectifs?|main\s+d.\s?oeuvre)\b")
-_LIGNE_DE_LOT = re.compile(rf"^\W{{0,4}}(?:lot\s*(?:n\s?[°o]\s?)?0?(\d{{1,2}})\b[^\n€%]{{0,120}}?\b{_N}{_H}?|0?(\d{{1,2}})\b(?!{_H})[^\n€%]{{0,120}}?\b{_N}{_H})\W*$", re.M)
+_ENVIRON = r"(?:\s*\([^()\n]{0,40}\))?"         # « 70 heures (environ 2 semaines) »
+_LIGNE_DE_LOT = re.compile(rf"^\W{{0,4}}(?:lot\s*(?:n\s?[°o]\s?)?0?(\d{{1,2}})\b[^\n€%]{{0,120}}?\b{_N}{_H}?|0?(\d{{1,2}})\b(?!{_H})[^\n€%]{{0,120}}?\b{_N}{_H}){_ENVIRON}\W*$", re.M)
 # « Lots | Volume d'heures d'insertion », puis « 1 Démolition - Curage 35 » : l'unité n'est que dans l'en-tête
 _EN_TETE = re.compile(r"^\W{0,4}lots?\b[^\n\d]{0,80}\bheures?\b[^\n\d]{0,60}$", re.M)
-_RANGEE = re.compile(rf"\W{{0,4}}(?:lot\s*(?:n\s?[°o]\s?)?)?0?(\d{{1,2}})\b[^€%]{{0,160}}?[^\d\s]\W*\s{_N}(?:{_H})?\W*$")
+_RANGEE = re.compile(rf"\W{{0,4}}(?:lot\s*(?:n\s?[°o]\s?)?)?0?(\d{{1,2}})\b[^€%]{{0,160}}?[^\d\s]\W*\s{_N}(?:{_H})?{_ENVIRON}\W*$")
 _UN_LOT = re.compile(r"\blots?\b")               # « Lot 1 : 350 heures » ne vaut que pour lui
 _PAR_LOT = re.compile(r"\b(?:lots?|suivants?|suivante|ci\s?-?\s?(?:dessous|apres)|tableau)\b")
 _LISTE = 2500                                 # caractères après « heures d'insertion par lot : »
@@ -92,12 +96,23 @@ def _lire(t: Texte) -> tuple[Optional[dict], Optional[str]]:
             if part := _PART.search(dite):
                 return {"part": part[1].replace(".", ",")}, phrase
             impose = impose or phrase
+    if stage := _stage(t):
+        return stage
     return ({}, impose) if impose and not nie else (None, None)
 
 
+def _stage(t: Texte) -> Optional[tuple[dict, str]]:
+    """Le stagiaire à accueillir, quand le passage parle d'insertion."""
+    for m in islice(_STAGE.finditer(t.plie), _REGARDEES):
+        phrase = phrase_entiere(t, m.start(), m.end())[0]
+        if _CITEE.search(t.plie, max(0, m.start() - _A_COTE), m.end() + _A_COTE) and not _NIE.search(fond(phrase)):
+            return {"stage": _entier(m[1])}, phrase
+    return None
+
+
 def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
-    """({"heures": 280} ou {"part": "5"} ou {"par_lot": {"lot1": 350}} ou {} quand rien n'est chiffré, où c'est écrit) ; (None, None) : rien
-    n'est imposé."""
+    """({"heures": 280} ou {"part": "5"} ou {"par_lot": {"lot1": 350}} ou {"stage": 35} ou {} quand rien n'est chiffré, où c'est écrit) ;
+    (None, None) : rien n'est imposé."""
     pieces = [p for p in pieces if getattr(p, "extracted_text", None)]
     vague = None, None
     for type_ in ("ccap", "rc"):

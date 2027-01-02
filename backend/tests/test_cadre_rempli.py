@@ -347,6 +347,30 @@ def test_l_entreprise_se_nomme_la_ou_le_cadre_le_demande():
 TITRES = ("Moyens humains et matériels", [("",)], "Méthodologie d'exécution", [("",)])
 
 
+@pytest.mark.parametrize("morceaux", [("Nom de l’entreprise", "\u00a0:", "…", "………. ", "…………..", ".."), ("Nom de l’entreprise :", " ………", ".", " "),
+                                      ("Nom de l’entreprise : ……………….",)])
+def test_les_pointilles_coupes_en_morceaux_s_en_vont_tous(morceaux):
+    """Word coupe une ligne de points où il veut : deux points restaient devant le nom, « Nom de l’entreprise :.. Maçonnerie Exemple »."""
+    def en_morceaux(doc):
+        p = next(p for p in doc.paragraphs if p.text == "LE NOM")
+        p.runs[0].text = ""
+        for morceau in morceaux:
+            p.add_run(morceau)
+
+    lignes = lu(remplir(cadre("LE NOM", *TITRES, preparer=en_morceaux)))
+    assert f"Nom de l’entreprise : {NOM}" in [" ".join(x.split()) for x in lignes if isinstance(x, str)]
+
+
+@pytest.mark.parametrize("libelle, dit", [
+    ("Nombre de salarié.e.s dans l’entreprise", True), ("Nombre de salariés de l'entreprise", True), ("Effectif total de l'entreprise", False),
+    ("Nombre de salariés", True), ("Nombre de salariés affectés au chantier", False), ("Nombre de salariés en insertion", False), ("Nombre de salariées", True)])
+def test_l_effectif_declare_s_ecrit_la_ou_le_cadre_le_demande(libelle, dit):
+    fichier = cadre("Nom du candidat : ………", f"{libelle} : ………………", *TITRES)
+    lignes = [" ".join(x.split()) for x in lu(remplir(fichier, candidat=[*CANDIDAT, ("effectif", "14")])) if isinstance(x, str)]
+    assert (f"{libelle} : 14" in lignes) is dit
+    assert not any(x.endswith(" 14") for x in lu(remplir(fichier, candidat=[*CANDIDAT, ("effectif", "")])) if isinstance(x, str))
+
+
 @pytest.mark.parametrize("libelle, dit", [
     ("N° et intitulé du lot", "2 — Maçonnerie"), ("Numéro et désignation du lot concerné", "2 — Maçonnerie"), ("Intitulé et n° du lot :", "2 — Maçonnerie"),
     ("Lot (n° et intitulé)", "2 — Maçonnerie"), ("Lot concerné", "2 — Maçonnerie"), ("Lot n°", "2"), ("Désignation du lot", "Maçonnerie"),

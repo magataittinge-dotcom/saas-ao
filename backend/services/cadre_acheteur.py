@@ -18,13 +18,14 @@ from models.memoire_config import MemoireConfig
 from services import cadre_rempli, file_storage, pages_cadre
 from services.cadre_rempli import CadreIllisible, CadreInadapte
 from services.dpgf_ouvrages import est_tableur
+from services.fiches_donnees import effectif_declare
 from services.journaux import motif
 from services.libreoffice_isole import PdfConversionError, convertir_en_docx
 from services.longueur_redaction import Compter, au_plus_court
 from services.lots_suivis import cle_du_lot, variables_du_memoire
 from services.parties_annoncees import listes_du_memoire
 from services.plan_chapitres import cadres_reunis
-from services.plan_dossier import cadres_du_lot, en_word, groupe_du_cadre
+from services.plan_dossier import cadres_du_lot, en_word, est_a_cote, groupe_du_cadre
 from services.raison_sociale import nom_entreprise_effectif
 from services.renvois_memoire import numeros_de
 from services.structure_memoire import chapitre_de, chapitres_du_memoire, parties_suivies
@@ -140,7 +141,7 @@ def _du_lot(db: Session, project, lot: str, variables: Optional[dict]) -> Option
     if not pieces:
         return None
     listes = [(p, *listes_du_memoire([{"texte": p.extracted_text, "source": {"document": p.file_name}, "cadre": True,
-                                                "groupe": groupe_du_cadre(p)}])) for p in pieces]
+                                                "groupe": groupe_du_cadre(p, pieces), "a_cote": est_a_cote(p, pieces)}])) for p in pieces]
     lues = {id(l[1]): l[0] for l in listes if len(l) > 1}
     suivis = cadres_reunis(l[1] for l in listes if len(l) > 1)
     fichiers = [(lues[id(liste)], liste["parties"]) for liste in suivis] or [(pieces[0], [])]
@@ -162,9 +163,11 @@ def candidat(org, db: Session) -> list[tuple[str, str]]:
     """Ce que l'entreprise écrit là où un cadre la fait se nommer."""
     if not org:
         return []
-    profil = db.query(MemoireConfig.gerant_nom, MemoireConfig.gerant_titre).filter(MemoireConfig.organization_id == org.id).first()
+    profil = db.query(MemoireConfig.gerant_nom, MemoireConfig.gerant_titre, MemoireConfig.effectifs_par_categorie, MemoireConfig.chiffre_affaires).filter(
+        MemoireConfig.organization_id == org.id).first()
     return [("nom", nom_entreprise_effectif(org, db)), ("adresse", org.address or ""), ("siret", org.siret or ""),
-            ("representant", ", ".join(filter(None, ((dit or "").strip() for dit in profil))) if profil and (profil[0] or "").strip() else "")]
+            ("representant", ", ".join(filter(None, ((dit or "").strip() for dit in profil[:2]))) if profil and (profil[0] or "").strip() else ""),
+            ("effectif", str(effectif_declare(profil) or ""))]
 
 
 def annexes(db: Session, project, memoire) -> list[str]:
