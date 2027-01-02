@@ -487,7 +487,7 @@ class _Rangement:
         cles = cles_de(nom)
         if self.exact or len(self.chapitres) >= MAX_CHAPITRES or any(c.cite(cle) for c in self.chapitres for cle in cles):
             return self.autres_demandes(demandes)
-        self.chapitres.append(chapitre := _Chapitre(f"note_{demandes[0]['id']}", nom, sujets(nom), []))
+        self.chapitres.append(chapitre := _Chapitre(id_du_critere("à remettre à part", nom), nom, sujets(nom), []))
         for d in demandes:
             titre = titre_court(d["libelle"])
             if not self._prendre(chapitre, tuple(cle for s in sujets(d["libelle"]) for cle in (s.principale, *s.jumelles) if cle in cles), titre, d["id"]):

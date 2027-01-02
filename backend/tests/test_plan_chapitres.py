@@ -3,6 +3,7 @@ import io
 
 import pytest
 
+from schemas.plan_memoire import PlanMemoireIn
 from services import plan_chapitres as pc
 from services import plan_memoire as pm
 from services.document_processor import texte_docx
@@ -236,6 +237,7 @@ def test_une_note_a_remettre_a_part_a_son_chapitre():
     assert list(chapitres)[-1] == "Note environnementale" and chapitres["Note environnementale"] == [
         ("partie_b.dechets", "Données de traçabilité des déchets"), ("partie_c.mesures_environnementales", "Émissions de gaz à effet de serre liées au transport"),
         (next(cle for cle, _t in chapitres["Note environnementale"] if "ajout_" in cle), "Qualité des outils et des données")]      # pas « Qualité des ouvrages »
+    assert PlanMemoireIn(parties=[{k: p[k] for k in ("cle", "titre", "retiree", "attendue", "chapitre")} for p in parties])       # l'écran le renvoie tel quel
     ecrit = {"_plan": {"parties": [{"partie": p["cle"].split(".")[0], "sous_cle": p["cle"].split(".")[1], "titre": p["titre"], "chapitre": {**p["chapitre"], "numero": "1"},
                                     "numero": str(n)} for n, p in enumerate(parties) if not p["retiree"]]}}
     for p in ecrit["_plan"]["parties"]:
