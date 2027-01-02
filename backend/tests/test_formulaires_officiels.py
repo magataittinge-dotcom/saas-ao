@@ -193,6 +193,15 @@ def test_les_effectifs_moyens_se_disent_par_exercice_comme_le_chiffre_d_affaires
     assert fp.preremplir(_word(tableau), SOCIETE).a_renseigner == ["effectif moyen"] * lu
 
 
+@pytest.mark.parametrize("cases, vides", [
+    ((["", "", ""], ["", "", ""]), ["chiffre d’affaires", "effectifs"]), ((["1,2 M€", "", ""], ["", "", ""]), ["effectifs"]),
+    ((["€", "€", "€"], ["12", "", ""]), ["chiffre d’affaires"]), ((["société créée en 2026", "", ""], ["3", "", ""]), [])])
+def test_une_ligne_annuelle_laissee_vide_se_dit_au_depot(cases, vides):
+    def formulaire(ca, effectifs):
+        return _word([["Chiffre d’affaires global", *ca], ["Effectifs moyens", *effectifs]])
+    assert fp.encore_vides(formulaire(*cases), formulaire(["€"] * 3, [""] * 3)) == vides
+
+
 # ── La route ──────────────────────────────────────────────────────────────────
 
 @pytest.fixture

@@ -77,10 +77,11 @@ def encore_vides(rempli: bytes, vierge: bytes, *, attestation: bool = False) -> 
     """Ce que le formulaire de l'acheteur attend de toute entreprise, et dont la place est encore vide dans celui qu'elle dépose. La place
     se reconnaît au mot près, comme la ligne qui la suit. Au moindre doute, rien : une ligne réécrite ou retirée, une réponse à la
     ligne, le même renseignement donné ailleurs (un groupement remplit la partie du mandataire, pas celle du candidat seul)."""
-    modele, depose = (_au_dessous(list(islice(_lignes(cr._ouvrir(octets).element.body), _LIGNES_MAX))) for octets in (vierge, rempli))
+    corps = [cr._ouvrir(octets).element.body for octets in (vierge, rempli)]
+    modele, depose = (_au_dessous(list(islice(_lignes(c), _LIGNES_MAX))) for c in corps)
     avant, apres = _places(modele), _places(depose)
     demandes, restants = (Counter(cle for ligne in lignes for champ in ligne.champs for cle in champ.cles) for lignes in (modele, depose))
-    vides: set[str] = set()
+    vides: set[str] = set.intersection(*(_par_exercice(c, {})[1] for c in corps))        # une ligne dont aucun exercice n'est donné
     for i, champ, valeurs in _a_ecrire(modele, _UNE_ENTREPRISE, attestation)[0]:
         if champ.signature or champ.phrase or _D_UN_AUTRE.match(modele[i].cle):       # qui agit pour son propre compte n'y écrit rien
             continue
