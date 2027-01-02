@@ -68,6 +68,16 @@ def test_le_tableau_se_relit_rangee_par_rangee_la_case_fusionnee_au_dessus():
     assert rangees(metafichier(*TABLEAU)) == LU
 
 
+@pytest.mark.parametrize("aligne, x", [(0, 0), (6, 35), (2, 70)])
+def test_un_morceau_pose_par_son_milieu_ou_par_sa_fin_precede_la_suite_de_sa_ligne(aligne, x):
+    """« Nature des », large de 70, puis « tâches » à 70 : Word donne la place du premier par son début, son milieu ou sa fin."""
+    def poser(mode: int) -> bytes:
+        return _enregistrement(22, struct.pack("<I", mode))
+
+    dessin = metafichier((300, 0, 500, 40, "Points"), avant=poser(aligne) + _mots(x, 10, "Nature des") + poser(0) + _mots(70, 10, " tâches"), bornees=False)
+    assert rangees(dessin) == [[["Nature des tâches"], ["Points"]]]
+
+
 def test_sans_borne_les_mots_poses_cote_a_cote_font_la_rangee():
     assert rangees(metafichier((0, 0, 200, 40, "Critère"), (300, 0, 500, 40, "Points"), (0, 60, 200, 100, "Prix"), (300, 60, 500, 100, "40"), bornees=False)) == [
         [["Critère"], ["Points"]], [["Prix"], ["40"]]]
