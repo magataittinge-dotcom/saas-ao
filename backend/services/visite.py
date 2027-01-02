@@ -376,6 +376,23 @@ def conseillee(lue: Visite) -> bool:
     return lue.statut == "facultative" and bool(_CONSEILLEE.search(lue.phrase))
 
 
+# « Il n'est pas imposé de visite sur site. Toutefois, elle est recommandée pour les lots 01 – terrassements et 02 – gros œuvre : »
+_ELLE_EST_CONSEILLEE = re.compile(r"\b(?:toutefois|cependant|neanmoins|mais)\b[\s,]{0,4}(?:elle|celle-ci|cette\s+visite|une\s+visite|la\s+visite)\s+(?:est|reste|demeure)\s+(?:\w+\s+){0,2}"
+                                  r"(?:conseill|recommand|preconis|souhait)[^.;:]{0,240}")
+_UN_DES_LOTS = re.compile(r"(?:\blots?\s*(?:n\s?[°o]\s?)?|\bet\s+|,\s*)0?(\d{1,2})\b")      # « les lots 01 – terrassements et lot 02 »
+
+
+def conseillee_ensuite(pieces: Collection, lot: Optional[str]) -> Optional[dict]:
+    """La phrase qui, juste après celle qui laisse la visite libre, la recommande à ce lot, ou à tous ; None s'il n'y en a pas."""
+    numero = next(iter(lots_cites(lot or "")), None)
+    for lue, nom, texte in _lues(recentes_d_abord(pieces), types_portant("rc"), True):
+        suite = _ELLE_EST_CONSEILLEE.search(_strip_accents(texte[lue.debut:lue.fin + _PORTEE].lower())) if lue.statut == "facultative" else None
+        lots = {*lots_cites(suite[0]), *_UN_DES_LOTS.findall(suite[0])} if suite else set()
+        if suite and (numero in lots or not re.search(r"\blots?\b", suite[0])):
+            return _source(nom, texte, lue.debut + suite.start(), lue.debut + suite.end())
+    return None
+
+
 def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None, au_reglement_seul: bool = False, lot: Optional[str] = None) -> Dossier:
     """Ce que le dossier dit de la visite, son jour (`jour` s'il est déjà connu et que le texte le dit, dans son année), et sa source, écrite
     comme celle d'un champ critique : le passage du jour, sinon la phrase. Le règlement parle d'abord (de deux, le plus récent), sauf si une autre pièce exige la visite et

@@ -608,6 +608,18 @@ def test_ce_que_le_memoire_comprend_n_est_pas_une_piece_de_plus():
     assert len(_lignes(memoire, dedans, ailleurs)) == 2
 
 
+def test_la_liste_des_marques_que_le_memoire_comprend_n_est_pas_demandee_a_part():
+    """« La liste des fabricants et matériaux retenus » dans la note technique ; au cahier, « fournir les marques, types et caractéristiques des
+    matériaux proposés » : la même liste. Un tableau de l'acheteur à compléter reste une pièce."""
+    memoire, liste = _demande("La note", _piece("memoire_technique")), _demande("Elle précise", _piece("memoire_technique", "Liste des fabricants et matériaux retenus"))
+    marques = _demande("Avec l'offre", _piece("autre", "Marques, types et caractéristiques des matériels et matériaux proposés"))
+    assert [l[0] for l in _lignes(memoire, liste, marques)] == ["memoire_technique"]
+    planning = _demande("Elle comprend", _piece("memoire_technique", "Planning prévisionnel"))
+    assert len(_lignes(memoire, marques)) == len(_lignes(memoire, planning, marques)) == 2           # rien ne la dit dans le mémoire
+    annexe = _demande("L'annexe", _piece("autre", "Annexe matériaux du CCTP complétée (marques et types de produits)"))
+    assert len(_lignes(memoire, liste, annexe)) == 2
+
+
 def test_une_traduction_se_demande_une_fois():
     """Celle des offres à un article du règlement, celle des justificatifs à un autre."""
     noms = ("Traduction en français", "Traduction en français des justificatifs en langue étrangère", "Traduction certifiée en français")

@@ -23,6 +23,8 @@ def en_rangees(tableau, vide: Callable[[Any], bool]) -> None:
         if len(cases) != 1 or rangee.find(f"{qn('w:trPr')}/{qn('w:tblHeader')}") is not None or cases[0].find(f"{qn('w:tcPr')}/{qn('w:vMerge')}") is not None:
             continue
         contenu = [el for el in cases[0] if el.tag != qn("w:tcPr")]
+        if len(contenu) < 2 * (1 + _VIDES):                 # pas de quoi poser deux questions : la plupart des cases d'un cadre
+            continue
         morceaux = _morceaux(contenu, vide) if all(el.tag == qn("w:p") for el in contenu) else []
         if sum(place for place, _ in morceaux) > 1:
             _separer(rangee, cases[0], [suite for _, suite in morceaux])

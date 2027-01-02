@@ -549,6 +549,20 @@ def test_l_exigence_d_un_cahier_se_montre_avec_ce_que_dit_le_reglement():
     assert build_critical_fields({}, None, [CONSEILLEE, CCAP])["visite_site"]["value"] == {"statut": "facultative", "date": None, "conseillee": True}
 
 
+@pytest.mark.parametrize("suite,conseillee", [
+    ("Toutefois, elle est recommandée pour les lots 01 – terrassements – VRD et lot 02 – gros œuvre : contactez l'accueil.", {"1", "2"}),
+    ("Cependant, elle est fortement conseillée.", {"1", "2", "14"}),
+    ("Toutefois, une visite est possible sur rendez-vous.", set()),
+    ("Une réunion est conseillée pour le lot 14.", set())])
+def test_une_visite_libre_puis_recommandee_a_certains_lots(suite, conseillee):
+    """« Il n'est pas imposé de visite. Toutefois, elle est recommandée pour les lots 01 et 02 » : ces lots-là le voient, avec la phrase."""
+    rc = _piece("RC.pdf", "rc", f"9) Visite sur site : il n'est pas imposé de visite sur site. {suite}")
+    for numero in ("1", "2", "14"):
+        champ = build_critical_fields({"visite_site": {"obligatoire": False}}, None, [rc], lot=f"lot{numero}")["visite_site"]
+        assert (champ["value"]["statut"], champ["value"].get("conseillee", False)) == ("facultative", numero in conseillee), numero
+        assert numero not in conseillee or "elle est" in champ["source"]["excerpt"]
+
+
 @pytest.mark.parametrize("fait,montre", [("visite_site.obligatoire", False), ("visite_site.date", True)])
 def test_un_additif_qui_la_rend_obligatoire_leve_le_desaccord(fait, montre):
     """Celui qui n'en change que le jour ne dit pas laquelle des deux pièces croire."""

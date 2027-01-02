@@ -1,5 +1,6 @@
 import re
 import logging
+from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -421,7 +422,8 @@ def _lots_des_tableaux(lignes: List[str]) -> List[LotDetection]:
 
 
 # La phrase qui ouvre la liste finit sur les lots : « … répartis en 3 lots désignés ci-dessous : ».
-_FINIT_SUR_LES_LOTS = re.compile(r'\blots?\b[^.,;?!]{0,60}$', re.IGNORECASE)
+# … ou sur une seconde, qui ne fait que les séparer : « … divisées en 14 lots. Chaque lot fera l'objet d'un marché. »
+_FINIT_SUR_LES_LOTS = re.compile(r'\blots?\b(?:[^.,;?!]{0,60}|\s?\.\s+(?:chaque|ces)\s+lots?\b[^.;?!]{0,60}\.?\s*)$', re.IGNORECASE)
 
 
 def _lots_sous_l_annonce(lignes: List[str]) -> List[LotDetection]:
@@ -446,6 +448,21 @@ def debuts_de_liste(lignes: List[str]) -> List[int]:
     return sorted({*_apres_les_entetes(lignes), *(debut for debut, _ in _annonces(lignes))})
 
 
+def _sans_bords_de_page(texte: str) -> str:
+    """Sans l'en-tête ni le pied que chaque page répète (« Version 2 du … », « Page 3 sur 13 ») : trois lignes entre le lot 11 et le lot 12
+    arrêtaient la liste. Une ligne qui parle de lots reste."""
+    pages = [page.split("\n") for page in texte.split("\n\n\n")]
+    bords = []                                                          # (page, ligne, sa forme sans ses nombres)
+    for n, page in enumerate(pages):
+        pleines = [i for i, ligne in enumerate(page) if ligne.strip()]
+        bords += [(n, i, re.sub(r"\d+", "#", " ".join(page[i][:300].lower().split()))) for i in sorted({*pleines[:4], *pleines[-4:]})]
+    fois = Counter(forme for _, forme in {(n, forme) for n, _, forme in bords})
+    for n, i, forme in bords:
+        if fois[forme] >= 3 and "lot" not in forme and re.search(r"[a-z]{3}", forme):
+            pages[n][i] = ""
+    return "\n\n\n".join("\n".join(page) for page in pages)
+
+
 def _sans_nomenclature(lignes: List[str]) -> List[str]:
     """Sans les lignes de code CPV, ni la fin de leur libellé : « 45262522-6 Travaux de ⏎ maçonnerie. »"""
     gardees: List[str] = []
@@ -467,10 +484,11 @@ def _detect_lots_from_rc_text(text: str, doc_type: str) -> List[LotDetection]:
     nombre = 500 if reglement else 200
     # Des lignes bornées, sans suite de blancs : les motifs relisent une suite autant de fois qu'elle a de signes, et tout le serveur
     # attend pendant ce temps. « Lot » suivi de 20 000 espaces l'arrêtait dix secondes ; le double, quatre fois plus.
-    scan_lines = [re.sub(r'[^\S\t]+', ' ', ligne[:2000]) for ligne in text.splitlines()[:nombre]]
+    scan_lines = [re.sub(r'[^\S\t]+', ' ', ligne[:2000]) for ligne in _sans_bords_de_page(text).splitlines()[:nombre]]
     scan_lines = _sans_nomenclature(scan_lines)
 
-    return (_lots_des_tableaux(scan_lines) or _lots_sous_l_annonce(scan_lines) or _lots_cites(scan_lines, reglement)
+    du_tableau, annonces = _lots_des_tableaux(scan_lines), _lots_sous_l_annonce(scan_lines)
+    return (max(du_tableau, annonces, key=len) or _lots_cites(scan_lines, reglement)      # à nombre égal, ceux du tableau
             or _lots_sans_numero(scan_lines))
 
 

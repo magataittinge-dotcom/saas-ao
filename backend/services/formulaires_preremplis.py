@@ -66,7 +66,7 @@ def a_preremplir(db: Session, project, piece_id: str) -> Optional[Formulaire]:
     le dossier reçu ne contient pas cette pièce. `dc1_template`, `dc2_template` : le modèle du ministère."""
     if piece_id in OFFICIELS:
         modele = OFFICIELS[piece_id]
-        return Formulaire(modele.name, piece_id, modele, identite(db, project.organization_id), _marche(project))
+        return Formulaire(modele.name, piece_id, modele, identite(db, project.organization_id), marche_de(project))
     piece = pieces_recues(db, project.id).filter(ProjectDocument.id == piece_id).first()
     if piece is None:
         raise KeyError(piece_id)
@@ -76,7 +76,7 @@ def a_preremplir(db: Session, project, piece_id: str) -> Optional[Formulaire]:
     chemin = cadre_acheteur.chemin_du_fichier(piece)
     if chemin is None:
         return None
-    return Formulaire(piece.file_name, piece.type, chemin, identite(db, project.organization_id), _marche(project))
+    return Formulaire(piece.file_name, piece.type, chemin, identite(db, project.organization_id), marche_de(project))
 
 
 class Reste(NamedTuple):
@@ -102,7 +102,7 @@ def ce_qui_reste(depose: Path, type_: str, vierge: Optional[Path]) -> Reste:
         return Reste()
 
 
-def _marche(project) -> dict[str, str]:
+def marche_de(project) -> dict[str, str]:
     """L'acheteur et l'objet, comme la page de garde du mémoire les nomme ; le numéro du lot ouvert et son intitulé."""
     infos = project.infos_marche if isinstance(project.infos_marche, dict) else {}
     lot = re.match(r"(?i)\s*lot\s*(?:n\s*[°o]\s*)?(\d{1,3}\s?[a-z]?)\b", project.selected_lot_name or "")

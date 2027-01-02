@@ -216,6 +216,9 @@ SILENCES = [
     ('notes de la période de préparation, phrase suivante', (
          "Pendant la période de préparation, l'entreprise remet une note méthodologique. Cette note comprendra :\n- les moyens humains ;\n"
          '- le phasage des travaux.\n')),
+    ('notice due à la réception', (
+         "Le constructeur fournit au maître d'ouvrage, au plus tard à la réception des travaux, une notice technique indiquant les dispositifs, les protections "
+         "ainsi que les références et caractéristiques des matériaux mis en œuvre.\n")),
     ('notes au visa, entre parenthèses', (
          "L'entreprise remet pour visa une note méthodologique (moyens humains, phasage des travaux, gestion des déchets).\n")),
     ('sommaire', 'ARTICLE 5. MEMOIRE TECHNIQUE .......... 7\nARTICLE 6. JUGEMENT .......... 8\nARTICLE 7. NEGOCIATION .......... 9\n'),

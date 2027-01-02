@@ -32,6 +32,17 @@ test('le règlement impose son propre modèle : à demander à l’acheteur, jam
   assert.match(ecran(<CandidatureSectionTemplates items={[{ ...item, template_project_doc_id: 't' }]} />), /Modèle de l’acheteur à compléter[\s\S]*Télécharger la trame/)
 })
 
+test('l’attestation d’acceptation que Synorix prépare : la ligne la donne, et se dépose', () => {
+  const item: ChecklistItem = {
+    id: 'l', project_id: 'p', document_type_required: 'autre', source_kind: 'dce_template', details: 'Attestation d’acceptation du CCAP',
+    status: 'manquant', document_group: 'completer', signature_required: true, attestation_preparee: true,
+  }
+  const html = ecran(<CandidatureSectionTemplates items={[item]} />)
+  assert.match(html, /Préparée par Synorix[\s\S]*Télécharger l’attestation[\s\S]*Déposer/)
+  assert.doesNotMatch(html, /À demander au maître d’ouvrage|Télécharger la trame/)
+  assert.match(lire('src/lib/fichierPiece.ts'), /checklist\/\$\{ligne\}\/attestation`/)
+})
+
 test('le formulaire est en annexe du règlement : la ligne dit où, et le donne', () => {
   const item: ChecklistItem = {
     id: 'l', project_id: 'p', document_type_required: 'attestation_visite_template', source_kind: 'dce_template',

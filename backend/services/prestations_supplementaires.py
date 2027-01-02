@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from itertools import islice, takewhile
 from typing import Optional
 
@@ -53,8 +53,8 @@ _PSE = r"(?:\bprestations?\s+supplementaires?\b|\bp\.?s\.?e\b)"
 # « Ajouter un chapitre spécifique à chaque PSE dans le mémoire technique »
 _DITES_AU_MEMOIRE = re.compile(rf"\bchapitre\b[^;:•]{{0,60}}?{_PSE}[^;:•]{{0,60}}?\bmemoire\b|\bmemoire\b[^;:•,]{{0,80}}?{_DIT}[^;:•]{{0,160}}?{_PSE}|{_PSE}[^;:•]{{0,200}}?{_DIT}[^;:•]{{0,60}}?\bmemoire\b")
 _PAS_AU_MEMOIRE = re.compile(r"\b(?:ne|pas|sans|hors|aucune?)\b")
-# « Option n°1 : Luminaires 600x600 », « 5.2 PSE 2 – Portail » : le titre qu'en donne le cahier du lot, quand le règlement y renvoie.
-_AU_CAHIER = re.compile(r"^[^\w\n]{0,4}(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?\s*[-–—]?\s*)?(?P<mot>options?|p\.?s\.?e\.?|prestations?\s+supplementaires?(?:\s+eventuelles?)?)\s*(?:n\s?[°o]?\s?)?(?P<n>\d{1,2})\s*[:–—-]\s*(?=[^\W\d_])", re.M)
+# « Option n°1 : Luminaires 600x600 », « 5.2 PSE 2 – Portail », « PSE GRO2 : Dépose de la charpente » : le titre qu'en donne le cahier du lot, quand le règlement y renvoie.
+_AU_CAHIER = re.compile(r"^[^\w\n]{0,4}(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?\s*[-–—]?\s*)?(?P<mot>options?|p\.?s\.?e\.?|prestations?\s+supplementaires?(?:\s+eventuelles?)?)\s*(?:n\s?[°o]?\s?)?(?P<n>(?P<sigle>[a-z]{2,5}(?=\d))?\d{1,2})\s*[:–—-]\s*(?=[^\W\d_])", re.M)
 _SA_PAGE = re.compile(r"\D\s\d{1,3}\s*$")             # un sommaire sans points de suite : ce titre et le suivant finissent par leur page
 _NUMEROTEE = re.compile(r"\s*(?:\d|$)")                    # le titre suivant, ou une ligne vide : le nom s'arrête avant
 # Sans numéro à elles, un article du cahier les réunit : « 6.6 PRESTATIONS SUPPLÉMENTAIRES ÉVENTUELLES », puis « 6.6.1 Portes palières », une par
@@ -122,7 +122,12 @@ def du_dossier(pieces: Iterable, citees: re.Pattern = _CITEES) -> tuple[Optional
             lues = _variantes(t, debut, fin) if citees is _VARIANTES else _prestations(t, debut, fin) or _listees(t, debut, fin)
             if citees is not _VARIANTES and (not lues or premiere):         # la liste d'un titre n'empêche pas le cahier d'un autre lot d'en avoir
                 lues += [une for une in _des_cahiers(pieces) if not lues or une["lot"] not in {None, *(dite["lot"] for dite in lues)}]
-            return ({"prestations": lues, "ecartee": bool(_ECARTE.search(t.plie, debut, fin))},
+            ecartee = bool(_ECARTE.search(t.plie, debut, fin))
+            if citees is _CITEES and not ecartee:                # « dans le cas contraire, l'offre sera considérée comme irrégulière », au cahier commun
+                for plus, source in _qui_imposent(p for p in pieces if est_commune(getattr(p, "related_lots", None))):
+                    if plus:
+                        return {"prestations": lues, "ecartee": True}, source
+            return ({"prestations": lues, "ecartee": ecartee},
                     {"document": piece.file_name, "page": None, "excerpt": premiere or _sans_la_liste(phrase, citees)})
     return _imposees_ailleurs(pieces) if citees is _CITEES else (None, None)
 
@@ -130,7 +135,13 @@ def du_dossier(pieces: Iterable, citees: re.Pattern = _CITEES) -> tuple[Optional
 def _imposees_ailleurs(pieces: list) -> tuple[Optional[dict], Optional[dict]]:
     """Le règlement les liste, et c'est le cahier commun ou le CCAP qui dit « doivent obligatoirement être chiffrées sous peine de nullité »."""
     lues, _ = _listees_au_reglement(pieces)
-    for piece in pieces if lues else ():
+    ecartee, source = next(_qui_imposent(pieces if lues else ()), (False, None))
+    return ({"prestations": lues, "ecartee": ecartee}, source) if source else (None, None)
+
+
+def _qui_imposent(pieces: Iterable) -> Iterator[tuple[bool, dict]]:
+    """Chaque phrase du CCAP ou d'un cahier qui impose de chiffrer les PSE : l'offre qui n'y répond pas est-elle écartée, et où c'est écrit."""
+    for piece in pieces:
         texte = getattr(piece, "extracted_text", None)
         if (getattr(piece, "type", "") or "") not in types_portant("ccap", "cctp") or not texte:
             continue
@@ -140,9 +151,7 @@ def _imposees_ailleurs(pieces: list) -> tuple[Optional[dict], Optional[dict]]:
                 continue
             phrase = phrase_entiere(t, m.start(), m.end())[0]
             if _imposee(phrase, _CITEES):
-                return ({"prestations": lues, "ecartee": bool(_ECARTE.search(fond(phrase)))},
-                        {"document": piece.file_name, "page": None, "excerpt": phrase[:_EXTRAIT]})
-    return None, None
+                yield bool(_ECARTE.search(fond(phrase))), {"document": piece.file_name, "page": None, "excerpt": phrase[:_EXTRAIT]}
 
 
 def _listees_au_reglement(pieces: Iterable) -> tuple[list[dict], Optional[dict]]:
@@ -319,8 +328,9 @@ def _des_cahiers(pieces: list) -> list[dict]:
             for titre in islice(_AU_CAHIER.finditer(t.plie), _REGARDEES):
                 ligne, *dessous = t.lignes(t.brut.rfind("\n", 0, titre.start("mot")) + 1, 3)
                 annonce = _LOT_ANNONCE.match(t.plie, titre.end())              # « PSE 1 - LOT 02 : Préau », dans le cahier commun
-                cle = (int(titre["n"]), f"lot{annonce[1]}" if annonce else lot)
-                if cle in trouvees or len(trouvees) >= _TROP or ligne_de_sommaire(ligne) or all(_SA_PAGE.search(l.plie) for l in (ligne, *dessous[:1])):
+                numero = t.brut[slice(*titre.span("n"))].upper() if titre["sigle"] else int(titre["n"])
+                cle = (numero, f"lot{annonce[1]}" if annonce else lot)
+                if cle in trouvees or len(trouvees) >= _TROP or any(map(ligne_de_sommaire, (ligne, *dessous[:1]))) or all(_SA_PAGE.search(l.plie) for l in (ligne, *dessous[:1])):
                     continue
                 if nom := _nom(t.brut[titre.end():ligne.fin], [l.brut.strip() for l in takewhile(lambda l: not _NUMEROTEE.match(l.brut), dessous)], libre=True):
                     trouvees[cle] = {"code": f"{'Option' if titre['mot'].startswith('o') else 'PSE'} {cle[0]}", "nom": nom, "lot": cle[1]}
@@ -447,6 +457,7 @@ def _nom(reste: str, dessous: list[str], libre: bool = False) -> Optional[str]:
             break
         nom = f"{nom} {ligne}"
     nom = _APRES_LE_NOM.sub("", _APRES_LE_NOM.sub("", " ".join(nom.split())))
+    nom = nom.removesuffix('"') if nom.count('"') % 2 else nom          # « charpente de toiture" », fermé sans être ouvert
     return abreger(nom[:1].upper() + nom[1:], _NOM) or None
 
 

@@ -40,7 +40,7 @@ NOMS = {
     "pgc_sps": "PGC.pdf|P.G.C..pdf|Plan général de coordination.pdf",
     "dt": """DT-DICT.pdf|RDT.pdf|RDT réseau de chaleur.pdf|GRDF.pdf|05 - DT GRDF.pdf|DT.pdf|2026050312345A07_DT_Regie-des-Eaux--Val-Sud_412345678.pdf|2026050312345A07_Reponse_Regie-des-Eaux_412345679.pdf
         Récépissé_2026050312345TPF.pdf|2649011111.264901RDT02-20260507-101112.pdf|RE_DT.12345678.1.envoi.pdf|2026050312345A07_Tableau_recapitulatif partie 1.pdf|Investigations complémentaires réseaux.pdf|19-991_Détection_Réseaux.pdf""",
-    "plan": """Elévations.pdf|DCE 48  REPARTITION CCTP - Niv 1.pdf|Limites des prestations CCTP RDC.pdf|Profil en long.pdf|Implantation.pdf|Façades et coupes.pdf|DCE 04 - PLAN DE REPERAGE - Réseaux.pdf|Plan RC.pdf|Plans du RC et étage.pdf
+    "plan": """Plans_Fluides_DCE_PLOMB_BOULANGERIE.pdf|Pré-PIC_ind0.pdf|Elévations.pdf|DCE 48  REPARTITION CCTP - Niv 1.pdf|Limites des prestations CCTP RDC.pdf|Profil en long.pdf|Implantation.pdf|Façades et coupes.pdf|DCE 04 - PLAN DE REPERAGE - Réseaux.pdf|Plan RC.pdf|Plans du RC et étage.pdf
         CCTP.dwg|Plan R+1.pdf|6-Détail casquette brise soleil.pdf|Détails.pdf|Synoptique ventilation.pdf
         Schéma électrique.pdf|Forum - RDC - localisation BSO.pdf|11. PRO_pièce-graphique.pdf|Documents graphiques.pdf|600 B - DCE - PROPOSITION PIC.pdf""",
     "notice": "Notice descriptive.pdf|Notice paysagère.pdf|ETUDE THERMIQUE - RESIDENCE DES TILLEULS - DCE.pdf|600 H - DCE - RT THERMIQUE ELTS PAR ELTS.pdf|RE2020.pdf|Tableau des surfaces.xls|Tableau des quantités.pdf|TABLEAUX DES SURFACES - INDICE B.pdf|Étude acoustique.pdf",

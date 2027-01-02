@@ -56,6 +56,7 @@ from services.pieces_en_double import sans_les_doubles
 from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
 from services.remise import dater, mal_datee
+from services.sous_criteres_ecrits import detailler
 from services.texte_libre import abreger
 from services.version_de_piece import recentes_d_abord
 
@@ -1019,6 +1020,7 @@ def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, c
     project = db.query(Project).filter(Project.id == project_id).one()
     docs = pieces_recues(db, project_id).order_by(ProjectDocument.uploaded_at, ProjectDocument.id).all()
     infos = accorder_visite(controler_infos_marche(infos, docs, project.maitre_ouvrage) or {}, [d for d in docs if est_commune(d.related_lots)])
+    criteres = detailler(criteres, [d.extracted_text for d in recentes_d_abord(docs) if d.type in types_portant("rc") and d.extracted_text])
     jusque_la, remise = du_dossier(project), echeance_de(project)
     analyses = list(project.critical_fields or {})
     if analyses:
