@@ -69,7 +69,7 @@ _FAITE = re.compile(r"\b(?:avoir|ayant|aient|ait|ont|aura|auront|a|ete)\s+(?:(?!
 _ATTESTATION = re.compile(r"\b(?:attestation|certificat|justificatif)s?\s+de\s+$", re.I)
 _A_JOINDRE = re.compile(r"\b(?:joi(?:gn|nd|nt)|fourni|remett|produi)", re.I)
 _AUCUNE_AVANT = re.compile(r"\b(?:aucune\s+(?:\w+\s+){0,2}|pas\s+(?:(?!visit)\w+\s+){0,3}(?:de\s+|d.\s?))$", re.I)
-_AUCUNE_APRES = re.compile(r"(?:\s+(?:du|de|des|sur)\s+(?:l[ae]s?\s+)?\w+)?\s*[:–-]?\s*(?:sans objet|neant|non\b|aucune)"
+_AUCUNE_APRES = re.compile(r"(?:\s+(?:du|de|des|sur)\s+(?:l[ae]s?\s+)?\w+)?\s*[:|–-]?\s*(?:sans objet|neant|non\b|aucune|(?-i:S(?:ans|ANS))(?=\s*(?:[\n|]|$)))"      # « Visite sur site | Sans », la case d'un tableau
                            r"|[^.;:,]{0,50}\bn(?:.est|e sera) pas (?:prevu|organis|programm|envisag|propos)", re.I)
 _SAUF = re.compile(r"\b(?:autre|nouvelle|supplementaire|dehors|hors|apres|avant|individuelle|sans rendez|week|samedi|dimanche)\b", re.I)
 # Devant un jour, dans sa phrase : ce qui en fait celui d'autre chose, ou celui de la visite. Un titre numéroté ouvre un autre sujet.
