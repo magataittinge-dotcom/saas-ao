@@ -40,7 +40,7 @@ _MEMOIRE = re.compile(r"\b(?:memoires?|notes?|notices?|offre technique|dossier t
 _AUTRE_PIECE = re.compile(r"\b(?:plannings?|plans?|panneaux?|etiquettes?|signaletique|fichiers? (?:dwg|autocad)|cartouches?|planches?)\b")
 _N = r"(\d{1,2}(?:[.,]5)?)(?![\d.,]*\d)"
 _PT = r"\s*(?:pts?|points?)?"
-_PUIS = r"(?=\s*(?:$|[\n).,;:–—-]|(?:minimum|minimale?|mini?|maximum|maximale?|maxi?|au (?:moins|plus)|interligne|simple|sans|avec|pour|recto|et|ou|en|sur)\b))"
+_PUIS = r"(?=\s*(?:$|[\n().,;:–—-]|(?:minimum|minimale?|mini?|maximum|maximale?|maxi?|au (?:moins|plus)|interligne|simple|sans|avec|pour|recto|et|ou|en|sur)\b))"
 # « taille 10 », « Arial 11 », « corps 9,5 », « caractères d'au moins 11 points » : le nombre suit de près ce qu'il mesure.
 _TAILLE = re.compile(rf"\b(?:taille|corps|police|caracteres?|calibri|arial|helvetica|roman|times)\b[^\d\n.;]{{0,45}}\n?[^\d\n.;]{{0,30}}?{_N}{_PT}"
                      rf"(?:\s*(?:ou|a|et|-)\s*{_N}{_PT})?{_PUIS}")

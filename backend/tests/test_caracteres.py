@@ -19,6 +19,7 @@ def _lire(*textes):
     ("Le mémoire est écrit en Arial 10 ou Calibri 11.", ("Calibri", 11, 11)),
     ("Mémoire technique limité à 10 pages (Arial, 11 pts mini).", ("Arial", 11, 11)),
     ("Mémoire technique de 25 pages, corps 10 maximum.", ("Calibri", 10, 0)),
+    ("Mémoire technique : 2 pages maximum recto police 10 (hors page de garde).", ("Calibri", 10, 10)),
     ("Mémoire technique de 25 pages. Police : Arial.", HABITUELS[:3]),          # la phrase ne dit pas de quoi elle parle
     ("Le mémoire technique, 25 pages au plus en police Arial.", ("Arial", 10, 0)),
     ("Le mémoire technique sera écrit en Verdana 10.", HABITUELS[:3]),

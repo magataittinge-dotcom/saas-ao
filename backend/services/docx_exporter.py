@@ -940,11 +940,17 @@ def poser(doc: Document, blocs: Iterable, *, map_image: bytes | None = None, map
 
 
 def _passer_en(doc: Document, caracteres: Caracteres, garde: Iterable) -> None:
-    """La police et les tailles que l'acheteur impose, partout où la mise en page habituelle en pose. La page de garde garde ses tailles :
-    ses titres sont tous plus grands."""
-    garde = set(garde)
     entetes = [bloc._element for s in doc.sections for bloc in (s.header, s.footer, s.first_page_footer) if not bloc.is_linked_to_previous]
-    for racine in (doc.styles.element, doc.element.body, *entetes):
+    passer_en((doc.styles.element, doc.element.body, *entetes), caracteres, garde)
+
+
+def passer_en(racines: Iterable, caracteres: Caracteres, garde: Iterable = ()) -> None:
+    """La police et les tailles que l'acheteur impose, partout où la mise en page habituelle en pose ; une seule fois par élément. La page de
+    garde garde ses tailles : ses titres sont tous plus grands."""
+    if caracteres[:3] == HABITUELS[:3]:
+        return
+    garde = set(garde)
+    for racine in racines:
         for polices in racine.iter(qn("w:rFonts")):
             for attribut, valeur in polices.attrib.items():
                 if valeur == HABITUELS.police:
@@ -1010,8 +1016,7 @@ def build_memoire_docx(
         inserer_sommaire(doc, ancre, serre=sommaire_serre([bloc for bloc in lus if isinstance(bloc, md.Titre)], caracteres))
     else:
         sans_sommaire(doc, ancre, apres_la_garde=garde)
-    if caracteres[:3] != HABITUELS[:3]:
-        _passer_en(doc, caracteres, page_de_garde)
+    _passer_en(doc, caracteres, page_de_garde)
     return enregistrer(doc)
 
 

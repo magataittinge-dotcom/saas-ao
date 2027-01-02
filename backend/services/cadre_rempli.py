@@ -37,6 +37,7 @@ from services import memoire_markdown as md
 from services.cadre_bordures import en_cases
 from services.cadre_questions import en_rangees
 from services.colonnes_cadre import cellules as _cellules
+from services.caracteres import HABITUELS, Caracteres
 from services.colonnes_cadre import colonnes as _colonnes
 from services.colonnes_cadre import donner_de_la_place
 from services.colonnes_cadre import entier as _entier
@@ -128,11 +129,13 @@ class _Place:
 
 def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], candidat: Sequence[tuple[str, str]], lot: str | None,
             titre: str, org_name: str, visuels: Sequence = (), map_image: bytes | None = None, map_caption: str | None = None,
-            annexes: Sequence[str] = (), ailleurs: Mapping[str, str] | None = None, en_haut: Collection[str] = ()) -> bytes:
+            annexes: Sequence[str] = (), ailleurs: Mapping[str, str] | None = None, en_haut: Collection[str] = (),
+            caracteres: Caracteres = HABITUELS) -> bytes:
     """Le .docx de l'acheteur, rempli. `libelles` : le titre entier de chaque chapitre du cadre, par son identifiant dans le plan ;
     `candidat` : ce que l'entreprise écrit là où le cadre la fait se nommer, ou en tête s'il ne le fait nulle part ; `annexes` : les
     fichiers qu'elle joint à son mémoire, là où le cadre les demande ; `ailleurs` : les parties écrites dans un autre fichier de l'acheteur,
-    par leur numéro ; `en_haut` : les chapitres dont l'acheteur compte les pages, chacun commence la sienne."""
+    par leur numéro ; `en_haut` : les chapitres dont l'acheteur compte les pages, chacun commence la sienne ; `caracteres` : la police et la
+    taille qu'il y impose aux réponses (« 2 pages, police Arial 10 »)."""
     contenu, lot, titre, org_name, map_caption = sans_controles(contenu), *(sans_controles(t, " ") for t in (lot, titre, org_name, map_caption))
     cible, lignes, reperes = _lire(cadre, contenu, libelles, visuels)
     contenu = dans_le_memoire(contenu, {**(ailleurs or {}), **_sans_numero(lignes, reperes)})
@@ -149,9 +152,11 @@ def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], 
     en_tete = _Place("avant", premiere.tableau if premiere.tableau is not None else premiere.el, _largeur_page(cible, premiere.el),
                      [[] if nommes else _carte_de_visite(candidat, lot), _preambule(contenu)])
 
-    greffe = Greffe(exporteur.nouveau_document(), cible)
+    source = exporteur.nouveau_document()
+    exporteur.passer_en([source.styles.element], caracteres)
+    greffe = Greffe(source, cible)
     for place in (en_tete, *places):
-        _ecrire(greffe, place, map_image, map_caption)
+        _ecrire(greffe, place, map_image, map_caption, caracteres)
     _resserrer(lignes, reperes, {id(p.el) for p in places})
     _tenir_sur_sa_page(lignes, reperes, en_haut)
     _detacher_des_proprietes(cible)
@@ -1015,9 +1020,11 @@ def _hors_du_champ(el, bord: int) -> Any:
     return el
 
 
-def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption: str | None) -> None:
+def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption: str | None, caracteres: Caracteres) -> None:
     def rendre(doc) -> None:
-        exporteur.poser(doc, _a_la_largeur(chain.from_iterable(place.blocs), place.largeur_cm), map_image=map_image, map_caption=map_caption)
+        exporteur.poser(doc, _a_la_largeur(chain.from_iterable(place.blocs), place.largeur_cm), map_image=map_image, map_caption=map_caption,
+                        caracteres=caracteres)
+        exporteur.passer_en([doc.element.body], caracteres)
 
     ecrits = greffe.ecrire(rendre, place.largeur_cm)
     if not ecrits:

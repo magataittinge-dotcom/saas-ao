@@ -13,6 +13,7 @@ from pypdfium2 import PdfDocument
 
 from services import cadre_rempli as cr
 from services.cadre_rempli import CadreIllisible, CadreInadapte
+from services.caracteres import HABITUELS, Caracteres
 from services.document_processor import texte_docx
 from services.libreoffice_isole import convertir_en_pdf, soffice_available
 from services.pages_cadre import PagesDesCadres, PagesDuCadre, compteur
@@ -272,3 +273,13 @@ def test_un_memoire_ne_change_pas_le_compte_du_suivant():
     copie = deepcopy(long)
     premier = compter(court)
     assert compter(long).corps > 3 and compter(court) == premier and long == copie
+
+
+def test_la_police_imposee_change_la_place_que_prennent_les_reponses():
+    """Comptées comme le PDF les montre : la petite police ne laisse pas une page de moins à l'écran que dans le fichier."""
+    octets, memoire, grande = cadre(*TITRES), _long(900), Caracteres("Arial", 14, 14)
+    habituel, compte = (_compter(octets, memoire, caracteres=c).total for c in (HABITUELS, grande))
+    fichier = cr.remplir(octets, memoire, libelles=LIBELLES, candidat=CANDIDAT, lot=LOT, titre="T", org_name="N", caracteres=grande)
+    assert compte > habituel + 1
+    if soffice_available():
+        assert 0 <= compte - len(PdfDocument(convertir_en_pdf(fichier))) <= 1          # jamais moins qu'il n'y en a
