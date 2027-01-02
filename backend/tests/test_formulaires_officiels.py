@@ -94,11 +94,11 @@ def test_l_objet_du_marche_du_dc4(consigne, nom, ecrit):
 def test_le_lot_ne_s_ecrit_que_dans_l_objet_de_la_candidature():
     acceptee = "La présente offre présentée pour le lot n° …… est acceptée"      # l'acheteur y dit quel lot il attribue
     r = fp.preremplir(_word(acceptee, "☐ pour le lot n°……. ou les lots n°………… de la procédure", acceptee), {}, marche=MARCHE)
-    assert _lire(r.octets) == [acceptee, "☐ pour le lot n°3 ou les lots n°………… de la procédure", acceptee]
+    assert _lire(r.octets) == [acceptee, "☒ pour le lot n°3 ou les lots n°………… de la procédure", acceptee]
 
 
 @pytest.mark.parametrize("ligne, attendue", [
-    ("☐ au(x) lot(s) n° : ", "☐ au(x) lot(s) n° : 3"),
+    ("☐ au(x) lot(s) n° : ", "☒ au(x) lot(s) n° : 3"),
     ("Le présent acte d'engagement (1), concerne le lot n°…………… dans sa solution de base.", "Le présent acte d'engagement (1), concerne le lot n°3 dans sa solution de base."),
     ("au lot n°……. ou aux lots n°…………… du marché public", "au lot n°3 ou aux lots n°…………… du marché public"),
     ("Le présent marché attribué au lot n° ……… prend effet à sa notification.", None),       # l'acheteur l'écrira
@@ -117,7 +117,7 @@ def test_l_intitule_du_lot_s_ecrit_partout_ou_sa_place_l_attend():
     octets = _word("☐ au lot n°……. ou aux lots n°…………… du marché public ;", INDIQUER, "", "CCTP : Cahier des clauses applicable au lot n° …………. – …………………………",
                    "Attribué au lot n° ……… – ………… par l'acheteur")
     r = fp.preremplir(octets, {}, marche=NOMME)
-    assert _lire(r.octets) == ["☐ au lot n°3 ou aux lots n°…………… du marché public ;", INDIQUER, "Lot 3 – Voirie et réseaux",
+    assert _lire(r.octets) == ["☒ au lot n°3 ou aux lots n°…………… du marché public ;", INDIQUER, "Lot 3 – Voirie et réseaux",
                                "CCTP : Cahier des clauses applicable au lot n° 3 – Voirie et réseaux", "Attribué au lot n° ……… – ………… par l'acheteur"]
     assert r.remplis == ["numéro du lot", "intitulé du lot"]
     sans_nom = _lire(fp.preremplir(octets, {}, marche=MARCHE).octets)
@@ -269,8 +269,17 @@ def test_la_coche_tous_les_lots_posee_d_avance_passe_au_lot_choisi():
     assert _cochees(r.octets) == [False, False, True]
 
 
-def test_sans_coche_d_avance_aucune_case_n_est_touchee():
+def test_un_numero_que_l_acheteur_a_deja_ecrit_ne_se_repete_pas():
+    """« au lot n°07 ou aux lots n°7 » : l'acte, déjà au nom du lot, le disait deux fois."""
+    for ecrit, attendu in (("au lot n°03 ou aux lots n°…………… du marché public ;", "au lot n°03 ou aux lots n°…………… du marché public ;"),
+                           ("au lot n°13 ou aux lots n°…………… du marché public ;", "au lot n°13 ou aux lots n°3 du marché public ;")):
+        r = fp.preremplir(_cases((False, TOUS), (False, ecrit)), SOCIETE, marche=MARCHE)
+        assert (r.remplis, _cochees(r.octets), _lire(r.octets)[-1]) == (["numéro du lot"], [False, True], attendu)
+
+
+def test_la_case_du_lot_se_coche_ou_son_numero_s_ecrit():
+    """« au lot n°12 », écrit à côté d'une case vide : l'acte d'un vrai cinéma partait avec le lot et sans la coche."""
     r = fp.preremplir(_cases((False, TOUS), (True, VARIANTE), (False, LE_LOT)), SOCIETE, marche=MARCHE)
-    assert (r.remplis, _cochees(r.octets)) == (["numéro du lot"], [False, True, False])
+    assert (r.remplis, _cochees(r.octets)) == (["numéro du lot"], [False, True, True])
     sans_lot = fp.preremplir(_cases((True, TOUS), (False, LE_LOT)), SOCIETE, marche={})
     assert (sans_lot.remplis, _cochees(sans_lot.octets)) == ([], [True, False])
