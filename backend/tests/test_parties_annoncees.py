@@ -971,3 +971,21 @@ def test_la_liste_que_l_ia_resume_n_est_pas_demandee_deux_fois(piece, resume, ex
         {"texte": CCTP_ET_SA_LISTE, "plan": False, "source": {"type": "champ", "document": "CCTP.pdf", "page": None}}])
     libelles = [p["libelle"] for liste in listes for p in liste["parties"]]
     assert (libelles if isinstance(attendus, list) else len(libelles)) == attendus
+
+
+@pytest.mark.parametrize("phrase, attendus", [
+    # la phrase a dit ce qu'elle demande : les puces d'après sont les articles suivants du contrat
+    ("Le titulaire indiquera les zones de dépôt provisoire des déblais en excédent dans son mémoire \ntechnique", 0),
+    ("Le titulaire précisera l'organisation suivante dans son mémoire technique", 3),
+    ("Contenu du mémoire technique", 3)])
+def test_les_articles_du_contrat_ne_sont_pas_des_chapitres(phrase, attendus):
+    texte = f"■ Lieux de dépôt des déblais :\n{phrase}\n ■ Organisation du chantier :\n ■ Provenance des matériaux et produits :\n ■ Suivi de chantier :\n"
+    listes = pa.listes_du_memoire([{"texte": texte, "plan": False, "source": {"type": "champ", "document": "CCAP.pdf", "page": None}}])
+    assert sum(len(liste["parties"]) for liste in listes) == attendus
+
+
+def test_un_renvoi_a_l_article_n_est_pas_une_liste():
+    """Un tableau des pièces de l'offre : « Mémoire technique contenant les éléments fixés à l'article 4 », et les rangées d'après."""
+    texte = ("Document Descriptif\nMémoire technique Mémoire technique contenant les éléments fixés à l’article 4 pour l'appréciation de \nla valeur technique\n"
+             "Planning Planning\nSchéma Organisationnel de Gestion \net d'Elimination des Déchets \n(SOGED)\nSchéma Organisationnel de Gestion et d'Elimination des Déchets (SOGED)\n")
+    assert pa.listes_du_memoire([{"texte": texte, "source": {"type": "champ", "document": "RC.pdf", "page": None}}]) == []
