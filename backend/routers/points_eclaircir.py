@@ -156,7 +156,7 @@ async def preparer_points(request: Request, project_id: str, user: User = Depend
         # Comptée dès le départ (plafond ci-dessus), même si l'appel échoue ensuite.
         log_action(db, user, ACTION, target_type="project", target_id=project_id)
         publies = [d for d in get_documents_for_lot(docs, project.selected_lot, ids_des_lots(project)) if envoyable(d)]
-        par_le_texte, preparation, coupees = pe.du_texte(publies), pe.preparation_ecrite(publies), piece_ecourtee.questions(publies)
+        par_le_texte, preparation, coupees = pe.du_texte(publies, [project.selected_lot] if project.selected_lot else ()), pe.preparation_ecrite(publies), piece_ecourtee.questions(publies)
         publie = pe.deja_publie([(d.file_name, d.extracted_text) for d in additifs.dans_l_ordre(publies)])
         recus = pe.fichiers_recus(d.file_name for d in docs)
         extraits = pe.selectionner_extraits(pieces, pe.BUDGET_CARACTERES - len(publie) - len(recus))

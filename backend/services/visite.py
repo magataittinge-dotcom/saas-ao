@@ -6,7 +6,8 @@ la plus nette l'emporte : une visite « obligatoire » pour quelques lots l'est 
 attestation est à joindre ; un titre ne dit que son sujet.
 
 Un cahier des clauses qui l'exige avant l'offre l'emporte sur un règlement qui la conseille ou n'en dit rien : la faire ne coûte qu'un
-déplacement, la manquer peut coûter le marché. Le désaccord des deux pièces est rendu avec le reste (`Dossier.reglement`)."""
+déplacement, la manquer peut coûter le marché. Le désaccord des deux pièces est rendu avec le reste (`Dossier.reglement`). Un cahier commun
+qui ne l'exige que de lots nommés (« Les entreprises des lots suivants : ») n'oblige pas les autres."""
 import re
 from collections.abc import Collection, Iterator
 from datetime import date, timedelta
@@ -15,6 +16,7 @@ from string import ascii_lowercase
 from typing import NamedTuple, Optional
 
 from models.project import TEXTE_PROVISOIRE, TYPE_ADDITIF, TYPE_AE, types_portant
+from services.document_tagger import est_commune
 from services.critical_fields import _HEURE, _MONTHS_FR, _excerpt_around, _heure_ecrite, _strip_accents
 from services.lots_cites import lots_cites
 from services.options_cochees import retenues
@@ -372,13 +374,14 @@ def conseillee(lue: Visite) -> bool:
     return lue.statut == "facultative" and bool(_CONSEILLEE.search(lue.phrase))
 
 
-def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None) -> Dossier:
+def du_dossier(pieces: Collection, remise: Optional[date] = None, jour: Optional[date] = None, au_reglement_seul: bool = False) -> Dossier:
     """Ce que le dossier dit de la visite, son jour (`jour` s'il est déjà connu et que le texte le dit, dans son année), et sa source, écrite
     comme celle d'un champ critique : le passage du jour, sinon la phrase. Le règlement parle d'abord (de deux, le plus récent), sauf si une autre pièce exige la visite et
-    pas lui : la source est alors ce qui l'exige, et `reglement` ce qu'il en écrit, s'il l'écrit."""
+    pas lui : la source est alors ce qui l'exige, et `reglement` ce qu'il en écrit, s'il l'écrit. `au_reglement_seul` : les autres pièces ne
+    l'exigent que d'autres lots (`pour_d_autres_lots`)."""
     pieces = recentes_d_abord(pieces)
     au_reglement = _lues(pieces, types_portant("rc"), True)
-    exigee = [] if any(lue.statut == "obligatoire" for lue, *_ in au_reglement) else _lues(pieces, types_portant("ccap", "cctp", TYPE_AE), False)
+    exigee = [] if au_reglement_seul or any(lue.statut == "obligatoire" for lue, *_ in au_reglement) else _lues(pieces, types_portant("ccap", "cctp", TYPE_AE), False)
     if not (lues := exigee or au_reglement):
         return Dossier()
     dits = [(j, debut, fin, nom, texte) for _, nom, texte in au_reglement + exigee for j, debut, fin in jours(texte, remise)
@@ -433,6 +436,8 @@ def _ses_lots(texte: str, lue: Visite) -> Optional[set[str]]:
     phrase = lue.phrase.lower()
     if _AUTRES_LOTS.search(phrase):
         return set()
+    if dessus := _lots_au_dessus(texte, lue):
+        return dessus | set(lots_cites(phrase))
     if not (suivants := _LOTS_SUIVANTS.search(phrase)):
         return set(lots_cites(phrase)) or None
     lots: set[str] = set()
@@ -444,6 +449,19 @@ def _ses_lots(texte: str, lue: Visite) -> Optional[set[str]]:
     return lots or set(lots_cites(phrase)) or None
 
 
+def _lots_au_dessus(texte: str, lue: Visite) -> set[str]:
+    """« Les entreprises des lots suivants : / - Lot n°01 / - Lot n°02 / devront obligatoirement effectuer une visite » : la phrase commence à la
+    dernière puce, les autres lots sont au-dessus d'elle."""
+    if not _LIGNE_DE_LOT.match(lue.avant.lstrip()):
+        return set()
+    lots: set[str] = set()
+    for ligne in reversed(texte[:lue.debut - len(lue.avant)].split("\n")[-_LIGNES_D_UNE_LISTE:]):
+        if ligne.strip() and not _LIGNE_DE_LOT.match(ligne):
+            break
+        lots.update(lots_cites(ligne)[:1])
+    return lots
+
+
 class AutresLots(NamedTuple):
     """« Il est obligatoire de faire une visite des lieux pour les lots : LOT 01, LOT 02… » : ceux-là, et la phrase qui les dit."""
     lots: list[str]
@@ -451,22 +469,25 @@ class AutresLots(NamedTuple):
 
 
 def pour_d_autres_lots(pieces: Collection, lot: Optional[str]) -> Optional[AutresLots]:
-    """Les lots pour qui le règlement exige la visite, si ce n'est jamais celui-ci. Dans le doute, rien : une phrase qui l'exige sans dire pour
-    qui, une autre pièce qui l'exige aussi, et elle reste obligatoire."""
+    """Les lots pour qui le règlement, ou un cahier commun à tous, exige la visite, si ce n'est jamais celui-ci. Dans le doute, rien : une phrase
+    qui l'exige sans dire pour qui, le cahier de ce lot qui l'exige aussi, et elle reste obligatoire."""
     numero = next(iter(lots_cites(lot or "")), None)
     if numero is None:
         return None
-    exigences = [(v, p, _lots_enumeres(p.extracted_text, v)) for p in pieces if p.type in types_portant("rc")
-                 and not (p.extracted_text or "").startswith(TEXTE_PROVISOIRE)
-                 for v in _phrases(p.extracted_text or "") if v.statut == "obligatoire"]
+    exigences = _exigences(pieces, types_portant("rc"), True) + _exigences(pieces, types_portant("ccap", "cctp", TYPE_AE), False)
     siens = {numero, numero.rstrip(ascii_lowercase)}
     if not exigences or any(not lots or siens & {n for dit in lots for n in (dit, dit.rstrip(ascii_lowercase))} for *_, lots in exigences):
-        return None
-    if any(lue.statut == "obligatoire" for lue, *_ in _lues(pieces, types_portant("ccap", "cctp", TYPE_AE), False)):
         return None
     phrase, piece, _ = exigences[0]
     return AutresLots(sorted(set().union(*(lots for *_, lots in exigences)), key=lambda n: (int(n.rstrip(ascii_lowercase)), n)),
                       _source(piece.file_name, piece.extracted_text, phrase.debut, phrase.fin))
+
+
+def _exigences(pieces: Collection, porteuses: Collection, reglement: bool) -> list[tuple[Visite, object, Optional[set[str]]]]:
+    """Chaque phrase qui exige la visite, et les lots qu'elle nomme ; le cahier d'un lot ne parle que de lui."""
+    return [(v, p, _lots_enumeres(p.extracted_text, v) if reglement or est_commune(getattr(p, "related_lots", None)) else None)
+            for p in pieces if p.type in porteuses and not (p.extracted_text or "").startswith(TEXTE_PROVISOIRE)
+            for v in _phrases(p.extracted_text or "", reglement) if v.statut == "obligatoire" and (reglement or v.net == FERME)]
 
 
 def _lots_enumeres(texte: str, lue: Visite) -> Optional[set[str]]:

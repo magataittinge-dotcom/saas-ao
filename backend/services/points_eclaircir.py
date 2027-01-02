@@ -269,9 +269,9 @@ _VISITE_AU_REGLEMENT = {
 }
 
 
-def du_texte(pieces: Collection) -> list[dict]:
-    """Ce que le texte des pièces dit à lui seul, et que l'acheteur seul peut trancher : elles ne s'accordent pas."""
-    return _de_la_remise(pieces) + _des_lots(pieces) + _de_la_visite(pieces) + _de_la_validite(pieces)
+def du_texte(pieces: Collection, lots: Collection[str] = ()) -> list[dict]:
+    """Ce que le texte des pièces dit à lui seul, et que l'acheteur seul peut trancher : elles ne s'accordent pas. `lots` : ceux qu'on lit."""
+    return _de_la_remise(pieces) + _des_lots(pieces) + _de_la_visite(pieces, lots) + _de_la_validite(pieces)
 
 
 def _de_la_remise(pieces: Collection) -> list[dict]:
@@ -314,9 +314,10 @@ def _de_la_validite(pieces: Collection) -> list[dict]:
     }]
 
 
-def _de_la_visite(pieces: Collection) -> list[dict]:
+def _de_la_visite(pieces: Collection, lots: Collection[str]) -> list[dict]:
     """Une pièce exige la visite avant l'offre, le règlement non."""
-    _, _, exigence, reglement = visite.du_dossier(pieces)
+    d_autres = bool(lots) and all(visite.pour_d_autres_lots(pieces, lot) for lot in lots)
+    _, _, exigence, reglement = visite.du_dossier(pieces, au_reglement_seul=d_autres)
     if reglement is None:
         return []
     piece = abreger(PurePath(exigence["document"]).stem, 120)

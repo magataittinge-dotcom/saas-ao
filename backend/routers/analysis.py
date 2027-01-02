@@ -711,7 +711,7 @@ def _run_analysis_job_corps(
                 infos, criteres = additifs.corriger(
                     *(faits_ranges if completer else (dater(r1.get("infos_marche"), pieces), r1.get("criteres_jugement"))), lus, pieces)
                 if not completer:
-                    _ancrer_points_safe(db, project_id, infos, criteres, ecartees)
+                    _ancrer_points_safe(db, project_id, infos, criteres, ecartees, tuple(s["lot_id"] for s in lot_specs))
                 _anchor_requirements_safe(db, project_id, relevees, COMMUN, ecartees)
                 commun_reqs = commun_reqs + _ranger_commun(db, project_id, org_id, relevees, criteres, infos, lecture, completer)
         except CoutMaxDepasse as arret:
@@ -898,7 +898,8 @@ def _anchor_requirements_safe(db: Session, project_id: str, requirements: list,
         logger.warning("Ancrage des sources échoué (non bloquant)", exc_info=True)
 
 
-def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: list | None = None, ecartees: frozenset = frozenset()) -> None:
+def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: list | None = None, ecartees: frozenset = frozenset(),
+                        lots: tuple[str, ...] = ()) -> None:
     """« Points à éclaircir » de la passe 1 : bornés, sans question de prix, extraits ancrés sur le dossier (verbatim) ;
     un point sans source retrouvée est écarté. Non bloquant : une panne ici ne coûte jamais l'analyse."""
     from services import points_eclaircir as pe
@@ -908,7 +909,7 @@ def _ancrer_points_safe(db: Session, project_id: str, infos: dict, criteres: lis
         pieces = pieces_recues(db, project_id).filter(ProjectDocument.type.in_((*types_portant("rc", "ccap", "cctp"), TYPE_AE, TYPE_ADDITIF))).all()
         communes = [d for d in pieces if d.type in (TYPE_AE, TYPE_ADDITIF) or est_commune(d.related_lots)]
         points = pe.sans_reponse_ecrite(pe.normaliser(infos.get(pe.CLE_INFOS), faits=pe.faits_connus(criteres, infos)), pe.preparation_ecrite(communes))
-        points = pe.precedes(points, pe.du_texte(communes))
+        points = pe.precedes(points, pe.du_texte(communes, lots))
         coupees = piece_ecourtee.questions(communes)
         if points:
             texts, paths, rangs = _build_anchor_docs(db, project_id, COMMUN, ecartees)
