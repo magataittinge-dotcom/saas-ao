@@ -492,6 +492,7 @@ class PlanZip:
     coffre_joint: dict = field(default_factory=dict)   # Document.id → EntreeZip
     projet_joint: dict = field(default_factory=dict)   # ProjectDocument.id → EntreeZip
     demandees_avec_l_offre: set = field(default_factory=set)   # ComplianceItem.id
+    dites_de_l_offre: set = field(default_factory=set)         # parmi elles, celles que l'analyse range « offre » en toutes lettres
     nommage: Nommage = Nommage()       # ce que le règlement fixe des noms de fichiers
     planning: object = None            # la ligne de la liste qui le demande à part, quand il revient au mémoire de le donner
     notes_attendues: list = field(default_factory=list)        # les lignes dont le mémoire, écrit, ne dit rien
@@ -507,6 +508,8 @@ class PlanZip:
         type_ = ligne.document_type_required
         if type_ in _TYPES_DE_L_OFFRE or type_ in _TYPES_DE_LA_CANDIDATURE:
             return type_ in _TYPES_DE_L_OFFRE
+        if type_ == "pouvoir":
+            return ligne.source_exigence_id in self.dites_de_l_offre     # « Dossier Offre : … une délégation de pouvoir du signataire de l'acte »
         if type_ in _ASSURANCES and ligne.quand == ATTRIBUTION:
             return False                        # l'une promise au règlement, l'autre au CCAP : les deux attestations restent ensemble
         if type_ == PROPRE_AU_MARCHE and ligne.template_project_doc_id and not ligne.source_exigence_id:
@@ -534,12 +537,12 @@ def lire_le_dossier(db: Session, project, *, nommer: bool = True) -> "Dossier":
     return Dossier(pieces, lignes, coffre, memoire, plan)
 
 
-# Une pièce se range d'après sa ligne. Le prix, l'engagement et le cadre de réponse font l'offre ; qui est l'entreprise et ce qu'elle a le
-# droit de signer, la candidature. Le reste suit le passage qui le demande : une notice de sécurité, des plans ou un planning demandés
+# Une pièce se range d'après sa ligne. Le prix, l'engagement et le cadre de réponse font l'offre ; qui est l'entreprise, la candidature,
+# comme ce qu'elle a le droit de signer, sauf si le règlement le demande dans l'offre. Le reste suit le passage qui le demande : une notice de sécurité, des plans ou un planning demandés
 # avec l'offre vont dans l'offre. Ajoutée par le client, elle va du côté qu'il a choisi (aucun passage ne la demande : la candidature).
 _TYPES_DE_L_OFFRE = TYPES_GRILLES_DE_PRIX | {TYPE_AE, CADRE, CAHIER, AJOUTEES["offre"]}
 _ASSURANCES = {"rc_civile", "decennale"}
-_TYPES_DE_LA_CANDIDATURE = {"dc1_template", "dc2_template", "dume", "declaration_honneur", "pouvoir", "kbis", "urssaf", "fiscal", "pro_btp", "cibtp"}
+_TYPES_DE_LA_CANDIDATURE = {"dc1_template", "dc2_template", "dume", "declaration_honneur", "kbis", "urssaf", "fiscal", "pro_btp", "cibtp"}
 
 
 def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_docs,
@@ -610,9 +613,11 @@ def _plan_du_zip(db: Session, project, org_id: str, *, checklist_items, project_
     # d'engagement, lui, n'en demande que pour l'offre (« joindre un relevé d'identité bancaire »).
     actes = [d.file_name for d in project_docs if d.type == TYPE_AE]
     passages = {c.source_exigence_id for c in checklist_items if c.source_exigence_id}
-    plan.demandees_avec_l_offre = {i for (i,) in db.query(ComplianceItem.id).filter(
+    avec_l_offre = db.query(ComplianceItem.id, ComplianceItem.category).filter(
         ComplianceItem.project_id == project.id, ComplianceItem.id.in_(passages),
-        or_(ComplianceItem.category != "candidature", ComplianceItem.source_document.in_(actes)))} if passages else set()
+        or_(ComplianceItem.category != "candidature", ComplianceItem.source_document.in_(actes))).all() if passages else []
+    plan.demandees_avec_l_offre = {i for i, _categorie in avec_l_offre}
+    plan.dites_de_l_offre = {i for i, categorie in avec_l_offre if categorie == "offre"}
     a_remettre = [c for c in checklist_items if c.status != "non_applicable"]
     par_fichier = Counter(i for c in a_remettre for i in (c.linked_document_id, fichier_joint(c)) if i)
     par_nom = Counter(nom_court(c.document_type_required, c.details) for c in a_remettre)

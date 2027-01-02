@@ -20,7 +20,8 @@ export interface LimitePages {
   en_tout?: Omit<LimitePages, 'chapitres' | 'en_tout'> | null
 }
 
-export interface ChapitreLimite { id: string; nom: string; pages: number }
+/** `avec` : les chapitres que l'acheteur borne ensemble avec celui-ci (« Partie limitée à 2 pages »). */
+export interface ChapitreLimite { id: string; nom: string; pages: number; avec?: string[] }
 
 /** `limite_pages` : celle que le mémoire suit ; `limite_dossier` : celle que dit le dossier. La même, sauf si l'entreprise en a choisi
  *  une autre, ou aucune. */
@@ -66,13 +67,18 @@ const SANS_LIMITE = 'Aucune limite de pages relevée dans le dossier.'
 export const nbPages = (n: number): string => `${n} page${n > 1 ? 's' : ''}`
 
 const liste = (...morceaux: string[]): string => morceaux.filter(Boolean).join(', ')
-/** « 4 chapitres » et « de 1 à 2 pages chacun » ; null quand la limite vaut pour tout le mémoire. */
+/** Combien de chapitres une limite borne : celui qu'elle nomme, et ceux qu'elle borne avec lui. */
+const bornes = (limites: ChapitreLimite[]): number => limites.reduce((n, { avec = [] }) => n + 1 + avec.length, 0)
+const ensemble = (limites: ChapitreLimite[]): boolean => limites.some(({ avec = [] }) => avec.length > 0)
+/** « 4 chapitres » et « de 1 à 2 pages chacun », ou « 2 pages ensemble » ; null quand la limite vaut pour tout le mémoire. */
 function parChapitre({ chapitres = [] }: LimitePages): { combien: string; pages: string } | null {
   if (chapitres.length === 0) return null
   const pages = chapitres.map((c) => c.pages)
   const mini = Math.min(...pages), maxi = Math.max(...pages)
-  if (chapitres.length === 1) return { combien: '1 chapitre', pages: nbPages(maxi) }
-  return { combien: `${chapitres.length} chapitres`, pages: `${mini === maxi ? nbPages(maxi) : `de ${mini} à ${nbPages(maxi)}`} chacun` }
+  const combien = bornes(chapitres)
+  if (combien === 1) return { combien: '1 chapitre', pages: nbPages(maxi) }
+  const portee = ensemble(chapitres) ? (chapitres.length === 1 ? 'ensemble' : 'seuls ou ensemble') : 'chacun'
+  return { combien: `${combien} chapitres`, pages: `${mini === maxi ? nbPages(maxi) : `de ${mini} à ${nbPages(maxi)}`} ${portee}` }
 }
 /** « 25 pages en tout, hors annexes », quand l'acheteur limite aussi des chapitres ; vide sinon. */
 const enTout = ({ en_tout }: LimitePages): string => (en_tout ? liste(`${nbPages(en_tout.pages)} en tout`, en_tout.precision) : '')
@@ -91,7 +97,7 @@ const nonRetenue = (dossier: LimitePages): string =>
 export function phraseLongueur({ pages, pages_comptees, limite_pages, limite_dossier, depassement }: LongueurMemoire): string {
   if (depassement) return `${depassement}.`
   if (!limite_pages) return limite_dossier ? nonRetenue(limite_dossier) : SANS_LIMITE
-  const limites = limite_pages.chapitres?.length ?? 0
+  const limites = bornes(limite_pages.chapitres ?? [])
   if (limites > 0) {
     const tout = limite_pages.en_tout ? `, et le mémoire dans ${liste(`les ${nbPages(limite_pages.en_tout.pages)} admises`, limite_pages.en_tout.precision)}` : ''
     return `${limites > 1 ? `Les ${limites} chapitres que l’acheteur limite tiennent dans leurs pages` : 'Le chapitre que l’acheteur limite tient dans ses pages'}${tout}.`
@@ -157,10 +163,14 @@ const pagesDeTexte = (pages: number): number => (pages > PRESENTATION_COURTE ? p
 
 const tropCourt = (parties: number, pages: number): boolean => pagesDeTexte(pages) * MOTS_PAR_PAGE < parties * SEUIL_SECTION_BREVE
 
-/** « 2 pages au plus » : ce que l'acheteur laisse à ce chapitre, dit sous son titre ; null quand il ne le limite pas, ou que l'entreprise passe outre. */
+/** « 2 pages au plus », « 2 pages au plus avec les 3 chapitres suivants » : ce que l'acheteur laisse à ce chapitre, dit sous son titre ; null quand
+ *  il ne le limite pas, quand le premier de ceux qu'il borne ensemble l'a déjà dit, ou que l'entreprise passe outre. */
 export function pagesDuChapitre(id: string, dossier: LimitePages | null, choix: ChoixLongueur | null): string | null {
   const limite = choix ? undefined : dossier?.chapitres?.find((c) => c.id === id)
-  return limite ? `${nbPages(limite.pages)} ${dossier?.conseil ? (limite.pages > 1 ? 'conseillées' : 'conseillée') : 'au plus'}` : null
+  if (!limite) return null
+  const suivants = limite.avec?.length ?? 0
+  const avec = suivants > 0 ? ` avec ${suivants > 1 ? `les ${suivants} chapitres suivants` : 'le chapitre suivant'}` : ''
+  return `${nbPages(limite.pages)} ${dossier?.conseil ? (limite.pages > 1 ? 'conseillées' : 'conseillée') : 'au plus'}${avec}`
 }
 
 /** Trop de parties pour si peu de pages : à savoir avant de rédiger. `demandees` : combien l'acheteur en demande ; s'il en demande déjà trop

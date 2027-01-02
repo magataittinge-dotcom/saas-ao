@@ -42,6 +42,7 @@ HABILITATIONS: dict[str, tuple[str, Optional[str], str]] = {
     "sst": ("Sauveteurs secouristes du travail (SST)", "SST", LIEN_MOYENS),
     "caces": ("CACES", "CACES", LIEN_MOYENS),
     "aipr": ("AIPR", "AIPR", LIEN_MOYENS),
+    "catec": ("Travail en espace confiné (CATEC)", None, LIEN_MOYENS),
     "habilitation_electrique": ("Habilitation électrique", None, LIEN_MOYENS),
     "amiante_ss3": ("Amiante sous-section 3", None, LIEN_MOYENS),
     "amiante_ss4": ("Amiante sous-section 4", None, LIEN_MOYENS),
@@ -52,6 +53,8 @@ HABILITATIONS: dict[str, tuple[str, Optional[str], str]] = {
     "fntp": ("Identification professionnelle FNTP", None, LIEN_CERTIFICATIONS),
     "rge": ("Label RGE", "RGE", LIEN_CERTIFICATIONS),
 }
+PERSONNELLES = frozenset(cle for cle, (_libelle, _sigle, lien) in HABILITATIONS.items() if lien == LIEN_MOYENS)     # celles d'une personne, à son nom
+PROFESSIONNELLE = re.compile(r"qualifications? professionnelles?", re.IGNORECASE)             # de l'entreprise, sans dire laquelle
 CERTIFICATS_A_CODES = ("qualibat", "qualifelec", "fntp")     # leurs codes disent laquelle de leurs qualifications est demandée
 _COURT = {"sst": "SST", "caces": "CACES", "habilitation_electrique": "habilitation électrique",
           "amiante_ss3": "amiante SS3", "amiante_ss4": "amiante SS4", "travail_hauteur": "travail en hauteur"}
@@ -60,9 +63,12 @@ _CACES = re.compile(r"\bcaces\b")
 _CODE_CACES = re.compile(r"\br\s?([34]\d{2})\b")
 _SST = re.compile(r"\bsst\b|sauveteurs?[\s-]+secouristes?")
 _AIPR = re.compile(r"\baipr\b|autorisations?\s+d.?\s?intervention\s+a\s+proximite\s+des\s+reseaux")
+_CATEC = re.compile(r"\bcatec\b|\b(?:certifi|habilit|form(?:ation|es?\b)|apt(?:e|itude)|autoris)\w*[^.;:]{0,60}?\bespaces? confines?\b")
 _ELEC = re.compile(r"habilitations?\s+electriques?")
-_SS3 = re.compile(r"sous[\s-]*sections?\s*3\b|\bss\s?3\b")
-_SS4 = re.compile(r"sous[\s-]*sections?\s*4\b|\bss\s?4\b")
+# « Attestation_amiante_SS3.pdf », « sous-sections 3 et 4 »
+SS3 = re.compile(r"sous[\s_-]*sections?[\s_-]*3(?!\.?\d)|(?<![a-z])ss[\s_-]?3(?!\.?\d)")
+SS4 = re.compile(r"sous[\s_-]*sections?[\s_-]*(?:3\s*(?:et/ou|et|ou|/|,)\s*)?4(?!\.?\d)|(?<![a-z])ss[\s_-]?4(?!\.?\d)|(?<![a-z])ss[\s_-]?3\s*(?:et/ou|et|ou|/)\s*4(?!\.?\d)")
+_SANS_TYPE = {"aipr": _AIPR, "catec": _CATEC}         # « Autre » dans « Mon entreprise » : son libellé les nomme
 _FORMATION = re.compile(r"\bforme[es]?\b|formation|certifi|qualifi|habilit|competence|attestation")
 # « aucun déchet amianté sans certificat d'acceptation préalable » : ce papier suit le déchet, pas la personne
 _DECHETS = re.compile(r"(?:certificats?|attestations?)\s+(?:de\s+|d')?(?:acceptation|prise en charge|destruction|elimination|traitement|enfouissement)\w*")
@@ -92,14 +98,16 @@ def habilitations_citees(texte: str) -> dict[str, set[str]]:
         trouve["caces"] = {f"R{m}" for m in _CODE_CACES.findall(t)}
     if _AIPR.search(t):
         trouve["aipr"] = set()
+    if _CATEC.search(t):
+        trouve["catec"] = set()
     if _ELEC.search(t):
         trouve["habilitation_electrique"] = set()
     if "amiante" in (t := _DECHETS.sub(" ", t)):
-        if _SS3.search(t):
+        if SS3.search(t):
             trouve["amiante_ss3"] = set()
-        if _SS4.search(t):
+        if SS4.search(t):
             trouve["amiante_ss4"] = set()
-        if not (_SS3.search(t) or _SS4.search(t)) and _FORMATION.search(t):
+        if not (SS3.search(t) or SS4.search(t)) and _FORMATION.search(t):
             trouve["amiante"] = set()
     if _HAUTEUR.search(t) and _FORMATION.search(t):
         trouve["travail_hauteur"] = set()
@@ -157,12 +165,12 @@ def _dans_le_profil(cle: str, profil: Profil, aujourdhui: date) -> _Trouve:
     equipe_norm = _norm(equipe)
     types = {"amiante": ("amiante_ss3", "amiante_ss4")}.get(cle, (cle,))
     if cle in ("sst", "caces", "habilitation_electrique", "amiante_ss3", "amiante_ss4", "amiante", "travail_hauteur",
-               "aipr"):
+               "aipr", "catec"):
         for h in profil.habilitations:
             if not isinstance(h, dict):
                 continue
             type_, libelle = str(h.get("type") or ""), str(h.get("libelle") or "")
-            if not (type_ in types or (cle == "aipr" and type_ == "autre" and _AIPR.search(_norm(libelle)))):
+            if not (type_ in types or (type_ == "autre" and cle in _SANS_TYPE and _SANS_TYPE[cle].search(_norm(libelle)))):
                 continue
             n = _nombre(h.get("nombre"))
             if not n:
@@ -186,8 +194,8 @@ def _dans_le_profil(cle: str, profil: Profil, aujourdhui: date) -> _Trouve:
                 continue
             if cle == "rge" and q.get("famille") != "rge" and not _RGE.search(n):
                 continue
-            if cle.startswith("amiante") and ("amiante" not in n or (cle == "amiante_ss3" and not _SS3.search(n))
-                                              or (cle == "amiante_ss4" and not _SS4.search(n))):
+            if cle.startswith("amiante") and ("amiante" not in n or (cle == "amiante_ss3" and not SS3.search(n))
+                                              or (cle == "amiante_ss4" and not SS4.search(n))):
                 continue
             r.texte += f" {texte}"
             r.declares.append(str(q.get("intitule") or "").strip())
@@ -197,11 +205,11 @@ def _dans_le_profil(cle: str, profil: Profil, aujourdhui: date) -> _Trouve:
                 continue
             r.valable = True
             r.profil = r.profil or str(q.get("intitule") or HABILITATIONS[cle][0])
-    motifs = {"sst": _SST, "caces": _CACES, "aipr": _AIPR, "habilitation_electrique": _ELEC, "travail_hauteur": re.compile("hauteur"),
+    motifs = {"sst": _SST, "caces": _CACES, **_SANS_TYPE, "habilitation_electrique": _ELEC, "travail_hauteur": re.compile("hauteur"),
               "rge": _RGE, "qualibat": re.compile("qualibat"), "qualifelec": _QUALIFELEC, "fntp": _FNTP}
     motif = motifs.get(cle)
     if cle.startswith("amiante"):
-        sous = {"amiante_ss3": _SS3, "amiante_ss4": _SS4}.get(cle)
+        sous = {"amiante_ss3": SS3, "amiante_ss4": SS4}.get(cle)
         trouve = "amiante" in equipe_norm and (sous is None or sous.search(equipe_norm))
     else:
         trouve = bool(motif and motif.search(equipe_norm))
@@ -246,6 +254,8 @@ def equipe_face_au_dossier(exigences: Iterable[dict], profil: Profil, aujourdhui
             texte = " ".join(str(e.get("texte") or "").split())
             bloc["sources"].append({**source, "extrait": texte if len(texte) <= _EXTRAIT
                                     else texte[:_EXTRAIT].rsplit(" ", 1)[0] + " …"})
+    if "amiante" in citees and {"amiante_ss3", "amiante_ss4"} & citees.keys():
+        del citees["amiante"]             # le dossier dit ailleurs laquelle : une seule question à poser
     lignes: list[dict] = []
     for cle, bloc in citees.items():
         libelle, sigle, lien = HABILITATIONS[cle]

@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from typing import Any, NamedTuple
 
 from services import memoire_markdown as md
+from services.listes_texte import fond
 from services.sans_accents import sans_accents
 from services.structure_memoire import chapitres_du_memoire, texte_de, texte_utile
 from services.texte_libre import abreger
@@ -24,6 +25,9 @@ _TIRETS = re.compile("[‐‑‒–—]")          # `sans_accents` les perdrait
 _ESPACEES = re.compile(r"\b(?:semaines?|interventions?)\b[^.]{0,60}?\b(?:non|pas)(?: necessairement| forcement)? (?:consecutives?|continues?)\b|"
                        r"\bsemaines?\b[^.]{0,60}?\b(?:ne se suivent pas|discontinues?)\b", re.I)
 _COLONNE = re.compile(r"\b(?:semaines?|periode|calendrier|planning)\b", re.I)
+# « Phase (semaines) » : « Tronçon 2 (S8 à S9) » porte son nom avec ses semaines
+_PHASE = re.compile(r"\b(?:phases?|taches?|etapes?|operations?|interventions?|troncons?|travaux)\b", re.I)
+_PARENTHESE = re.compile(r"\([^()]*\)")
 # « 3.2 L'organisation du chantier et intégration des contraintes de planning » : l'acheteur y attend le calendrier.
 _PLACE = re.compile(r"\b(?:plannings?|calendriers?|phasages?|delais?|programme d.?execution)\b", re.I)
 
@@ -61,7 +65,8 @@ def phases_ecrites(texte: str) -> list[dict[str, Any]]:
         colonne = next((j for j, e in enumerate(entetes) if _COLONNE.search(e)), None)
         if colonne is None or len(entetes) < 2:
             continue
-        rangees = [(_nom(dit(rangee[0 if colonne else 1])), _intervalles(dit(rangee[colonne]))) for rangee in tableau.lignes]
+        rangees = [(_nom(_devant_ses_semaines(dit(rangee[colonne])) or dit(rangee[0 if colonne else 1])) if _PHASE.search(entetes[colonne])
+                    else _nom(dit(rangee[0 if colonne else 1])), _intervalles(dit(rangee[colonne]))) for rangee in tableau.lignes]
         phases = [{"nom": nom, "debut_semaine": debut, "duree_semaines": fin - debut + 1} for nom, places in rangees if nom for debut, fin in places]
         if sum(bool(nom and places) for nom, places in rangees) > 1:
             return phases
@@ -81,6 +86,15 @@ def _nom(texte: str) -> str:
     if "[" in texte:                        # un passage à compléter
         return ""
     return texte if len(texte) <= _NOM_MAX else abreger(texte.split(" : ")[0], _NOM_MAX)
+
+
+def _devant_ses_semaines(texte: str) -> str:
+    """« Préparation (S1 à S4, mars 2027) » : « Préparation ». Vide si la cellule ne dit que des semaines."""
+    nu = _PARENTHESE.sub("", texte)
+    for m in reversed(list(SEMAINES.finditer(fond(_TIRETS.sub("-", nu))))):
+        nu = nu[:m.start()] + nu[m.end():]
+    nu = " ".join(nu.split()).strip(" ,;:.–—-")
+    return nu if sum(c.isalpha() for c in nu) >= 4 else ""
 
 
 def _intervalles(texte: str) -> list[tuple[int, int]]:

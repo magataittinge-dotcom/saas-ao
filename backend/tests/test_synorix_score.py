@@ -9,6 +9,8 @@ Jamais de commentaire prix.
 """
 from datetime import date, timedelta
 
+import pytest
+
 
 
 class _Req:
@@ -119,6 +121,30 @@ def test_qualification_missing():
 def test_qualification_expired_is_warning():
     result = _build(reqs=[QUALIBAT_REQ], vault=[_VaultDoc("qualibat", "expired")])
     assert _comp(result, "qualifications")["statut"] == "warning"
+
+
+SS3_REQ = _Req("Le personnel intervenant aura une habilitation amiante SS3.")
+SS4_REQ = _Req("Le personnel intervenant aura une habilitation amiante SS4.")
+LES_DEUX = _Req("Personnel habilité amiante sous-section 3 et 4.")
+
+
+@pytest.mark.parametrize("demandes, fichier, statut, dit, tu", [
+    ([SS3_REQ], "amiante_ss4.pdf", "ko", "Amiante SS3", "SS4"),                     # le retrait n'est pas l'intervention
+    ([SS3_REQ], "Attestation_amiante_SS3.pdf", "ok", "Amiante SS3", "SS4"),
+    ([SS4_REQ], "Attestation_amiante_SS3.pdf", "ko", "Amiante SS4", "SS3"),
+    ([SS4_REQ], "amiante.pdf", "ok", "Amiante SS4", "SS3"),
+    ([LES_DEUX], "amiante_ss3_ss4.pdf", "ok", "Amiante SS3, Amiante SS4", "pas encore"),
+    ([_Req("Formation à la prévention du risque amiante exigée.")], "amiante.pdf", "ok", "Amiante SS4", "SS3"),
+    ([_Req("Voir la sous-section 3.2 du CCTP.")], "amiante.pdf", "ok", "Aucune qualification", "SS3"),
+])
+def test_l_amiante_se_dit_par_sa_sous_section(demandes, fichier, statut, dit, tu):
+    comp = _comp(_build(reqs=demandes, vault=[_VaultDoc("amiante_ss4", "valid", fichier)]), "qualifications")
+    assert comp["statut"] == statut and dit in comp["explication"] and tu not in comp["explication"]
+
+
+def test_une_ss3_a_renouveler_se_dit():
+    comp = _comp(_build(reqs=[SS3_REQ], vault=[_VaultDoc("amiante_ss4", "expired", "amiante SS3.pdf")]), "qualifications")
+    assert comp["statut"] == "warning" and "Amiante SS3" in comp["explication"]
 
 
 def test_qualification_empty_vault_is_neutral():

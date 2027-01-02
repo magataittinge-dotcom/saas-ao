@@ -290,6 +290,47 @@ def test_un_crt_dont_la_garde_dit_un_cahier_technique_n_est_pas_un_cadre_a_rempl
     assert apres_lecture("Topo.pdf", "cadre_reponse", garde) == "cadre_reponse"        # le client l'a dit
 
 
+# Le Relecq-Kerhuon : les « cahiers des charges » du maître d'ouvrage, à côté du vrai CCAP, passaient deux fois à l'analyse.
+_REGLES = "Le remblai est compacté par couches de 20 cm. Le lit de pose est en gravillon 4/6. Les implantations sont sur les plans annexés à la consultation.\n" * 80
+
+
+@pytest.mark.parametrize("nom, texte, attendu", [
+    ("Cahier des charges EDP_Partie 4_Terrassement.pdf", _REGLES, "cctp"),
+    ("CCTP Cahier des charges rénovation toitures.pdf", _REGLES + "La réception suit le CCAG.", "ccp"),                # deux mots du contrat : un doute
+    ("CCTP Cahier des charges rénovation toitures.pdf", _REGLES.replace("consultation", "mission") + "La réception suit le CCAG.", "cctp"),
+    ("Cahier des charges.pdf", _REGLES + "Article 5. Délai d'exécution : 8 semaines.", "ccp"),                       # le contrat d'une petite commune
+    ("Cahier des charges.pdf", _REGLES + "La note est reçue en avance de phase.", "cctp"),
+    ("Cahier des charges.pdf", _REGLES[:900], "ccp"),                                                                # trop court pour le dire
+    ("Cahier des charges et clauses administratives.pdf", _REGLES, "ccp"),                                          # son nom promet les clauses
+    ("CCP Terrassement.pdf", _REGLES, "ccp"),
+])
+def test_un_cahier_des_charges_sans_contrat_est_technique(nom, texte, attendu):
+    assert apres_lecture(nom, d_apres_le_nom(nom), texte) == attendu
+
+
+_METRES = "Métrés du réseau EU 1\nTronçon\tCanalisation\tDimensions (mm)\tLongueur 2d\tFouille (m³)\n54456\tPVC\t200\t13,28\t66,47\n"
+
+
+@pytest.mark.parametrize("nom, texte, attendu", [
+    ("Réseaux - Métrés par tronçons.xlsx", _METRES, "information"),
+    ("Réseaux - Métrés par tronçons.xlsx", "", "dqe_template"),
+    ("Métrés.xlsx", "Désignation\tU\tQuantité\tPrix unitaire\nTuyau PVC\tml\t12\t\n", "dqe_template"),
+    ("Cadre de quantités et prix.xlsx", _METRES, None),
+    ("Devis quantitatif - métrés.xlsx", _METRES, "dqe_template"),
+    ("Métré estimatif.xlsx", _METRES, "dqe_template"),
+])
+def test_les_mesures_d_un_geometre_ne_sont_pas_un_tableau_a_chiffrer(nom, texte, attendu):
+    d_abord = d_apres_le_nom(nom)
+    assert apres_lecture(nom, d_abord, texte) == (attendu or d_abord)
+
+
+def test_le_rapport_amiante_des_enrobes_se_reconnait_a_son_titre():
+    """Au nom du laboratoire : « ENROBE_MA26112.pdf »."""
+    garde = ("Laboratoire Exemple\nModèle de rapport version 0.0\nRapport de Repérage des matériaux et produits contenant de l'amiante avant\n"
+             "réalisation de travaux et HAP sur les enrobés\nTEXTES DE REFERENCES\n")
+    assert apres_lecture("ENROBE_MA26112.pdf", "autre", garde) == "diagnostic"
+
+
 def test_le_type_choisi_par_le_client_reste():
     assert apres_lecture("Lot 3 Façades.pdf", "plan", _texte("CAHIER DES CLAUSES TECHNIQUES PARTICULIERES")) == "plan"
     assert apres_lecture("RC.pdf", "autre", _texte("REGLEMENT DE LA CONSULTATION")) == "autre"

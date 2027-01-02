@@ -133,7 +133,7 @@ def _avec_les_notes(project, listes: list[dict], textes: list[dict], lot: str) -
 def _limite_des_chapitres(listes: list[dict]) -> Optional[dict]:
     """Celle que l'acheteur écrit chapitre par chapitre, dans la liste qui donne le plan."""
     suivie = plan_chapitres.liste_du_plan(listes)
-    return limite_par_chapitre(suivie["parties"], partial(plan_chapitres.titre_court, exact=suivie["cadre"])) if suivie else None
+    return limite_par_chapitre(suivie["parties"], partial(plan_chapitres.titre_court, exact=suivie["cadre"]), suivie.get("ensembles") or ()) if suivie else None
 
 
 def _prestations_supplementaires(project, lot: str, textes: list[dict]) -> list[dict]:

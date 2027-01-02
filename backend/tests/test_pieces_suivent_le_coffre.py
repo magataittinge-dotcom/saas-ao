@@ -13,6 +13,7 @@ from models.document import Document
 from models.organization import Organization
 from models.project import Project
 from services.heure_paris import aujourdhui
+from services.vault_classifier import detect_vault_type
 from tests.test_pieces_du_coffre_pretes import PID, _il_y_a, _ligne, _lire, _noms_du_zip, _piece, uploads  # noqa: F401
 
 
@@ -184,3 +185,39 @@ def test_jamais_la_piece_d_une_autre_entreprise(client, db_session, test_org, up
     _ligne(db_session, "l-urssaf", "urssaf")
     assert _etat(client) == (None, "manquant", False)
     assert not any("voisine" in n or "jetee" in n for n in _noms_du_zip(client))
+
+
+# ── Le certificat qui répond à la demande ────────────────────────────────────
+
+@pytest.mark.parametrize("demande, fichier, jointe", [
+    ("Certificats de qualification professionnelle", "qualibat.pdf", True),
+    ("Certificat QUALIBAT 2181 ou équivalent", "qualibat.pdf", True),
+    ("Habilitations AIPR et CATEC", "qualibat.pdf", False),                  # Le Relecq-Kerhuon
+    ("Certificats de qualification FNTP ou équivalents", "qualibat.pdf", False),
+    ("Certificats de qualification FNTP ou équivalents", "FNTP 5121.pdf", True),
+    ("Certificats de qualification professionnelle et titres d'habilitation électrique", "qualibat.pdf", True),
+])
+def test_une_qualibat_ne_repond_pas_a_une_autre_habilitation(client, db_session, test_org, uploads, demande, fichier, jointe):
+    _piece(db_session, uploads, test_org.id, "certificat", "qualibat", status="valid", expiry_date=_dans(200))
+    for deja in ("certificat", None):                                         # liée d'office par une version d'avant, ou pas encore
+        _ligne(db_session, f"l-{deja}", "qualibat_rge", deja, "present" if deja else "manquant")
+        db_session.get(ChecklistItem, f"l-{deja}").details = demande
+    db_session.get(Document, "certificat").file_name = fichier
+    db_session.commit()
+    attendu = ("certificat", "present", True) if jointe else (None, "manquant", False)
+    assert [_etat(client, f"l-{deja}") for deja in ("certificat", None)] == [attendu, attendu]
+
+
+def test_le_certificat_choisi_par_le_client_reste(client, db_session, test_org, uploads):
+    _piece(db_session, uploads, test_org.id, "certificat", "qualibat", status="valid", expiry_date=_dans(200))
+    _ligne(db_session, "l-aipr", "qualibat_rge", None, "manquant")
+    db_session.get(ChecklistItem, "l-aipr").details = "Habilitations AIPR et CATEC"
+    db_session.commit()
+    _choisir(client, "l-aipr", "certificat")
+    assert _etat(client, "l-aipr") == ("certificat", "present", True)
+
+
+@pytest.mark.parametrize("fichier, type_", [("Attestation_amiante_SS3.pdf", "autre"), ("amiante_ss3_ss4.pdf", "amiante_ss4"), ("Amiante sous-section 3 et 4.pdf", "amiante_ss4"),
+                                            ("amiante.pdf", "amiante_ss4")])
+def test_une_attestation_ss3_ne_se_range_pas_en_ss4(fichier, type_):
+    assert detect_vault_type(fichier) == type_

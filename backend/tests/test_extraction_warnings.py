@@ -15,6 +15,9 @@ import zipfile
 import pytest
 
 from models.project import Project, ProjectDocument
+from services import pieces_numerisees
+from services.document_processor import SANS_TEXTE
+from services.tableur_formules import avertissement_formules
 
 
 @pytest.fixture(autouse=True)
@@ -267,3 +270,14 @@ def test_zip_deferred_extraction_warning_surfaces(
 
     st = client.get("/api/projects/proj-warn2/extraction-status").json()
     assert [w["file_name"] for w in st["warnings"]] == ["CCTP_scanne.pdf"]
+
+
+@pytest.mark.parametrize("type_, avertissement, dit", [
+    ("information", avertissement_formules(24), False),          # « Métrés par tronçons.xlsx » : l'analyse ne le lit pas, et le reste de la feuille est lu
+    ("dpgf_template", avertissement_formules(24), False),
+    ("cctp", avertissement_formules(1), True),
+    ("information", "Fichier protégé par un mot de passe.", True),
+    ("plan", SANS_TEXTE, False),
+])
+def test_un_avertissement_ne_se_dit_que_si_le_client_y_perd(type_, avertissement, dit):
+    assert pieces_numerisees.a_dire(type_, avertissement) is dit

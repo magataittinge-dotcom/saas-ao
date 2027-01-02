@@ -4,7 +4,7 @@ Le cadre d'un vrai acheteur (décembre 2026) notait « la fourniture d'un planni
 contraintes de planning » : onze rangées de semaines s'y suivaient, sans une barre."""
 import pytest
 
-from services.calendrier_ecrit import a_dessiner, du_memoire
+from services.calendrier_ecrit import a_dessiner, du_memoire, phases_ecrites
 from services.longueur_redaction import dessins_de_trop
 from services.structure_memoire import plan_range
 from services.visuels.assemblage import PLANNING_ECRIT, construire_visuels
@@ -44,6 +44,19 @@ def test_le_calendrier_se_lit_la_ou_le_memoire_parle_du_delai():
     assert _lu(_memoire(partie_b__demarrage=(ORGANISATION, TROIS), partie_c__delai=("Délai de travaux", TROIS)))[0] == "partie_c.delai"
     for rien in (None, {}, {"partie_c": None}, {"partie_c": {"delai": "Trente semaines."}}):
         assert du_memoire(rien) is None
+
+
+@pytest.mark.parametrize("colonne, rangees, noms", [
+    ("Phase (semaines)", [("Préparation (S1 à S4, mars 2027)", "Constat d'huissier"), ("Tronçon 1 – S5 à S6", "Dépose, pose"), ("S7 à S8 : tronçon 2", "Mêmes opérations")],
+     ["Préparation", "Tronçon 1", "tronçon 2"]),
+    ("Étapes et semaines", [("S1 à S4", "Préparation"), ("S5 (mars)", "Dépose"), ("Repose, semaines 6 à 8", "Pose")], ["Préparation", "Dépose", "Repose"]),
+    ("Semaines de travaux", [("de S1 à S4", "Préparation"), ("le S5", "Dépose"), ("S6 à S8", "Repose")], ["Préparation", "Dépose", "Repose"]),
+    ("Semaines", [("S1 à S4 (hors congés)", "Préparation"), ("S5, intempéries comprises", "Dépose"), ("S6", "Repose")], ["Préparation", "Dépose", "Repose"]),
+])
+def test_une_phase_ecrite_avec_ses_semaines_garde_son_nom(colonne, rangees, noms):
+    """Réseau d'assainissement, janvier 2027 : le planning dessiné nommait le deuxième tronçon « Mêmes opérations »."""
+    texte = "\n".join([f"| {colonne} | Tâches |", "|---|---|", *(f"| {phase} | {taches} |" for phase, taches in rangees)])
+    assert [p["nom"] for p in phases_ecrites(texte)] == noms
 
 
 def test_un_calendrier_hors_bornes_ne_se_dessine_pas():

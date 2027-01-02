@@ -86,6 +86,12 @@ def _pieces_citees(mots: str, word: bool) -> list[str]:
     return sorted(places, key=places.__getitem__)
 
 
+def un_releve(nom: str) -> bool:
+    """« Métrés par tronçons.xlsx » : son nom ne promet ni détail, ni devis, ni prix."""
+    mots = en_mots(nom)
+    return bool(re.search(f" (?:{_RELEVE}) ", mots)) and not _premier(mots, _PRIX, _QUANTITES, _PRIX_D_UN_TABLEUR[1:]) and " estimatif " not in mots
+
+
 def clauses_citees(mots: str, word: bool = False) -> list[str]:
     """Les clauses que cite ce nom, dans l'ordre : ["ccap", "cctp"]. La liste des pièces du dossier n'en cite aucune."""
     return [] if _SUR_LES_CLAUSES.search(mots) else _pieces_citees(_AVEC_SES_ANNEXES.sub(" ", mots), word)      # « RC et ses annexes » : le règlement
@@ -131,8 +137,9 @@ _PRIX = _regles(
     ("dqe_template", r"dqe"))
 _DESCRIPTIF = _regles(("cctp", r"(?<! etat) descriptifs? (?!(?:de (?:l |la )?)?(?:entreprise|societe|activites?|produits?) )"))
 _QUANTITES = _regles(("dqe_template", r" (?:detail|devis|cadre) (?:quantitatif|estimatif) | quantitatifs? "))
+_RELEVE = r"metres?|quantites"                 # un tableau à chiffrer, ou ce qu'un géomètre a mesuré : `titre_de_piece.apres_lecture` tranche
 _PRIX_D_UN_TABLEUR = _regles(
-    ("dqe_template", r" (?:estimatif|metres?|quantites) "),
+    ("dqe_template", rf" (?:estimatif|{_RELEVE}) "),
     ("bpu_template", r" (?:bordereau(?! (?:des? |d )?(?:pieces|remise|envoi|transmission))|bp[fx]?) "),
     (TYPE_DPGF, r" (?:prix|devis|decomposition|chiffrage|tarifs?|(?:annexe|offre|proposition) financiere) "))
 _CADRE = _regles(("cadre_reponse",

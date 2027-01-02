@@ -442,6 +442,9 @@ def test_un_formulaire_se_range_d_apres_sa_ligne(client, ao, type_, dossier):
     # qui est l'entreprise reste la candidature, le prix reste l'offre, quoi qu'en dise le passage
     ("kbis", "offre", "01_Candidature/01_Plans.pdf"), ("dc1_template", "offre", "01_Candidature/01_DC1.pdf"),
     ("dqe_template", "candidature", "02_Offre/01_DQE.pdf"),
+    # « Dossier Offre : … le cas échéant, une délégation de pouvoir au nom du signataire de l'acte d'engagement »
+    ("pouvoir", "offre", "02_Offre/01_Pouvoir.pdf"), ("pouvoir", "candidature", "01_Candidature/01_Pouvoir.pdf"),
+    ("pouvoir", "technique", "01_Candidature/01_Pouvoir.pdf"), ("pouvoir", None, "01_Candidature/01_Pouvoir.pdf"),
 ])
 def test_une_piece_se_range_ou_le_reglement_la_demande(client, ao, test_org, tmp_path, type_, categorie, dossier):
     """Des plans et une notice de sécurité demandés avec l'offre partaient dans la candidature."""

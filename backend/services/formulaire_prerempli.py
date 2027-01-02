@@ -108,7 +108,7 @@ def _dire(cles: Iterable[str]) -> list[str]:
 # ── De qui parle une ligne ────────────────────────────────────────────────────
 
 _AUTRE = re.compile(r"\b(?:acheteur|pouvoir adjudicateur|entite adjudicatrice|maitre d (?:ouvrage|oeuvre)|maitrise d (?:ouvrage|oeuvre)|comptable|"
-                    r"co ?traitante?s?|co ?contractante?s?|sous ?traitante?s?|sous ?traitance|mandataires?|groupements?|membres?|"
+                    r"co ?traitante?s?|co ?contractante?s?|sous ?traitante?s?|sous ?traitance|mandataires?|groupements?(?! d interet economique| de producteurs)|membres?|"
                     r"contractant n? ?0?[2-9]|a contacter|interlocuteurs?|personne publique|personne morale de droit public|organisme|"
                     r"banque|bancaire|(?<!pour mon )(?<!pour le )comptes?(?! de la societe| propre)|crediter)\b")
 _CANDIDAT = re.compile(r"\b(?:candidats?|titulaires?|soumissionnaires?|(?<!co )contractants?|entreprise|societe|soussignee?s?|signataire)\b")
@@ -124,11 +124,22 @@ _JE_LE_REPRESENTE = re.compile(r"^je soussignee?(?: e)?\b(?:(?!\b(?:certifi|atte
 _PARTIE = r"\bpartie (?:reservee|a (?:remplir|completer|renseigner)) (?:a|au|aux|par) (?:l |la |le |les )?"
 _A_L_ACHETEUR = re.compile(rf"{_PARTIE}(?:administration|acheteur|pouvoir adjudicateur|maitre d ouvrage|maitrise d ouvrage|personne publique|collectivite|commune)\b")
 _AU_CANDIDAT = re.compile(rf"{_PARTIE}(?:prestataire|candidat|titulaire|entreprise|soumissionnaire|operateur|fournisseur)s?\b|^je soussignee?\b")
+# « ARTICLE 7 – SIGNATURE DU CANDIDAT », après les comptes des cotraitants
+_SIGNATURE_DU_CANDIDAT = re.compile(r"^(?:article )?(?:\w{1,3} )?signature (?:du candidat|du titulaire|du soumissionnaire|de l entreprise)$")
 # « Agissant pour mon propre compte ou pour le compte de … / Mandataire du groupement solidaire / Dont le siège est : » : il parle encore de lui
 _A_QUEL_TITRE = re.compile(r"^(?:agissant )?(?:(?:en )?(?:tant que|qualite de) )?mandataire (?:du|d un|solidaire)\b")
 _L_UN_OU_L_AUTRE = re.compile(r"\bpropre compte ou (?:au nom et )?pour (?:le )?compte de(?: la societe| l entreprise)?$")
 # « Agissant ☐ pour mon compte », puis « ☐ pour le compte de : …… » : la même question, sur deux lignes
-_D_UN_AUTRE = re.compile(r"^(?:agissant )?pour le compte de$")
+_D_UN_AUTRE = re.compile(r"^(?:agissant )?pour le compte de(?: la societe)?$")
+# « Vous êtes une entreprise individuelle », « Vous êtes une société (ou un groupement d'intérêt économique) », « Vous êtes un groupement
+# d'opérateurs économiques » : trois rubriques, l'entreprise ne remplit que la sienne
+_VOUS_ETES = re.compile(r"^(?:\w{1,2} )?(?:si )?vous (?:etes|repondez|candidatez|soumissionnez)(?: en tant que?)? (?:une? |qu une? )?(?:"
+                        r"(?P<personne>(?:entreprise|entrepreneur) individuel(?:le)?|personne physique|artisan\b)|"
+                        r"(?P<societe>societe|personne morale)|(?P<groupement>groupement)(?! d interet economique)|(?P<autre>sous ?traitant))")
+_TITRE = re.compile(r"^(?:article|chapitre|annexe|section) (?:n )?(?:\d|[a-z]\b)")
+_ANNEXE = re.compile(r"^annexe\b")
+# Sous « ANNEXE N° 1 » : « à renseigner par les entrepreneurs candidatant en groupement », « en cas de groupement conjoint »
+_EN_GROUPEMENT = re.compile(r"\b(?:en (?:cas de )?groupement|membres du groupement|par cotraitants?|des cotraitants)\b")
 _PERSONNE = re.compile(r"\b(?:propre compte|nom personnel|(?:operateur|entrepreneur) individuel)\b")
 _SOCIETE = re.compile(r"\b(?:engage la societe|(?:pour le )?compte de la societe|au nom de la societe)\b")
 
@@ -150,7 +161,7 @@ _DEMANDES = tuple((cle, re.compile(rf"\b(?:{motif})\b")) for cle, motif in (
     ("rcs", r"registre du commerce(?: et des societes)?|rcs|registre professionnel"),
     ("forme", r"(?:forme|statut|nature) juridique"),
     ("adresse", r"domiciliee?(?: e)? a|adresses?(?: postales?)?(?: et (?:du )?siege social)?|siege social|siege"),
-    ("signataire", r"soussignee?s?(?: e)?|noms? (?:et )?prenoms?|prenoms? (?:et )?noms?|represente(?: e|e)? par|signataire|m (?:ou )?mme|"
+    ("signataire", r"madame (?:ou )?monsieur|monsieur (?:ou )?madame|soussignee?s?(?: e)?|noms? (?:et )?prenoms?|prenoms? (?:et )?noms?|represente(?: e|e)? par|signataire|m (?:ou )?mme|"
                    r"(?:personne )?habilitee? a signer"),
     ("qualite", r"qualites?|fonctions?"),
     ("nom", r"raisons?(?: sociales?)? (?:ou|et) denominations? sociales?|raisons? sociales?|denominations?(?: sociales?)?|noms? commerci(?:al|aux)|nom (?:de l entreprise|de la societe|du candidat|"
@@ -163,6 +174,7 @@ _LIAISON = frozenset("""de du des d la le les l et ou a au aux en n no numero nu
     pour compte unite etablissement qui executera prestation prestations candidat individuel membre groupement titulaire contractant soumissionnaire
     entreprise societe operateur activite economique code principal e s je nous immatricule immatriculee immatriculation inscrit inscrite inscription sur un
     renseignements civilite engage personne marche legal representant est concernant identite sous dont""".split())
+_EPELE = re.compile(r"\b(?:s i r e [tn]|r c s|a p e|n a f|t v a)\b")
 _NOMMEE = re.compile(r"^(?:(?:l |la |je |j )?(?:atteste|certifie) que )?(?:representant(?:e)? (?:legale? )?(?:de )?)?(?:de )?(?:l |la |m )?(?:entreprise|societe)$")
 # « Désignation du signataire du marché : …… » sur la page de garde : l'engagement, plus loin, attend le sien
 _EN_GARDE = re.compile(r"^(?:designation|identite) du signataire(?: du marche| du contrat)?$")
@@ -178,6 +190,7 @@ def _demandees(libelle: str) -> tuple[str, ...]:
     libelle = re.split(r",? à défaut\b", libelle)[0]
     dehors = cr.cle_de(re.sub(r"\([^)]*\)?|\[[^\]]*\]?", " ", libelle))
     dedans = cr.cle_de(" ".join(re.findall(r"\(([^)]*)", libelle)))
+    dehors = _EPELE.sub(lambda m: m[0].replace(" ", ""), dehors)                         # « N° S.I.R.E.T. »
     if _L_UN_OU_L_AUTRE.search(dehors) or _D_UN_AUTRE.match(dehors):
         return ("nom_si_societe",)
     if not dehors or len(dehors) > 260 or _PERSONNE.search(dehors) or _SI_DIFFERENTE.search(dedans) and "siege" in dehors and "postale" not in dehors:
@@ -384,9 +397,11 @@ _Ecritures = list[tuple[int, _Champ, list[tuple[str, str]]]]                 # l
 
 
 def _a_ecrire(lignes: list[_Ligne], identite: Mapping[str, str], attestation: bool) -> tuple[_Ecritures, set[str], set[str]]:
-    fermees = _a_l_autre_statut(lignes, identite.get("personne_physique"))
+    rubriques = _hors_de_sa_rubrique(lignes, identite.get("personne_physique"))
+    fermees = _a_l_autre_statut(lignes, identite.get("personne_physique")) if rubriques is None else set()
+    a_d_autres = _annexes_du_groupement(lignes) | (rubriques or set())
     ecrits: set[str] = set()
-    demandes: set[str] = set()
+    demandes: set[str] = {"forme"} if rubriques and identite.get("personne_physique") is None else set()
     ecritures: _Ecritures = []
     candidat = clos = signe = a_l_acheteur = False
     lui = -9                                                                 # la dernière ligne où l'entreprise se nomme
@@ -396,7 +411,9 @@ def _a_ecrire(lignes: list[_Ligne], identite: Mapping[str, str], attestation: bo
             a_l_acheteur = False
         elif _A_L_ACHETEUR.search(ligne.cle):
             a_l_acheteur = True
-        if a_l_acheteur or i - lui <= 3 and _A_QUEL_TITRE.match(ligne.cle):
+        elif _SIGNATURE_DU_CANDIDAT.search(ligne.cle):
+            candidat, clos = True, False
+        if a_l_acheteur or i in a_d_autres or i - lui <= 3 and _A_QUEL_TITRE.match(ligne.cle):
             continue
         champs = [c for c in ligne.champs if not (attestation and set(c.cles) & _PAR_LE_SIGNATAIRE)]
         if not champs:
@@ -415,7 +432,7 @@ def _a_ecrire(lignes: list[_Ligne], identite: Mapping[str, str], attestation: bo
             if set(cles) & {"nom", "nom_dans_la_phrase"} or "signataire" in cles and _CANDIDAT.search(ligne.cle):
                 candidat = candidat or not clos and bool(not _AUTRE.search(_LUI_SEUL_OU_NON.sub(" ", ligne.cle)) or _JE_LE_REPRESENTE.match(ligne.cle))
             ouvert = not clos or "registre professionnel" in ligne.cle      # la rubrique E1 du DC2, après ses cas particuliers
-            redit = champ.phrase and not _AUTRE.search(ligne.cle)
+            redit = any(c.phrase for c in champs) and not _AUTRE.search(ligne.cle)        # « La société …, représentée par … »
             if not candidat or not cles or (signe if champ.signature else not ouvert or set(cles) <= ecrits and not redit):
                 continue
             signe = signe or champ.signature
@@ -548,6 +565,30 @@ def _chiffre_d_affaires(corps, exercices: str) -> tuple[set[str], set[str]]:
             _poser(_Champ(("ca",), place, 0, len(_vue(place)[0])), montant)
         return {"ca"} if exercices else set(), {"ca"}
     return set(), set()
+
+
+def _hors_de_sa_rubrique(lignes: list[_Ligne], personne: Optional[str]) -> Optional[set[int]]:
+    """« Vous êtes une entreprise individuelle », « Vous êtes une société », « Vous êtes un groupement d'opérateurs économiques » : les lignes
+    des rubriques qui ne sont pas la sienne. Sans sa forme juridique, toutes. None : le formulaire n'a pas ces rubriques."""
+    titres = [(i, m.lastgroup) for i, l in enumerate(lignes) if not l.champs and (m := _VOUS_ETES.match(l.cle))]
+    if len({nom for _i, nom in titres}) < 2:
+        return None
+    sienne = "" if personne is None else "personne" if personne else "societe"
+    fermees: set[int] = set()
+    for (debut, nom), (suivant, _nom) in zip(titres, [*titres[1:], (len(lignes), "")]):
+        fin = next((i for i in range(debut + 1, suivant) if _TITRE.match(lignes[i].cle)), suivant)
+        fermees |= set(range(debut, fin)) if nom != sienne else set()
+    return fermees
+
+
+def _annexes_du_groupement(lignes: list[_Ligne]) -> set[int]:
+    """« ANNEXE N° 1 – Opérateurs économiques membres du groupement » : qui répond seul n'y écrit rien, pas même son SIRET."""
+    titres = [i for i, l in enumerate(lignes) if not l.champs and _ANNEXE.match(l.cle)]
+    dedans: set[int] = set()
+    for debut, suivant in zip(titres, [*titres[1:], len(lignes)]):
+        if any(_EN_GROUPEMENT.search(l.cle) for l in lignes[debut:min(debut + 3, suivant)]):
+            dedans |= set(range(debut, suivant))
+    return dedans
 
 
 def _a_l_autre_statut(lignes: list[_Ligne], personne: Optional[str]) -> set[int]:

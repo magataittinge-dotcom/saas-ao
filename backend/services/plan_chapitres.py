@@ -30,6 +30,7 @@ from services.plan_memoire import (
     MAX_CHAPITRES, MAX_TITRE, NOTE, _partie, _partie_d_une_attendue, parties_de_base, rattacher_criteres, redit_un_chapitre, titres_demandes,
     valider,
 )
+from services import trame_des_notes
 from services.signature_demandee import sans_dire_signe
 from services.sujets_memoire import Sujet, dans_le_temps, sujets
 
@@ -166,6 +167,10 @@ def _dit_dessous(note: str, lignes: list[str], noms: list[frozenset[str]], lot: 
             dits[-1] += " " + ligne
         else:
             break
+    return _pour_ce_lot(dits, lot)
+
+
+def _pour_ce_lot(dits: list[str], lot: str | None) -> list[str]:
     numero = next(iter(lots_cites(lot or "")), None)
     return [dit for dit in dits if not (numero and _UN_LOT.search(dit) and (cites := lots_cites(dit)) and numero not in cites)]
 
@@ -209,17 +214,35 @@ def liste_des_notes(criteres: Any, textes: Iterable[dict] = (), lot: str | None 
     """Les sous-critères que le règlement note, hors prix, à la forme d'une liste de ``parties_annoncees.listes_du_memoire`` : ils font le
     plan quand ils détaillent l'essentiel de la note (``plan``). ``textes`` : ceux du règlement et de ses additifs, où l'acheteur les écrit,
     avec les points qu'il énumère dessous, sauf ceux des autres lots que ``lot``."""
-    unites = unites_precises(criteres)[:MAX_CHAPITRES]
+    unites, textes = unites_precises(criteres)[:MAX_CHAPITRES], list(textes)
+    noms = [nom for _critere, nom, _poids in unites]
+    sources = _sources_des_notes(noms, textes, lot)
+    trame, ecrite = next(((lue, x["source"]) for x in textes if (lue := trame_des_notes.lire(noms, x["texte"]))), (None, None))
+    if trame := trame if not any(dessous for _source, dessous in sources) else None:          # sans puce, sous les mêmes titres
+        sources = [({**ecrite, "type": NOTE, "extrait": titre[:MAX_EXTRAIT]}, siens) if (siens := _pour_ce_lot(points, lot)) else source
+                   for source, titre, points in zip(sources, trame.titres, trame.points)]
     parties = {}
-    for (critere, nom, poids), (source, dessous) in zip(unites, _sources_des_notes([nom for _c, nom, _p in unites], textes, lot)):
+    for (critere, nom, poids), (source, dessous) in zip(unites, sources):
         i = id_du_critere(critere, nom)
-        points = [dit for brut in dessous if (dit := libelle(brut))] or points_enumeres(nom)
+        points = [] if trame else [dit for brut in dessous if (dit := libelle(brut))] or points_enumeres(nom)      # une trame : six lignes sur un seul planning, pas six parties
         parties[i] = {"id": i, "libelle": libelle(sans_etiquette(nom)) or nom[:MAX_TITRE], "numero": "", "details": "\n".join(f"- {dit}" for dit in dessous)[:MAX_DETAILS],
                       "poids": poids, "source": source,
                       "sous": [{"id": f"{i}_{rang}", "libelle": dit, "numero": "", "details": "", "case": False, "source": source} for rang, dit in enumerate(points, 1)]}
     en_sous_criteres = any(n >= 2 for n in Counter(critere for critere, nom, _poids in unites if nom != critere).values())
     return {"cadre": False, "plan": en_sous_criteres and len(parties) >= _MIN_RUBRIQUES and detailles(criteres), "memoire": True, "jointes": False, "notes": True,
-            "parties": list(parties.values())}
+            "parties": list(parties.values()), "ensembles": _ensembles(unites, trame.fin, ecrite) if trame else []}
+
+
+def _ensembles(unites: list[tuple], fin: dict[int, str], source: dict) -> list[dict]:
+    """« Partie limitée à 2 pages » : la ligne, et les chapitres qu'elle peut borner. Sous le dernier titre d'un critère, tous ceux de ce critère."""
+    sortie = []
+    for k, ligne in fin.items():
+        critere, dernier, _poids = unites[k]
+        siens = [id_du_critere(critere, nom) for c, nom, _p in unites if c == critere]
+        sien = id_du_critere(critere, dernier)
+        sortie.append({"ligne": ligne, "source": {**source, "type": NOTE}, "nom": titre_court(critere), "dernier": titre_court(dernier),
+                       "chapitres": siens if sien == siens[-1] else [sien]})
+    return sortie
 
 
 _MOTS_REDITS = 0.6                          # deux titres qui partagent plus que cette part de leurs mots disent la même chose

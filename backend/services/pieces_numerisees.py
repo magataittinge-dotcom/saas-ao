@@ -116,9 +116,10 @@ def a_relire(type_: str, avertissement: Optional[str]) -> bool:
 
 
 def a_dire(type_: str, avertissement: str) -> bool:
-    """Le client y perd quelque chose. Ni un plan sans texte, ni les calculs d'un tableau de prix vierge : ils attendent ses prix."""
+    """Le client y perd quelque chose. Ni un plan sans texte, ni les calculs d'un tableau de prix vierge : ils attendent ses prix. Ni ceux d'un
+    relevé de métrés donné pour information : le reste de la feuille est lu."""
     if type_ in TYPES_SANS_TEXTE:
-        return avertissement != SANS_TEXTE and not avertissement.startswith(_ILLISIBLE_EN_PARTIE)
+        return avertissement != SANS_TEXTE and not avertissement.startswith(_ILLISIBLE_EN_PARTIE) and not que_des_formules(avertissement)
     return type_ not in TYPES_GRILLES_DE_PRIX or not que_des_formules(avertissement)
 
 

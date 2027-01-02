@@ -30,6 +30,11 @@ def _lu(texte, type_="rc"):
      "en position 1, 2 et 3 du classement des offres au regard des critères de jugement des offres.",
      ("reservee", "au maximum les candidats arrivant en position 1, 2 et 3 du classement des offres", False)),
     ("L'acheteur pourra négocier avec les 2 premiers candidats, 3 jours après l'ouverture.", ("reservee", "les 2 premiers candidats", False)),
+    ("6 NÉGOCIATION\nUne phase de négociation des offres est prévue. Toutefois, l’acheteur se réserve la possibilité d’attribuer le marché public sur "
+     "la base des offres initiales sans négociation.", ("prevue", None, True)),
+    ("Le pouvoir adjudicateur prévoit une négociation des offres.", ("prevue", None, False)),
+    ("Les candidats les mieux classés seront invités, par écrit, à engager les négociations.", ("prevue", None, False)),
+    ("Aucune phase de négociation des offres n'est prévue.", ("exclue", None, False)),
     ("La Ville pourra négocier les offres.\nElle engagera des négociations avec les 3 candidats les mieux classés.", ("prevue", "les 3 candidats les mieux classés", False)),
     ("La Ville pourra négocier avec Les candidats ayant remis une offre.", ("reservee", "les candidats", False)),
     ("Le pouvoir adjudicateur se laisse la possibilité d'engager des négociations avec tous les candidats.", ("reservee", "tous les candidats", False)),
@@ -47,7 +52,10 @@ def test_ce_que_le_reglement_dit_de_la_negociation(texte, lu):
     "Négociation NON\nVariantes NON\nARTICLE 9\nLe pouvoir adjudicateur se réserve la possibilité de négocier.",                        # un non et un oui
     "Une offre irrégulière pourra être régularisée pendant la négociation.", "En cas d’échec des négociations directes, le juge pourra être saisi.",
     "L'acheteur se réserve le droit de passer des marchés négociés de prestations similaires.", "Le montant négocié du devis pourra être revu après négociation.",
-    "Le marché est attribué au mieux classé, sans négociation.", "Aucune négociation n'est évoquée ailleurs. L'acheteur pourra négocier.", "", "Rien."])
+    "Le marché est attribué au mieux classé, sans négociation.", "Aucune négociation n'est évoquée ailleurs. L'acheteur pourra négocier.", "", "Rien.",
+    "Si une phase de négociation est prévue, les candidats en seront informés.",
+    "Dans le cas où l'acheteur prévoit une négociation, un courrier précisera le calendrier.",
+])
 def test_dans_le_doute_rien(texte):
     assert _lu(texte) is None
 

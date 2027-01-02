@@ -20,12 +20,15 @@ _AUTRE_CHOSE = re.compile(r"\bmarches? negocie|\bprocedures? negociee|\bnegociat
                           r"|\bregularis|\bseries de negociation|\breduire le nombre\b|\bphases? successives?\b|\bmontant negocie\b|\bmois zero\b|\bconditions economiques\b|\bclauses?\b")
 _SANS_ELLE = re.compile(r"\bsans (?:\w+ )?negociation|\bsur la (?:seule )?base des offres (?:initiales|remises)\b")
 _ATTRIBUER = re.compile(r"\b(?:attribu|selectionn|reten[iu])\w*")
-_EXCLUE = re.compile(r"\baucune negociation|\bne (?:sera|seront|fera|feront|pourra|pourront|peut|peuvent|negociera|prevoit)\b[^.;]{0,60}\b(?:pas|aucune?)\b[^.;]{0,60}\bnegoci"
+_EXCLUE = re.compile(r"\baucune (?:phase de )?negociation|\bne (?:sera|seront|fera|feront|pourra|pourront|peut|peuvent|negociera|prevoit)\b[^.;]{0,60}\b(?:pas|aucune?)\b[^.;]{0,60}\bnegoci"
                      r"|\bne negociera pas\b|\bn.est pas (?:prevu|negociable)|\bil n.y (?:aura|a) pas\b")
 _AU_TABLEAU = re.compile(r"^[^\S\n]*negociations?[^\S\n]*:?[^\S\n]+(?:non|sans)\b[^\n]{0,40}", re.M)        # « Négociation  Sans », au tableau de tête
 _RESERVEE = re.compile(r"\bse (?:reserve\w*|laisse) [^.;]{0,90}\bnegoci|\bp(?:ourra|ourront|eut|euvent)\b[^.;]{0,90}\bnegoci|\bnegociation\b[^.;]{0,20}\beventuelle\b|\bpermet la tenue d.une negociation|\bsera possible\b")
 _PREVUE = re.compile(r"\b(?:engagera|menera|organisera|conduira|ouvrira|procedera)\b[^.;]{0,50}\bnegociation|\bnegociera\b"
-                     r"|\bnegociations? (?:sera|seront) (?:engagee|menee|organisee|conduite|ouverte)s?\b|\bnegociation ne sera (?:engagee|menee|ouverte) qu.avec\b|\bnegociations? (?:s.ouvriront|aura lieu|auront lieu)\b")
+                     r"|\bnegociations? (?:sera|seront) (?:engagee|menee|organisee|conduite|ouverte)s?\b|\bnegociation ne sera (?:engagee|menee|ouverte) qu.avec\b|\bnegociations? (?:s.ouvriront|aura lieu|auront lieu)\b"
+                     r"|^(?!si\b|lorsqu|en cas|dans le cas|quand\b)(?:[^.;]*\bnegociations?\b(?: (?:des|avec|sur) [^.;,]{1,60})? (?:est|sont|sera|seront) prevue?s?\b"
+                     r"|[^.;]*\bprevoi(?:t|ent) (?:une?|des) (?:phases? de |etapes? de |tours? de )?negociations?\b"
+                     r"|[^.;]*\bser(?:a|ont) invitee?s?\b[^.;]{0,30}\b(?:engager|participer a|entrer en|ouvrir) (?:les? |la |une? |des )?negociations?\b)")
 _AVEC = re.compile(r"\b(?:avec|aupres de)\s+(?=(?:tou(?:s|te)|les?|l.ensemble|(?:au )?(?:minimum|maximum)|au (?:moins|plus)|un|une|\d|trois|quatre|deux|cinq)\b)")
 _AU_MOINS = re.compile(r",\s*(au (?:minimum|maximum|moins|plus)),", re.I)
 _CANDIDATS = re.compile(r"\b(?:candidats?|soumissionnaires?|entreprises?|societes?|concurrents?|offres?)\b")

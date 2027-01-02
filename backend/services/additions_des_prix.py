@@ -60,6 +60,8 @@ class Additions(NamedTuple):
     ttc: list[tuple[int, tuple[int, ...]]]  # la ligne d'un total TTC, celles qu'il additionne à la place des siennes
     mots: dict[tuple[str, int], list[int]]  # un mot là où il faut un nombre, la ligne du total qu'il met en erreur (0 : aucun) → ses lignes
     chiffres: frozenset[int]                # le rang de tous les onglets de prix du classeur
+    recapitulatif: str = ""                 # l'onglet où s'écrit ce total, quand ce n'est pas celui des prix
+    chacune: int = 0                        # combien de fois, au moins, il compte chaque ligne, quand il les répète toutes
 
 
 class _Trop(Exception):
@@ -91,12 +93,15 @@ def a_dire(chemin: str, cible: Optional[str] = None, libelle_lot: Optional[str] 
 def phrases(a: Additions) -> list[str]:
     """« Le total de la ligne 47 n'additionne pas « Installation de chantier » (ligne 9) »."""
     dites = []
+    total = f"Le total de la ligne {a.total}" + (f" de l'onglet « {a.recapitulatif} »" if a.recapitulatif else "")
     if a.oubliees:
         noms = [(f"« {nom} » " if nom else "") + f"({_lignes(lignes)})" for nom, lignes in a.oubliees[:_NOMMEES]]
         reste = sum(len(lignes) for _, lignes in a.oubliees[_NOMMEES:])
-        dites.append(f"Le total de la ligne {a.total} n'additionne pas " + enumerer(noms + ([f"{reste} autre{'s' * (reste > 1)} ligne{'s' * (reste > 1)}"] if reste else [])))
-    if a.repetees:
-        dites.append(f"Le total de la ligne {a.total} compte plusieurs fois {'la' if len(a.repetees) == 1 else 'les'} {_lignes(a.repetees)}")
+        dites.append(f"{total} n'additionne pas " + enumerer(noms + ([f"{reste} autre{'s' * (reste > 1)} ligne{'s' * (reste > 1)}"] if reste else [])))
+    if a.chacune:
+        dites.append(f"{total} compte au moins {a.chacune} fois chacune des {len(a.repetees)} lignes qu'il additionne")
+    elif a.repetees:
+        dites.append(f"{total} compte plusieurs fois {'la' if len(a.repetees) == 1 else 'les'} {_lignes(a.repetees)}")
     ailleurs: dict[tuple[int, ...], list[int]] = defaultdict(list)
     for ligne, prises in a.ttc:
         ailleurs[prises].append(ligne)
@@ -169,6 +174,8 @@ class _Classeur:
                         continue
                     if not valeur.startswith("="):
                         self.textes[titre, n][k] = valeur.strip()
+                        if _NOMBRE.fullmatch(valeur) and re.search(r"[1-9]", valeur):
+                            self.nombres.add((titre, k, n))
                     elif len(valeur) <= 2_000:
                         self.formules[titre, k, n] = valeur[1:]
                         if len(self.formules) > _FORMULES:
@@ -247,7 +254,24 @@ class _Classeur:
 
     def relire(self) -> list[Additions]:
         totaux = {c for c in self.formules if c not in self.prix and self._est_un_total(c)}
-        return [a for rang, onglet in enumerate(self.onglets) if (a := self._de(onglet, rang, totaux))]
+        return [a for rang, onglet in enumerate(self.onglets) if (a := self._de(onglet, rang, totaux) or self._du_recapitulatif(onglet, rang, totaux))]
+
+    def _du_recapitulatif(self, onglet: str, rang: int, totaux: set[Case]) -> Optional[Additions]:
+        """Les prix dans un onglet qui n'a pas de total, et le total dans un autre, qui n'a pas de prix : « Récap DQE »."""
+        siens = {p for p in self.prix if p[0] == onglet}
+        a_part = {p[0] for p in self.prix}
+        candidats = sorted((c for c in totaux if c[0] not in a_part and not _A_PART.search(self._texte(c[0], c[2]))), key=lambda c: (self.onglets.index(c[0]), c[2], c[1]))
+        if len(siens) < _MIN_LIGNES or not candidats or any(c[0] == onglet for c in totaux):
+            return None
+        couverture = {c: fois.keys() | vus for c in candidats for fois, vus in (self.compte(c),)}
+        total = max(candidats, key=lambda c: len(couverture[c] & siens))
+        pris, ailleurs = couverture[total], set().union(*(vus for c, vus in couverture.items() if c != total))
+        attendus = {p for p in siens if p[1] in {c for o, c, _ in pris if o == onglet}}
+        if len(pris & siens) * 2 < len(attendus) or len(pris & siens) < _MIN_LIGNES:
+            return None
+        oubliees, repetees, chacune = self._ecarts_du_total(onglet, total, attendus - pris - ailleurs)
+        mots = self._en_mots(onglet, totaux)
+        return Additions(onglet, rang, total[2], oubliees, repetees, [], mots, self.chiffres, total[0], chacune) if oubliees or repetees else None
 
     def _texte(self, onglet: str, ligne: int) -> str:
         return norm(" ".join(self.textes.get((onglet, ligne), {}).values()))
@@ -269,10 +293,14 @@ class _Classeur:
         if len(pris & siens) * 2 < len(attendus) or len(pris & siens) < _MIN_LIGNES - 1:
             return sans_total
         ailleurs = set().union(*(fois.keys() | vus for c in totaux if c != total and self._a_son_compte(c, total, totaux) for fois, vus in (self.compte(c),)))
-        oubliees = self._nommer(onglet, {p for p in attendus - pris - ailleurs if not self._a_part(p, total)}, total)
-        fois, _ = self.compte(total)
-        repetees = sorted({ligne for (o, _, ligne), n in fois.items() if n > 1 and o == onglet})
-        return Additions(onglet, rang, total[2], oubliees, repetees, ttc, mots, self.chiffres) if oubliees or repetees else sans_total
+        oubliees, repetees, chacune = self._ecarts_du_total(onglet, total, attendus - pris - ailleurs)
+        return Additions(onglet, rang, total[2], oubliees, repetees, ttc, mots, self.chiffres, "", chacune) if oubliees or repetees else sans_total
+
+    def _ecarts_du_total(self, onglet: str, total: Case, absents: set[Case]) -> tuple[list[tuple[str, list[int]]], list[int], int]:
+        oubliees = self._nommer(onglet, {p for p in absents if not self._a_part(p, total)}, total)
+        fois = {ligne: n for (o, _, ligne), n in self.compte(total)[0].items() if o == onglet}
+        repetees = sorted(ligne for ligne, n in fois.items() if n > 1)
+        return oubliees, repetees, min(fois.values()) if repetees and len(repetees) == len(fois) >= _MIN_LIGNES else 0
 
     def _en_mots(self, onglet: str, totaux: set[Case]) -> dict[tuple[str, int], list[int]]:
         trouves: dict[tuple[str, int], list[int]] = defaultdict(list)
