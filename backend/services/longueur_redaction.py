@@ -34,7 +34,7 @@ _D_ORDINAIRE = {
 _AJOUT = 500                    # une partie propre au dossier
 _PREAMBULE = (30, 200)          # le moins, le plus : une phrase quand l'acheteur ne laisse que quelques pages
 _MOINS = 40                     # en dessous, une partie ne dit rien
-_QUELQUES_PHRASES, _ASSEZ_LONG = 50, 100        # jusque-là une partie n'a ni tableau ni intertitre ; à partir de là elle en a
+_QUELQUES_PHRASES, ASSEZ_LONG = 50, 100        # jusque-là une partie n'a ni tableau ni intertitre ; à partir de là elle en a
 _AU_MOINS = 0.92                # de son nombre de mots
 _ECART = 1.5                    # une partie très bien notée ne se délaie pas pour autant
 _AU_LARGE = 1.2                 # ni un mémoire à qui la limite laisse de la place
@@ -144,7 +144,7 @@ def _remplissage(mots: float) -> str:
     """Un texte qui prend la place de ``mots`` mots de l'IA : ses listes, ses tableaux et ses intertitres en font tenir 375 par page, ce
     texte plein 511. En quelques phrases, elle n'en met pas, et ses mots sont plus courts que celui-ci : sept parties de 60 mots laissaient
     une demi-page blanche sur deux."""
-    aere = min(1, max(0, mots - _QUELQUES_PHRASES) / (_ASSEZ_LONG - _QUELQUES_PHRASES))
+    aere = min(1, max(0, mots - _QUELQUES_PHRASES) / (ASSEZ_LONG - _QUELQUES_PHRASES))
     pleins = ["chantier"] * int(mots * (0.9 + 0.46 * aere) + 15 * aere)
     return "\n\n".join(" ".join(pleins[i:i + 60]) for i in range(0, len(pleins), 60))
 

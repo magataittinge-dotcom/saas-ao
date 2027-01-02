@@ -384,6 +384,14 @@ def test_la_limite_de_chaque_chapitre_se_dit_avec_son_nom():
     assert "tout le mémoire" not in consigne
 
 
+@pytest.mark.parametrize("mots, dit", [(70, True), (130, False)])
+def test_un_texte_court_s_ecrit_en_phrases(mots, dit):
+    """En puces d'une ligne, 530 mots débordaient de deux pages. Le préambule, toujours en phrases, n'a pas besoin de se l'entendre dire."""
+    preambule, *autres = ma.appels_du_memoire(_plan(), _longueur(mots, _plan()))
+    regle = "un texte de moins de 100 mots s'écrit en deux ou trois phrases pleines, sans liste, tableau ni intertitre"
+    assert all((regle in appel.consigne) is dit for appel in autres) and regle not in preambule.consigne
+
+
 def test_refaire_une_partie_dans_une_limite_de_pages():
     for plan in (None, _habituel(), _plan()):
         appel = ma.appel_pour_refaire({"_plan": plan_range(plan)} if plan else {}, "partie_b", "dechets", plan, _longueur(130, plan))
