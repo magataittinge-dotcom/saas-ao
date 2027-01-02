@@ -16,7 +16,7 @@ from services import autre_marche, dpgf_checker, extraction_processus, formulair
 from services.cahiers_acheteur import CAHIER
 from services.checklist_builder import ligne_pour_un_tableau, statut_du_depot, une_seule_generation
 from services.checklist_typology import AJOUTEES
-from services.controle_formulaire import controle_formulaire_rempli, motif_encore_a_remplir
+from services.controle_formulaire import MOTIF_AUTRE_NOM, controle_formulaire_rempli, motif_encore_a_remplir
 from services.document_processor import EXTENSIONS_TEXTE
 from services.file_storage import FileStorage
 from services.journaux import motif as cause
@@ -34,6 +34,12 @@ _TABLEAUX = (".xlsx", ".xlsm", ".xls", ".ods", ".pdf", ".docx", ".doc", ".odt", 
 def type_de(ligne: ChecklistItem) -> str:
     """Le type du fichier est celui de la ligne : la trame peut venir d'ailleurs que du dossier (DC1 du ministère)."""
     return ligne.document_type_required if ligne.document_type_required in PROJECT_DOC_TYPES else "autre"
+
+
+def _reprend(texte: str, trame: str) -> bool:
+    """Le fichier déposé est le modèle de l'acheteur, complété : il en garde les phrases."""
+    phrases = {ligne.strip() for ligne in trame.splitlines() if len(ligne.strip()) >= 20}
+    return len(phrases) >= 5 and len(phrases & {ligne.strip() for ligne in texte.splitlines()}) >= 0.8 * len(phrases)
 
 
 def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[str], trame: str = "",
@@ -55,7 +61,8 @@ def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[
             releve["montants"] = montant_offre.lire(texte, trame)
     if type_ in TYPES_GRILLES_DE_PRIX and chemin.suffix.lower() in _TABLEAUX:
         tableau = releve["tableau"] = dpgf_checker.check_dpgf(chemin, _ATTENTE_S, modele)
-        if tableau["nb_lignes_remplies"]:       # des prix y sont écrits ; un bordereau Word n'a souvent aucune case où se nommer
+        # Des prix y sont écrits, ou le bordereau décrit chaque prix en toutes phrases, sans tableau : il n'a souvent aucune case où se nommer.
+        if tableau["nb_lignes_remplies"] or releve.get("motif") == MOTIF_AUTRE_NOM and _reprend(texte, trame):
             releve.pop("motif", None)
         if not tableau["valid"]:
             releve["motif"] = " · ".join(tableau["warnings"][:_REMARQUES])
