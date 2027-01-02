@@ -46,7 +46,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from services import cases_dessinees, pdf_ordre
-from services.lettres_perdues import sans_lettres
+from services.lettres_perdues import accents_remis, sans_lettres
 
 __all__ = [
     "ERREUR_FORMAT",
@@ -141,6 +141,7 @@ def normaliser_texte_pdfium(texte: str) -> str:
       PyMuPDF (« celui-\\nci »), pour que les extraits déjà en base restent retrouvables.
       Suivi d'une fin de ligne : un seul « \\n » ;
     - lettres liées mal codées par le PDF (« prestaƟons ») → « prestations » ;
+    - accents rendus dans l'alphabet d'un Mac (« rÈalisÈ ») → « réalisé » ;
     - « \\n » final sur toute page non vide, comme PyMuPDF ; page vide → chaîne vide.
     Les ligatures, que PDFium déplie déjà, ne sont pas recréées."""
     if not texte:
@@ -149,7 +150,7 @@ def normaliser_texte_pdfium(texte: str) -> str:
     for cesure in _CESURES:
         if cesure in t:
             t = t.replace(cesure + "\n", "-\n").replace(cesure, "-\n")
-    t = delier(t)
+    t = accents_remis(delier(t))
     if not t.endswith("\n"):
         t += "\n"
     return t

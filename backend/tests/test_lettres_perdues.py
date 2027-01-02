@@ -6,7 +6,7 @@ import pytest
 
 from models.project import ProjectDocument
 from services.ai.memoire_dossier import texte_du_dossier
-from services.lettres_perdues import sans_lettres
+from services.lettres_perdues import accents_remis, sans_lettres
 from services.pdf_lecture import lire_document, pages_numerisees
 from services.piece_scannee import en_partie
 from tests.pdf_fabrique import pdf_texte
@@ -28,6 +28,7 @@ MESURES = "\n".join(f"{i / 10:.2f} {i * 1.7:.3f} < {i} {i * 3}" for i in range(1
 @pytest.mark.parametrize("page, perdue", [
     (PERDU, True),
     ("DEPARTEMENT\n" + PERDU, True),                                                    # l'en-tête, dans une autre police, se lit encore
+    (PERDU + "\nSignature numérique de Camille Fictif\nDate : 2026.02.13 15:49:49 +01'00'", True),
     ("\x01\x02\x03 \x04\x05\x06\x07 \x08\x10\x11 " * 12, True),
     (LONGUE, False), (TABLEAU, False), (MESURES, False),
     ("ACTE D'ENGAGEMENT\nMARCHE PUBLIC DE TRAVAUX\nCONSTRUCTION D'UN MUR DE SOUTENEMENT", False),
@@ -41,10 +42,21 @@ def test_une_page_qui_ne_dit_plus_ses_lettres(page, perdue):
     assert sans_lettres(page) is perdue
 
 
+@pytest.mark.parametrize("page, lue", [
+    ("Rapport dÈlivrÈ ‡ titre informatif, prËs du rÈseau : líÈtanchÈitÈ, le cÙtÈ, díÍtre", "Rapport délivré à titre informatif, près du réseau : l’étanchéité, le côté, d’être"),
+    ("Ècole Paul-Bert, rÈalisÈ, aprËs, fa\u00c1ade, photovolta\u00d4que", "école Paul-Bert, réalisé, après, façade, photovoltaïque"),
+    ("prËs du rÈseau", "prËs du rÈseau"),                                                 # deux mots : un nom d'ailleurs, peut-être
+    ("LYCÈE, COLLÈGE, GÈRE, ÈVE. La tranchée est remblayée, compactée, contrôlée. Í Ù", "LYCÈE, COLLÈGE, GÈRE, ÈVE. La tranchée est remblayée, compactée, contrôlée. Í Ù"),
+])
+def test_les_accents_d_un_pdf_fait_sur_mac(page, lue):
+    assert accents_remis(page) == lue
+
+
 def test_une_page_immense_se_regarde_vite():
     debut = time.monotonic()
     for page in ("!" * 300_000, "." * 300_000, "a" * 300_000, "a! " * 100_000, PERDU * 300):
         sans_lettres(page)
+        accents_remis(page + "rÈalisÈ prËs " * 20_000)
     assert time.monotonic() - debut < 3
 
 
