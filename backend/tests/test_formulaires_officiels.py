@@ -183,6 +183,16 @@ def test_un_chiffre_d_affaires_deja_ecrit_ou_inconnu():
     assert (r.remplis, r.a_renseigner) == ([], ["chiffre d’affaires"])
 
 
+@pytest.mark.parametrize("libelle, lu", [("Effectifs moyens", True), ("Effectif moyen annuel", True), ("Effectifs moyens de l’entreprise", True),
+                                         ("Effectifs", False), ("Effectifs moyens affectés au chantier", False)])
+def test_les_effectifs_moyens_se_disent_par_exercice_comme_le_chiffre_d_affaires(libelle, lu):
+    tableau = [["Chiffre d’affaires global", "€", "€", "€"], [libelle, "", "", ""]]
+    r = fp.preremplir(_word(tableau), {**SOCIETE, "effectifs": "11 (2024)\n12 (2025)"})
+    assert r.remplis == ["chiffre d’affaires", *["effectifs"] * lu]
+    assert _lire(r.octets)[4:] == ([libelle, "11 (2024)", "12 (2025)"] if lu else [libelle])
+    assert fp.preremplir(_word(tableau), SOCIETE).a_renseigner == ["effectif moyen"] * lu
+
+
 # ── La route ──────────────────────────────────────────────────────────────────
 
 @pytest.fixture

@@ -35,7 +35,7 @@ LIBELLES = {
     "acheteur": "acheteur", "objet": "objet de la consultation", "lot": "numéro du lot", "nom_du_lot": "intitulé du lot", "nom": "raison sociale",
     "forme": "forme juridique", "capital": "capital", "adresse": "adresse", "telephone": "téléphone", "courriel": "courriel",
     "siret": "SIRET", "rcs": "registre du commerce", "ape": "code APE", "tva": "numéro de TVA",
-    "signataire": "nom du signataire", "qualite": "qualité du signataire", "ca": "chiffre d’affaires",
+    "signataire": "nom du signataire", "qualite": "qualité du signataire", "ca": "chiffre d’affaires", "effectifs": "effectifs",
 }
 _PAR_LE_SIGNATAIRE = frozenset({"signataire", "signataire_en_garde", "prenom", "nom_de_famille", "qualite"})
 # Un renseignement de « Mon entreprise », sous le nom de son champ, et ce qu'il permet d'écrire. Le code APE vient du répertoire avec le
@@ -46,6 +46,7 @@ _CHAMPS = (
     ("signataire", "nom du dirigeant", {"signataire", "signataire_en_garde", "prenom", "nom_de_famille"}), ("qualite", "fonction du dirigeant", {"qualite"}),
     ("courriel", "e-mail", {"courriel"}), ("telephone", "téléphone", {"telephone"}), ("greffe", "ville du greffe", {"rcs", "greffe"}),
     ("capital", "capital social", {"capital"}), ("ca", "chiffre d’affaires", {"ca"}),
+    ("effectifs", "effectif moyen", {"effectifs"}),
 )
 
 
@@ -64,8 +65,8 @@ def preremplir(octets: bytes, identite: Mapping[str, str], *, attestation: bool 
     document = cr._ouvrir(octets)
     lignes = _au_dessous(list(islice(_lignes(document.element.body), _LIGNES_MAX)))
     ecrits, demandes = _remplir(lignes, identite, attestation)
-    ca, demande = _chiffre_d_affaires(document.element.body, identite.get("ca", ""))
-    ecrits, demandes = ecrits | ca | _le_marche(document.element.body, marche), demandes | demande
+    annuels, demande = _par_exercice(document.element.body, identite)
+    ecrits, demandes = ecrits | annuels | _le_marche(document.element.body, marche), demandes | demande
     a_renseigner = [champ for cle, champ, sert in _CHAMPS if not identite.get(cle) and demandes & sert
                     and not (cle == "capital" and identite.get("personne_physique"))]                          # un entrepreneur individuel n'en a pas
     sans_lot = acte and bool(marche.get("lot")) and not _dit_un_lot(document, marche.get("nom_du_lot", ""))
@@ -562,21 +563,26 @@ def _cocher_le_lot(du_lot, de_tous: list) -> None:
         cases_word.cocher(cases_word.cases(du_lot)[0])
 
 
-_CA_GLOBAL = re.compile(r"chiffres? d affaires? global")
+_ANNUELS = (("ca", re.compile(r"chiffres? d affaires? global")), ("effectifs", re.compile(r"effectifs? moyens?(?: annuels?)?(?: de (?:l entreprise|la societe))?$")))
 _QUE_L_UNITE = re.compile(r"[\s.…_]*(?:€|euros?)(?: *H\.?T\.?)?\s*$", re.I)       # « ……… € » : le montant a son unité, qui s'en va avec les points
 
 
-def _chiffre_d_affaires(corps, exercices: str) -> tuple[set[str], set[str]]:
-    """« Chiffre d'affaires global | … | … | … » (DC2, F1), une case par exercice : le montant et son année, du plus ancien au plus récent."""
+def _par_exercice(corps, identite: Mapping[str, str]) -> tuple[set[str], set[str]]:
+    """« Chiffre d'affaires global | … | … | … » (DC2, F1), « Effectifs moyens | … | … | … », une case par exercice : la valeur et son année, du
+    plus ancien au plus récent."""
+    ecrits: set[str] = set()
+    demandes: set[str] = set()
     for tr in islice(corps.iter(_TR), _LIGNES_MAX):
         libelle, *cases = cr._cellules(tr) or [None]
-        if not cases or not _CA_GLOBAL.match(cr.cle_de(_ecrit(libelle))) or not all(_vide(tc) or _QUE_L_UNITE.match(_ecrit(tc)) for tc in cases):
+        cle = next((cle for cle, motif in _ANNUELS if cases and cle not in demandes and motif.match(cr.cle_de(_ecrit(libelle)))), None)
+        if not cle or not all(_vide(tc) or _QUE_L_UNITE.match(_ecrit(tc)) for tc in cases):
             continue
-        for tc, montant in zip(cases, filter(None, exercices.split("\n"))):
+        demandes.add(cle)
+        for tc, valeur in zip(cases, filter(None, identite.get(cle, "").split("\n"))):
             place = next(tc.iter(_P))
-            _poser(_Champ(("ca",), place, 0, len(_vue(place)[0])), montant)
-        return {"ca"} if exercices else set(), {"ca"}
-    return set(), set()
+            _poser(_Champ((cle,), place, 0, len(_vue(place)[0])), valeur)
+            ecrits.add(cle)
+    return ecrits, demandes
 
 
 def _hors_de_sa_rubrique(lignes: list[_Ligne], personne: Optional[str]) -> Optional[set[int]]:
@@ -816,7 +822,7 @@ _ENTREPRENEUR = re.compile(r"\b(?:entrepreneur individuel|entreprise individuell
 
 def identite_de(*, nom: str, siret: str = "", adresse: str = "", forme: str = "", capital: Optional[int] = None, greffe: str = "", ape: str = "",
                 courriel: str = "", telephone: str = "", dirigeant: str = "", fonction: str = "",
-                chiffre_affaires: Iterable[tuple[str, str]] = ()) -> dict[str, str]:
+                chiffre_affaires: Iterable[tuple[str, str]] = (), effectifs: Iterable[tuple[str, int]] = ()) -> dict[str, str]:
     """Ce que l'entreprise écrit dans un formulaire, à partir de « Mon entreprise ». Une clé vide est un renseignement à donner."""
     chiffres = re.sub(r"\D", "", siret)
     siren = f"{chiffres[:3]} {chiffres[3:6]} {chiffres[6:9]}" if len(chiffres) == 14 else ""
@@ -835,6 +841,7 @@ def identite_de(*, nom: str, siret: str = "", adresse: str = "", forme: str = ""
         **({"voie": decoupee["voie"].strip(" ,"), "cp": decoupee["cp"], "ville": decoupee["ville"].strip()} if decoupee else {}),
         "signataire": " ".join(dirigeant.split()), "qualite": fonction.strip(), "prenom": prenom, "nom_de_famille": famille,
         "ca": "\n".join(f"{montant} ({annee})" for annee, montant in sorted(chiffre_affaires)[-3:]),
+        "effectifs": "\n".join(f"{n} ({annee})" for annee, n in sorted(effectifs)[-3:]),
         **({"personne_physique": "oui" if personne else ""} if statut else {}),
     }
 

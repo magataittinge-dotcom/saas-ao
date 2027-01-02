@@ -42,6 +42,7 @@ const OFFICIELS_PREREMPLIS = new Set(['dc1_template', 'dc2_template'])
 const CHAMP_A_RENSEIGNER: Record<string, string> = {
   'nom de l’entreprise': 'raison_sociale', 'forme juridique': 'forme_juridique', 'adresse du siège': 'adresse_siege', 'nom du dirigeant': 'dirigeant',
   'fonction du dirigeant': 'fonction_dirigeant', 'e-mail': 'email', 'téléphone': 'tel', 'chiffre d’affaires': 'chiffres',
+  'effectif moyen': 'chiffres',
 }
 
 /** La précision du serveur redit-elle le nom de la pièce (« DC1 — Lettre de candidature » sous « Lettre de candidature (DC1) ») ? */

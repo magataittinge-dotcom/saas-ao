@@ -722,6 +722,7 @@ CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?
            ("siret", re.compile(r"(?:n |no |numero )?(?:de )?siret$")),
            ("representant", re.compile(r"(?:(?:nom|identite) (?:et (?:qualite|fonction) )?(?:du |de son )?)?representant(?: legal)?(?: (?:du |de l |de la )(?:candidat|entreprise|societe|soumissionnaire))?$")),
            ("adresse", re.compile(r"adresse(?: (?:du |de l |de la )(?:candidat|entreprise|societe|siege))?$")),
+           ("effectif", re.compile(r"(?:nombre|effectif) (?:total )?(?:de |d )?(?:salarie(?: ?e)?(?: ?s)?|employe(?: ?e)?(?: ?s)?|collaborateurs)(?: (?:dans|de) (?:l entreprise|la societe))?$")),
            ("lot", re.compile(rf"(?:offre |(?:(?:le |ce )?cadre (?:de (?:reponse|memoire) )?)?concerne )?(?:pour )?(?:le )?lot(?: concerne| vise)?(?: {_NUMERO} et {_INTITULE})?$|"
                               rf"(?:{_NUMERO} et {_INTITULE}|{_INTITULE} et {_NUMERO}) (?:de |du )?lot(?: concerne| vise)?$")),
            ("numero", re.compile(rf"{_NUMERO} (?:de |du )?lot$|(?:offre )?(?:pour )?(?:le )?lot {_NUMERO}$")),
@@ -912,8 +913,13 @@ def _ajouter_au_paragraphe(p, texte: str) -> None:
     if places := places_a_remplir(_texte(p)):
         _remplacer(p, *places[0], texte.strip())
         return
+    pointille = re.search(r"[._…]{3,}[\s._…]*$|…$", _texte(p))
     for t in p.iter(_T):
         t.text = re.sub(r"[\s._…]{3,}$|[…_]+$", "", t.text or "")
+    for t in reversed(list(p.iter(_T)) if pointille else []):                 # « …… » puis « .. », dans un autre morceau du même paragraphe
+        if (t.text or "").strip(" ._…\xa0"):
+            break
+        t.text = re.sub(r"[._…]+", "", t.text or "")
     if (restent := [el for el in p.iter(_T, _TAB) if el.tag == _TAB or el.text]) and (restent[-1].tag == _TAB or restent[-1].text[-1].isspace()):
         texte = texte.lstrip()
     run = OxmlElement("w:r")

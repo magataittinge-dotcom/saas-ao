@@ -678,6 +678,18 @@ def test_un_vrai_ancien_word_rempli_puis_en_pdf(client, ao, tmp_path):
         assert mots in texte, mots
 
 
+@pytest.mark.parametrize("profil, dit", [
+    ({"effectifs_par_categorie": [{"categorie": "ouvrier", "effectif": 9}, {"categorie": "encadrement", "effectif": "2"}]}, "11"),
+    ({"chiffre_affaires": [{"annee": "2024", "montant": "1", "effectif_moyen": 7}, {"annee": "2025", "montant": "2", "effectif_moyen": 8}]}, "8"),
+    ({"effectifs_par_categorie": [{"categorie": "ouvrier", "effectif": 9}], "chiffre_affaires": [{"annee": "2025", "effectif_moyen": 8}]}, "9"),
+    ({"effectifs_par_categorie": [{"categorie": "ouvrier", "effectif": None}]}, ""), ({}, "")])
+def test_l_effectif_vient_de_mon_entreprise(db_session, test_org, profil, dit):
+    db_session.query(MemoireConfig).filter(MemoireConfig.organization_id == test_org.id).delete()
+    db_session.add(MemoireConfig(organization_id=test_org.id, **profil))
+    db_session.flush()
+    assert dict(cadre_acheteur.candidat(test_org, db_session))["effectif"] == dit
+
+
 def test_le_representant_vient_de_mon_entreprise(db_session, test_org):
     def dit() -> str:
         return dict(cadre_acheteur.candidat(test_org, db_session))["representant"]
