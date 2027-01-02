@@ -423,3 +423,31 @@ def test_le_reglement_les_liste_et_le_cahier_commun_les_impose(type_):
         assert libres == {"prestations": NOMMEES, "ecartee": False, "libres": False}
         assert dite["excerpt"].startswith("Liste des PSE : - PSE 1") and dite["excerpt"].endswith("rehausseurs")
     assert pse.du_dossier([_piece("Aucune liste."), cahier]) == (None, None)        # le cahier seul ne nomme rien
+
+
+def _cahier(nom, lots, texte):
+    return SimpleNamespace(type="cctp", file_name=nom, extracted_text=texte, uploaded_at=None, id=nom, related_lots=lots)
+
+
+def test_des_pse_au_sigle_de_leur_lot_dans_son_cahier():
+    """« PSE VRD1 », « PSE GRO2 » : chaque lot numérote les siennes ; un lot qui n'en a pas ne doit en chiffrer aucune."""
+    commun = ("Les PSE (prestations supplémentaires éventuelles) sont obligatoirement à chiffrer dans l'offre, dans le cas contraire celle ci sera \n"
+              "considérée comme \"irrégulière\".\n")
+    vrd = ("PRESTATIONS SUPPLEMENTAIRES EVENTUELLES - OPTIONS ............................ 27\nPSE VRD1 : Plus-value cheminement en béton désactivé ............ 27\n"
+           "PSE VRD2 : Extraction et évacuation de la cuve enterrée (actuellement inertée au \nmortier de fosse) ............................ 27\n\n"
+           "PRESTATIONS SUPPLEMENTAIRES EVENTUELLES - OPTIONS\nPSE VRD1 : Plus-value cheminement en béton désactivé en remplacement de l'enrobé \ncoloré\n1 Suppression : Voirie en enrobé\n"
+           "PSE VRD2 : Extraction et évacuation de la cuve enterrée\n1 Désaffection\n")
+    gros_oeuvre = "PSE GRO2 : Dépose de la couverture et de la charpente de toiture\"\n1 Dépose de la couverture\n"
+    pieces = [_piece("2) Prestations supplémentaires éventuelles (options) :\nLes entreprises soumissionnaires doivent répondre obligatoirement aux options prévues au CCTP.\n3) Variante :\n"),
+              _cahier("CCTP lot 01.pdf", ["1"], vrd), _cahier("CCTP lot 02.pdf", ["2"], gros_oeuvre), _cahier("CCTP lot 14.pdf", ["14"], "Ventilation simple flux.\n")]
+    champ, source = pse.du_dossier(pieces)
+    dit = {"value": champ, "source": source}
+    assert pse.noms(dit, "lot1") == ["PSE VRD1 : Plus-value cheminement en béton désactivé en remplacement de l'enrobé coloré",
+                                     "PSE VRD2 : Extraction et évacuation de la cuve enterrée"]
+    assert pse.noms(dit, "lot2") == ["PSE GRO2 : Dépose de la couverture et de la charpente de toiture"]
+    assert pse.noms(dit, "lot14") is None
+    assert (champ["ecartee"], source["document"]) == (False, "RC.pdf")
+    champ, source = pse.du_dossier([*pieces, _cahier("Prescriptions communes.pdf", ["all"], commun)])
+    assert (champ["ecartee"], source["document"]) == (True, "Prescriptions communes.pdf") and "irrégulière" in source["excerpt"]
+    champ, source = pse.du_dossier([*pieces, _cahier("CCTP lot 03.pdf", ["3"], commun)])          # ce que dit le cahier d'un lot ne vaut pas pour les autres
+    assert (champ["ecartee"], source["document"]) == (False, "RC.pdf")
