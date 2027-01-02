@@ -350,6 +350,9 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
         valeur |= {cle: True for cle, dit in (("conseillee", reponse.conseillee), ("compte", reponse.compte)) if dit}
     elif (lue and visite.conseillee(lue) or autres and autres.conseillee) and statut == "facultative":
         valeur["conseillee"] = True
+    elif statut == "facultative" and not autres and (ensuite := visite.conseillee_ensuite(docs, lot)):
+        valeur["conseillee"] = True
+        source = ensuite
     if autres and statut == "facultative":
         valeur["exigee_pour"] = intitule(f"Lot {n}" for n in autres.lots).lower()
         source = reponse and reponse.source or (source if lue and visite.conseillee(lue) else autres.source)
