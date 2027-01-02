@@ -713,6 +713,49 @@ def test_la_liste_coupee_par_un_bas_de_page_se_lit_jusqu_au_bout():
     assert visite.pour_d_autres_lots(rc, "lot4") is None and visite.pour_d_autres_lots(rc, "lot3").lots == ["1", "2", "4"]
 
 
+POUR_TROIS_LOTS = """2.4 Visite des sites et questions
+Compte tenu des enjeux, une visite du site est obligatoire pour les lots :
+-
+Lot 2 GROS OEUVRE
+Lot 3 CHARPENTE
+et fortement recommandée mais non obligatoire pour les autres lots.
+Les visites du site sont fixées :
+- Au Jeudi 07 Janvier 2027 à 09h00, au cinéma.
+- Au Jeudi 14 Janvier 2027 à 10h00, au cinéma.
+La commune ne pourra pas être tenue pour responsable.
+"""
+COMMUN = "0.5 VISITE DU SITE\nL'entreprise procédera à une visite obligatoire sous peine de se voir écarter sans examen de son offre.\n"
+
+
+def _visite_du(lot, *pieces):
+    return build_critical_fields({"visite_site": {"obligatoire": True, "details": "Visite", "date": "2027-01-07"}, "date_limite_remise": "2027-01-21"}, None, list(pieces), lot)["visite_site"]
+
+
+def test_une_puce_seule_ouvre_la_liste_et_deux_jours_se_disent_au():
+    """« obligatoire pour les lots : / - / Lot 2… », puis « - Au jeudi 7… - Au jeudi 14… » : le second rendez-vous ne se lisait pas."""
+    rc = _piece("RC.pdf", "rc", POUR_TROIS_LOTS)
+    sien, autre = _visite_du("lot2", rc), _visite_du("lot12", rc)
+    assert sien["value"]["statut"] == "obligatoire" and sien["value"]["jours"] == ["2027-01-07", "2027-01-14"]
+    assert sien["value"]["heures"] == {"2027-01-07": "à 9\u00a0h", "2027-01-14": "à 10\u00a0h"}
+    assert (autre["value"]["statut"], autre["value"]["conseillee"], autre["value"]["exigee_pour"]) == ("facultative", True, "lots 2 et 3")
+    sans_conseil = _visite_du("lot12", _piece("RC.pdf", "rc", POUR_TROIS_LOTS.replace("fortement recommandée mais non obligatoire", "libre")))
+    assert "conseillee" not in sans_conseil["value"] and sans_conseil["value"]["exigee_pour"] == "lots 2 et 3"
+
+
+def test_le_cahier_commun_l_exige_de_tous_le_reglement_de_deux_lots():
+    """Le peintre voyait « Obligatoire » sans savoir que le règlement ne l'exige pas de lui : les deux se disent, et la question est prête."""
+    from services.points_eclaircir import _de_la_visite
+    pieces = _piece("RC.pdf", "rc", POUR_TROIS_LOTS), _piece("CCTP.pdf", "cctp", COMMUN)
+    pour_12, pour_2 = _visite_du("lot12", *pieces), _visite_du("lot2", *pieces)
+    assert (pour_12["value"]["statut"], pour_12["value"]["reglement"], pour_12["source"]["document"]) == ("obligatoire", "conseillée", "CCTP.pdf")
+    assert pour_12["value"]["jours"] == ["2027-01-07", "2027-01-14"]
+    assert "reglement" not in pour_2["value"] and pour_2["source"]["document"] == "RC.pdf"
+    [question] = _de_la_visite(pieces, ["lot2", "lot12"])
+    assert question["question"].startswith("Le règlement n'exige la visite du site que pour les lots 2 et 3, alors que la pièce « CCTP » l'exige")
+    assert "obligatoire pour les autres lots" in question["question"]
+    assert _de_la_visite(pieces, ["lot2"]) == [] == _de_la_visite(pieces[:1], ["lot12"])
+
+
 def test_un_additif_qui_l_exige_l_emporte_sur_les_lots_du_reglement():
     source = {"document": "Additif.pdf", "page": 1, "excerpt": "La visite du site est obligatoire."}
     infos = {"visite_site": {"obligatoire": True, "date": "2027-02-12"}, "additifs": {"visite_site.obligatoire": {"avant": False, "source": source}}}

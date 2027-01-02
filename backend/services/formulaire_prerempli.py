@@ -524,6 +524,9 @@ def _le_lot(p, texte: str, marche: Mapping[str, str], ecrits: set[str], dessus: 
         place = tiret and _POINTS.match(texte, tiret.end())
         if not place and ("lot" in ecrits or not points and m.end() != len(texte)):
             return set()
+        if "lot" not in ecrits and re.search(rf"(?i)\blot\s*n\s?[°o]\s*0*{re.escape(numero)}(?!\w)", texte[:m.start()]):      # « au lot n°07 ou aux lots n°…… »
+            _cocher_le_lot(p, [q for q, t in dessus + dessous if _TOUS_LES_LOTS.match(cr.cle_de(t))])
+            return {"lot"}
         if place:
             _poser(_Champ(("nom_du_lot",), p, *place.span()), nom)
         _poser(_Champ(("lot",), p, m.end(), points.end() if points else m.end()), numero)
@@ -555,13 +558,13 @@ def _a_l_acheteur(texte: str) -> bool:
 
 
 def _cocher_le_lot(du_lot, de_tous: list) -> None:
-    """« ☒ à tous les lots », coché d'avance dans la trame, engagerait l'entreprise sur les lots auxquels elle ne répond pas : la coche passe
-    à la ligne du lot écrit. Sans cette coche d'avance, aucune case n'est touchée."""
-    d_avance = [c for p in de_tous for c in cases_word.cases(p) if c.tag != _T and cases_word.cochee(c)]
-    if d_avance and len(cases_word.cases(du_lot)) == 1:
-        for case in d_avance:
-            cases_word.cocher(case, False)
-        cases_word.cocher(cases_word.cases(du_lot)[0])
+    """La case de la ligne où le numéro du lot vient d'être écrit : « ☐ au lot n°12 ». « ☒ à tous les lots », coché d'avance dans la trame,
+    engagerait l'entreprise sur les lots auxquels elle ne répond pas : cette coche-là s'en va."""
+    if len(cases_word.cases(du_lot)) != 1:
+        return
+    for case in [c for p in de_tous for c in cases_word.cases(p) if c.tag != _T and cases_word.cochee(c)]:
+        cases_word.cocher(case, False)
+    cases_word.cocher(cases_word.cases(du_lot)[0])
 
 
 _ANNUELS = (("ca", re.compile(r"chiffres? d affaires? global")), ("effectifs", re.compile(r"effectifs? moyens?(?: annuels?)?(?: de (?:l entreprise|la societe))?$")))

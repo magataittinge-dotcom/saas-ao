@@ -335,6 +335,23 @@ def test_dans_le_doute_le_numero_reste_celui_du_nom(noms):
     assert _numerotes(*noms) == {}
 
 
+CINEMA = [{"id": f"lot{i}", "nom": f"Lot {i:02d} — {nom}"} for i, nom in ((2, "Gros œuvre"), (3, "Peinture"), (13, "Sièges de cinéma"), (14, "Équipements CVC et électricité"))]
+
+
+def _du_cinema(*pieces):
+    return attacher([_p(nom, type_, lots=lots) for nom, type_, lots in pieces], CINEMA)
+
+
+def test_le_nom_de_l_operation_n_est_pas_l_intitule_d_un_lot():
+    """Le cahier du lot 14 et son tableau de prix passaient au lot 13, « Sièges de cinéma » : toutes les pièces s'appellent « Cinéma de… »."""
+    cahier, prix = ("Cinéma de Port - CCTP - Lot n°14.pdf", "cctp", ["14"]), ("Cinéma de Port - DPGF - Lot n°14.xlsx", "dpgf_template", ["14"])
+    assert _du_cinema(cahier, prix, ("Cinéma de Port - CCTP - Lot n°0 à 13.pdf", "cctp", ["all"])) == {}
+    assert _du_cinema(cahier, prix, ("Cinéma de Port - DPGF - Lots n°2, 3 et 13.xlsx", "dpgf_template", ["2", "3", "13"])) == {}
+    # un cahier par lot : trois lots au moins redisent le mot, ou le lot 13 a déjà le sien
+    assert _du_cinema(cahier, *((f"Cinéma de Port - CCTP - Lot n°{n}.pdf", "cctp", [str(n)]) for n in (2, 13))) == {}
+    assert _du_cinema(cahier, ("Cinéma de Port - CCTP - Lot n°13.pdf", "cctp", ["13"])) == {}
+
+
 def test_un_tableau_arrive_apres_la_recherche_des_lots_rejoint_aussi_le_sien():
     voisines = [_p(JUSTES[0], lots=["5"]), _p(JUSTES[1], lots=["6"])]
     assert dans_sa_serie(_p(DECALES[0], lots=["4"]), voisines, LOGEMENTS) == ["5"]

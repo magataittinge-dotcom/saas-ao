@@ -12,6 +12,7 @@ lots (lot_detector) et l'ancre « Voir dans le DCE » (tableur_ancre).
 """
 from __future__ import annotations
 
+import re
 import zipfile
 from typing import Iterator, Tuple
 
@@ -26,6 +27,7 @@ _MAX_CARACTERES_CELLULE = 10_000   # texte gardé par cellule (revue de sécurit
 _ODS_T = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
 _ODS_O = "{urn:oasis:names:tc:opendocument:xmlns:office:1.0}"
 _ODS_P = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}p"
+_CASE_ODS = re.compile(r"\[\$?('(?:[^']|'')+'|[^\].':$]*)\.(\$?[A-Z]{1,3}\$?\d+)(?::\$?(?:'(?:[^']|'')+'|[^\].':$]*)\.(\$?[A-Z]{1,3}\$?\d+))?\]")
 
 
 def _entier(texte, defaut: int = 1) -> int:
@@ -45,7 +47,7 @@ def texte_cellule(valeur) -> str:
 
 def onglets_ods(chemin, lignes_vides_exactes: bool = False,
                 formules_sans_valeur: "list | None" = None,
-                lignes_repetees: bool = True) -> Iterator[Tuple[str, Iterator[list]]]:
+                lignes_repetees: bool = True, formules: bool = False) -> Iterator[Tuple[str, Iterator[list]]]:
     """(nom de l'onglet, lignes de valeurs) d'un .ods, lus dans content.xml.
 
     Valeur d'une cellule : nombre (office:value) ou texte de ses paragraphes.
@@ -60,12 +62,15 @@ def onglets_ods(chemin, lignes_vides_exactes: bool = False,
     lue vide : jamais la formule.
 
     ``lignes_repetees`` : faux, une ligne répétée n fois n'est donnée qu'une fois (le texte envoyé à
-    l'analyse : quelques octets de XML ne deviennent pas des millions de lignes)."""
+    l'analyse : quelques octets de XML ne deviennent pas des millions de lignes).
+
+    ``formules`` : une cellule à formule donne sa formule, écrite comme dans Excel (« =SUM(F7:F46) »), au lieu de sa valeur."""
     from lxml import etree
 
     developpe = 0     # budget consommé : cellules et caractères produits, répétitions comprises
     total_lignes = 0  # lignes produites, tous onglets confondus
     onglets = 0
+    vides = 0         # lignes vides pas encore données : celles du bas d'un onglet, un million parfois, épuisaient les bornes des onglets suivants
     with zipfile.ZipFile(chemin) as archive, archive.open("content.xml") as flux:
         nom, lignes = None, []
         for evenement, el in etree.iterparse(
@@ -76,7 +81,7 @@ def onglets_ods(chemin, lignes_vides_exactes: bool = False,
                     if onglets >= _MAX_ONGLETS:
                         return      # au-delà, le reste du classeur n'est plus lu
                     onglets += 1
-                    nom, lignes = el.get(_ODS_T + "name") or "", []
+                    nom, lignes, vides = el.get(_ODS_T + "name") or "", [], 0
                 else:
                     yield nom, iter(lignes)
                     nom, lignes = None, []
@@ -84,20 +89,26 @@ def onglets_ods(chemin, lignes_vides_exactes: bool = False,
                 continue
             if evenement != "end" or nom is None:
                 continue
-            valeurs = _ligne_ods(el, formules_sans_valeur)
+            valeurs = _ligne_ods(el, formules_sans_valeur, formules)
+            vide = all(v in (None, "") for v in valeurs)
+            if vide and lignes_vides_exactes:
+                vides += _entier(el.get(_ODS_T + "number-rows-repeated"))
+            elif vides:
+                copies = max(min(vides, _MAX_LIGNES_ODS - len(lignes), _MAX_LIGNES_FICHIER - total_lignes, _MAX_CARACTERES_ODS - developpe), 0)
+                lignes.extend([[]] * copies)
+                developpe, total_lignes, vides = developpe + copies, total_lignes + copies, 0
             reste = _MAX_CARACTERES_ODS - developpe
             place = min(_MAX_LIGNES_ODS - len(lignes), _MAX_LIGNES_FICHIER - total_lignes) if reste > 0 else 0
             if place > 0:
                 repetitions = _entier(el.get(_ODS_T + "number-rows-repeated"))
-                if any(v not in (None, "") for v in valeurs):
+                if not vide:
                     copies = min(repetitions if lignes_repetees else 1, place)
                     poids = sum(len(v) if isinstance(v, str) else 1 for v in valeurs) + 1
                     copies = max(min(copies, reste // poids), 1)
                     developpe += copies * poids
                     lignes.extend([valeurs] * copies)
                 else:
-                    # une ligne vide suffit, même répétée ; exactes : n lignes vides (numéros de ligne justes)
-                    copies = min(repetitions, place, reste) if lignes_vides_exactes else 1
+                    copies = 0 if lignes_vides_exactes else 1           # une ligne vide suffit, même répétée ; exactes : comptées au-dessus
                     developpe += copies
                     lignes.extend([[]] * copies)
                 total_lignes += copies
@@ -107,7 +118,14 @@ def onglets_ods(chemin, lignes_vides_exactes: bool = False,
                 del parent[0]
 
 
-def _ligne_ods(ligne, formules_sans_valeur: "list | None" = None) -> list:
+def _comme_dans_excel(formule: str) -> str:
+    """« of:=SUM([.F7:.F46];[$Lot_2.B3]) » → « =SUM(F7:F46,'Lot_2'!B3) »."""
+    def case(m: re.Match) -> str:
+        return (f"'{m[1].strip(chr(39))}'!" if m[1] else "") + m[2] + (f":{m[3]}" if m[3] else "")
+    return _CASE_ODS.sub(case, formule[formule.index("="):]).replace(";", ",") if "=" in formule else ""
+
+
+def _ligne_ods(ligne, formules_sans_valeur: "list | None" = None, formules: bool = False) -> list:
     valeurs: list = []
     for cellule in ligne:
         if cellule.tag not in (_ODS_T + "table-cell", _ODS_T + "covered-table-cell"):
@@ -125,6 +143,8 @@ def _ligne_ods(ligne, formules_sans_valeur: "list | None" = None) -> list:
         if (valeur is None and formules_sans_valeur is not None
                 and cellule.get(_ODS_T + "formula") and cellule.get(_ODS_O + "value-type") is None):
             formules_sans_valeur.append(1)
+        if formules and (formule := _comme_dans_excel(cellule.get(_ODS_T + "formula") or "")):
+            valeur = formule[:_MAX_CARACTERES_CELLULE]
         repetitions = _entier(cellule.get(_ODS_T + "number-columns-repeated"))
         valeurs.extend([valeur] * min(repetitions, _MAX_COLONNES - len(valeurs)))
         if len(valeurs) >= _MAX_COLONNES:

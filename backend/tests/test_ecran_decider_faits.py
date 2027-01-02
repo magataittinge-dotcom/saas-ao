@@ -262,6 +262,43 @@ def test_chaque_lot_a_sa_formule_dans_un_tableau_dont_chaque_case_va_a_la_ligne(
         assert formule(rompue, "lot3") == formule(rompue, "lot2")
 
 
+# La formule n'écrit que « In / Io » ; l'index de chaque lot est dans un tableau, à l'article d'avant.
+INDEX_PAR_LOT = (
+    "3.4 Variation dans les prix\nLes prix sont révisables.\n3.4.3 Choix des index\nLes index I des travaux faisant l'objet des lots sont :\n"
+    "Lot 1 CURAGE – ne fait pas partie de la consultation\nLot 2 GROS OEUVRE BT01 \nLot 3 MENUISERIES -\nAGENCEMENT\nBT18a\n"
+    "Lot 4 CVC et électricité 0,5*BT 40 + 0,5\nBT*47\nLot 5 PLOMBERIE BT 38/40/41\n6\nMenuiseries aluminium\nBT 43\n7 PEINTURE BT46\n"
+    "3.4.4 Modalités\nCn = 0,15 + 0,85 (In/Io)\nLes prix du lot 8 sont revus au mois zéro.\n")
+
+
+@pytest.mark.parametrize("lot, siens", [
+    ("lot2", ("BT01",)), ("lot3", ("BT18a",)), ("lot4", ("BT40", "BT47")), ("lot5", ("BT38", "BT40", "BT41")), ("lot6", ("BT43",)), ("lot7", ("BT46",)),
+    ("lot1", ()), ("lot8", ()), ("", ()),
+])
+def test_l_index_du_lot_se_lit_dans_le_tableau_quand_la_formule_n_en_nomme_aucun(lot, siens):
+    """Un vrai cinéma à rénover : « Cn = 0,15 + 0,85 (In/Io) » ne disait pas au peintre que son prix suit le BT46."""
+    prix = prix_du_marche.du_dossier([_piece(INDEX_PAR_LOT)], lot)
+    assert (prix.formule, prix.index_du_lot) == ("Cn = 0,15 + 0,85 (In/Io)", siens)
+
+
+def test_l_index_du_lot_ne_se_devine_pas():
+    def index(texte, lot="lot2"):
+        return prix_du_marche.du_dossier([_piece(texte)], lot).index_du_lot
+    assert index(INDEX_PAR_LOT.replace("(In/Io)", "(BTn/BT0)")) == ("BT01",)                          # « BT0 » n'est pas un index
+    assert index(INDEX_PAR_LOT.replace("(In/Io)", "(BT50n/BT50o)")) == ()                             # la formule le dit déjà
+    assert index(INDEX_PAR_LOT + "Lot 2 GROS OEUVRE BT03\n") == ()                                    # deux rangées qui se contredisent
+    assert index("Les prix des lots sont révisables.\nLot 2 GROS OEUVRE BT01\nLot 3 BOIS BT18a\n") == ()    # deux rangées ne font pas un tableau
+    assert index(INDEX_PAR_LOT.replace("sont révisables", "sont fermes").replace("Cn = 0,15 + 0,85 (In/Io)", "")) == ()
+    assert index(INDEX_PAR_LOT.replace("\n6\n", "\n17\n"), "lot17") == ()                            # un numéro de page seul sur sa ligne
+
+
+def test_le_lot_lit_l_index_que_suit_son_prix():
+    def dit(lot):
+        return next(li for li in build_tresorerie({}, [_piece(INDEX_PAR_LOT)], lot=lot) if li["id"] == "revision_prix")["explication"]
+    assert dit("lot7").endswith("Votre lot suit l’index BT46.")
+    assert dit("lot5").endswith("Votre lot suit les index BT38, BT40 et BT41, dans les proportions que la clause donne.")
+    assert "Votre lot" not in dit("lot1")
+
+
 def test_le_ccap_parle_avant_le_reglement():
     pieces = [_piece("Marché à prix fermes forfaitaires.", "rc"), _piece("Les prix sont fermes et actualisables.")]
     prix = prix_du_marche.du_dossier(pieces)

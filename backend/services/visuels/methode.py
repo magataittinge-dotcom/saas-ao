@@ -26,7 +26,7 @@ _SUJET = re.compile(
     r"^(?:(?:notre|nos|les?|la|un|deux|trois|quatre|cinq)\s|l['’])?(?:lecture|compréhension|analyse|enjeux?|contexte|contraintes?|présentation|principes?"
     r"|objectifs?|organisation|moyens|matériels?|matériaux|normes?|références?|(?:auto)?-?contrôles?|points? (?:d['’]arrêt|singuliers?|de vigilance|d['’]attention)"
     r"|synthèse|qualité|sécurité|déchets|environnement|nuisances|hygiène|interfaces?|coordination|coactivité|engagements?|garanties?|délais?|planning"
-    r"|calendrier|effectifs?|conclusion|gestion|remarques?|observations?|conditions?|dosages?|formulations?|caractéristiques|exigences|critères?)\b", re.IGNORECASE)
+    r"|calendrier|effectifs?|conclusion|gestion|remarques?|observations?|conditions?|dosages?|formulations?|caractéristiques|exigences|critères?|systèmes?)\b", re.IGNORECASE)
 # Ce que l'acheteur y gagne, ou « Ce que nos chantiers apportent », à la fin de la partie : ni une étape, ni un sujet de plus.
 _GAIN = re.compile(r"^(?:ce\s+qu(?:e|i)\s|ce\s+qu['’]|(?:(?:les?|la|nos|notre|votre|vos)\s|l['’])?(?:bénéfices?|avantages?|intérêts?|gains?|atouts?|résultats?|bilan)\b)", re.IGNORECASE)
 # Ce qu'on fait (« Dépose », « Terrassements », « Mise en service ») ou quand (« Eaux pluviales (S3) »), pas ce sur quoi on travaille.
@@ -132,9 +132,7 @@ def schema_svg(numerotees: dict[int, str], th: Theme) -> tuple[str, str] | None:
             ym = y0 + h + saut / 2
             corps.append(chemin(f"M{x + w / 2:.1f},{y0 + h + 1:.1f} V{ym:.1f} H{x2 + w / 2:.1f} V{y2 - 3:.1f}", th.accent, 1.4))
             corps.append(pointe(x2 + w / 2, y2 - 1, "bas"))
-    bas = y - saut + 4
-    corps.append(t(0, bas + 8, "Étapes : intertitres de la méthodologie rédigée ci-dessus.", 8, False, th.discret))
-    svg = document_svg(W, bas + 14, "".join(corps), "Schéma de la méthodologie")
+    svg = document_svg(W, y - saut + 4, "".join(corps), "Schéma de la méthodologie")
     alt = "Schéma de la méthodologie en " + str(len(etapes)) + " étapes : " + " ; ".join(
         f"{n}. {e}" for n, e in numerotees.items()) + "."
     return svg, alt

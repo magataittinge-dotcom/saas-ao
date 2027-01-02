@@ -167,7 +167,8 @@ def _lot_id_from_raw(raw: str) -> Optional[str]:
         return f"lot{num.lower()}"      # « Lot 1A » du règlement et « lot 1a » d'un fichier : le même
     # Single alpha: only accept uppercase (e.g. "Lot A", "Lot B")
     # Reject lowercase like 'n' from "Lot n°4" or 's' from "lots"
-    if re.match(r'^[A-Z]$', raw):
+    # « chaque lot X X X » : les croix d'un tableau ; « Lot X : … » : un blanc à remplir, ou le lot 10 en chiffres romains. Jamais le 24e.
+    if re.match(r'^[A-WYZ]$', raw):
         return f"lot{_alpha_to_num(raw)}"
     return None
 

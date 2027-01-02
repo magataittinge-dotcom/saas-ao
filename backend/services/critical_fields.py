@@ -310,7 +310,7 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
     jour_dit = next((j for j in dits if j and j not in fermes and not any(a <= j <= b for a, b in (*sans, *visite.sans_visite(details, jour)))), None)
     confirmee = additifs.source(infos, "visite_site.obligatoire")
     autres = None if confirmee else visite.pour_d_autres_lots(docs, lot)
-    lue, jour_lu, source, au_reglement = visite.du_dossier(docs, jour, jour_dit, au_reglement_seul=bool(autres))
+    lue, jour_lu, source, au_reglement = visite.du_dossier(docs, jour, jour_dit, au_reglement_seul=bool(autres), lot=lot)
     lue = lue or visite.lire(details)
     jour_dit = jour_lu or jour_dit
     visite_date = jour_dit.isoformat() if jour_dit else None if dits[0] else visite_date
@@ -348,7 +348,7 @@ def _visite(infos: dict, docs: List, jour: Optional[date], criteres: Optional[li
         valeur["notee"] = True
     if reponse and statut == "facultative":
         valeur |= {cle: True for cle, dit in (("conseillee", reponse.conseillee), ("compte", reponse.compte)) if dit}
-    elif lue and visite.conseillee(lue) and statut == "facultative":
+    elif (lue and visite.conseillee(lue) or autres and autres.conseillee) and statut == "facultative":
         valeur["conseillee"] = True
     if autres and statut == "facultative":
         valeur["exigee_pour"] = intitule(f"Lot {n}" for n in autres.lots).lower()

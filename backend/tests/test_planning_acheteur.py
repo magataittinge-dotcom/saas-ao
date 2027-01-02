@@ -51,6 +51,8 @@ def test_chaque_ligne_du_tableau_se_lit_meme_collee_a_la_precedente():
     ("Lot 2 Façades\t43 j\t01.03.27 - 30.04.27", ("Lot 2 Façades", date(2027, 3, 1), date(2027, 4, 30))),
     ("Lot 2 Façades\t2027-03-01 00:00:00\t2027-04-30 00:00:00", ("Lot 2 Façades", date(2027, 3, 1), date(2027, 4, 30))),
     ("1.2.3 12 14FD+2 jours Lot 2 Façades 1,5 mois lundi 1 mars 2027 vendredi 30 avril 2027", ("Lot 2 Façades", date(2027, 3, 1), date(2027, 4, 30))),
+    ("54FD-2 jrs 56 Lot 2 Façades 43 jrs Lun 01/03/27 Ven 30/04/27", ("Lot 2 Façades", date(2027, 3, 1), date(2027, 4, 30))),
+    ("30FD+1 jr 32 Lot 2 Façades 43 jrs Lun 01/03/27 Ven 30/04/27", ("Lot 2 Façades", date(2027, 3, 1), date(2027, 4, 30))),
     ("Lot 2 Façades 2 mois 01 Juil 27 31 Aoû 27", ("Lot 2 Façades", date(2027, 7, 1), date(2027, 8, 31))),
     ("Lot 2 Façades 2 mois 01 Jul 27 31 déc. 27", ("Lot 2 Façades", date(2027, 7, 1), date(2027, 12, 31))),
 ])
@@ -92,6 +94,13 @@ def test_les_dates_du_lot_avec_la_ligne_qui_les_dit():
     assert lu == {"debut": "2027-05-10", "fin": "2027-06-18", "numeros": None, "mois": None, "semaines": 6, "du_lot": True,
                   "phases": [{"nom": "SERRURERIE", "debut_semaine": 1, "duree_semaines": 6}], "taches": [], "source": {
         "document": "Planning.pdf", "page": None, "excerpt": "LOT 02 - SERRURERIE 30 jours Lun 10/05/27 Ven 18/06/27"}}
+
+
+def test_les_travaux_commencent_apres_la_notification():
+    """Vu sur un vrai dossier : la notification, seule sur sa ligne, faisait commencer le chantier deux semaines trop tôt."""
+    lu = pour_le_lot([_piece("5 Notification 10 jrs Lun 08/02/27 Ven 19/02/27 4 6 Préparation de chantier 20 jrs Lun 22/02/27 Ven 19/03/27 5 "
+                             "7 Notification des ordres de service 1 jr Lun 01/03/27 Lun 01/03/27\n8 Peinture 10 jrs Lun 03/05/27 Ven 14/05/27")], "12")
+    assert (lu["debut"], lu["fin"]) == ("2027-02-22", "2027-05-14")
 
 
 def test_des_cases_qui_se_touchent_et_un_nom_replie_se_lisent():

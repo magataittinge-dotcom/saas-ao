@@ -32,7 +32,7 @@ _JOUR = (r"(?:(20\d{2})-(\d{2})-(\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2})?)?|"        
 _DEBUT_FIN = re.compile(rf"(?<![\d/.-]){_JOUR}(?:\s+(?:au\s+|[-!]\s*)?|\s*-\s*|(?=(?:lun|mar|mer|jeu|ven|sam|dim)[a-zé.]*\s+\d)){_JOUR}", re.I)
 _APRES = re.compile(r"\s*(?:\d+(?:[.,]\d+)?\s?(?:jours?|jrs?|j|semaines?|sem\.?|s|mois|m)(?:\s?\?)?)?(?:\s+du)?$", re.I)         # la durée, « du »
 # Devant le nom : l'en-tête du tableau, les tâches dont dépend la précédente (« 3FD+2 jours »), le numéro de la ligne (« 4 », « 1.2.3 »).
-_DEVANT = re.compile(r"\s*(?:.*\bd[ée]but\s+fin\b(?:\s+pr[ée]d\w*)?\s+)?(?:\d{1,3}(?:\.\d{1,3}){0,4}(?:\s?(?:FD|DD|FF|DF)(?:\s?[+-]\s?\d{1,3}\s?(?:jours?|j|semaines?|sem))?)?[.;,]?\s+)*", re.I)
+_DEVANT = re.compile(r"\s*(?:.*\bd[ée]but\s+fin\b(?:\s+pr[ée]d\w*)?\s+)?(?:\d{1,3}(?:\.\d{1,3}){0,4}(?:\s?(?:FD|DD|FF|DF)(?:\s?[+-]\s?\d{1,3}\s?(?:jours?|jrs?|j|semaines?|sem))?)?[.;,]?\s+)*", re.I)
 _NUMERO = re.compile(r"\s*\d{1,3}(?:\.\d{1,3}){0,4}[.;,]?\s+(?!(?:jours?|jrs?|j|semaines?|sem|s|mois|m)\b)[^\W\d]", re.I)    # « 6 Préparation de chantier »
 _REPLI = 3                                        # lignes d'une case trop étroite pour son nom
 _MOT = re.compile(r"[^\W\d_]{2,}")
@@ -40,7 +40,7 @@ _MOT = re.compile(r"[^\W\d_]{2,}")
 _FRISE = re.compile(r"janv?(?:ier)?|f[ée]vr?(?:ier)?|mars?|avr(?:il)?|mai|juin?|jui?l(?:let)?|ao[uû]t?|sept?(?:embre)?|oct(?:obre)?|nov(?:embre)?|d[ée]c(?:embre)?", re.I)
 # Ce qui vient avant le chantier : ses travaux ne commencent pas à l'étude de l'acheteur.
 _AVANT_MARCHE = re.compile(r"\bconsultation(?! des (?:concession|riverain|usager))|\banalyse (?:des offres|et notif)|\bnotification d(?:u|es) march|\battribution"
-                           r"|\b(?:remise|réception|ouverture) des offres|\bappel d.offres", re.I)
+                           r"|\b(?:remise|réception|ouverture) des offres|\bappel d.offres|^\W*notification\W*$", re.I)
 _SIENNES_MAX = 6                                  # lignes des ouvrages du lot dites à l'écran ; au-delà, c'est tout le chantier
 # Les étapes que chaque entreprise vit avec les autres, sans qu'une ligne nomme son lot.
 _POUR_TOUS = un_de("preparation", "etude d execution", "approvisionnement", "installation de chantier", "essai", "mise en service", "opr",

@@ -32,11 +32,15 @@ _SUIVANTS = re.compile(rf"(?:\bles?\s+(?:\d+\s+)?)?\blots?\s+suivants?\s+(?:sont
 # « RELANCE LOTS 6 et 11 » ; pas « en cas de relance du lot 2 »
 _RELANCE = re.compile(rf"\brelance\w*\s+(?:(?:du|des?|pour|les?)\s+){{0,2}}{_LOTS}")
 _PEUT_ETRE = re.compile(r"\b(?:en\s+cas|si|pourra\w*|peut|possibilite|eventuel\w*)\b[^.\n]{0,60}$")
+# « Le lot 1 Désamiantage ne fait donc pas partie de la présente consultation » ; pas « les percements du lot 3 ne font pas partie de… »
+_PAS_ICI = rf"(?:ne\s+f(?:ai|on)t\s+(?:donc\s+)?pas\s+(?:partie\s+de|l'objet\s+de)|n(?:'est|e\s+sont)\s+(?:donc\s+)?pas\s+concernes?\s+par)\s+{_CETTE}"
+_RETIRES = re.compile(rf"\bles?\s+{_LOTS}{_DANS_LA_PHRASE}\b{_PAS_ICI}")
 _SUITE, _PHRASE = re.compile(r":|[.;](?=\s)"), 300
 _UN_LOT = re.compile(rf"\W*(?:lots?\b[\s:–—-]*){{0,2}}(?P<numero>{_NUM})(?=\s*[:.–—-]?\s*[^\W\d_]{{3}})")
 _TITRE = re.compile(r"\s*\d{1,2}(?:\.\d{1,2}){1,3}\b|\s*(?:article|chaque\s+lot)\b")
 # « 00 Désamiantage – Curage (hors présente consultation) », « Démolition (marché déjà attribué) » : l'intitulé le dit lui-même
 _INTITULE = re.compile(r"[(\[-]\s*(?:lot\s+|marche\s+)?(?:hors\s+(?:de\s+)?(?:la\s+)?(?:presente\s+)?(?:consultation|marche)\b|deja\s+attribue\b"
+                       r"|ne\s+f(?:ai|on)t\s+pas\s+(?:partie\s+de|l'objet\s+de)\s+(?:la\s+(?:presente\s+)?|cette\s+)consultation\b"
                        r"|(?:non|pas)\s+concerne\w*\s+par\s+(?:la\s+(?:presente\s+)?|cette\s+)consultation\b)")
 _LIGNES_DE_LISTE = 40
 _REGARDEES = 40
@@ -78,6 +82,9 @@ def lots_consultes(reglements: Collection[str], detectes: Collection[str]) -> Op
                     return Consultes(frozenset(lots), abreger(" ".join(t.brut[debut:fin].split()).rstrip(" :"), _EXTRAIT))
                 if lots == connus:
                     return None
+        for m in islice(_RETIRES.finditer(t.plie), _REGARDEES):
+            if (retires := _numeros(t, m)) and retires < connus:
+                return Consultes(connus - retires, abreger(" ".join(t.brut[m.start():m.end()].split()), _EXTRAIT))
     return None
 
 
