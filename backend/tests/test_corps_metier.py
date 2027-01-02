@@ -27,6 +27,17 @@ def test_un_engin_de_terrassement_ne_sert_pas_un_lot_de_second_oeuvre(engin):
         assert not corps_metier.engin_hors_metier(engin, lot), lot                                       # dans le doute, il reste
 
 
+def test_un_lot_de_depollution_charge_des_gravats_et_ne_compacte_rien():
+    """« Dépollution & déblaiement des gravats » : compacteur, laser de canalisation et blindages s'imprimaient dans le mémoire d'une église."""
+    lot = "Lot 02 — Dépollution & déblaiement des gravats"
+    for engin in ("Compacteur double bille", "Laser de canalisation", "Blindages de tranchée", "Plaque vibrante"):
+        assert corps_metier.engin_hors_metier(engin, lot) and corps_metier.engin_hors_metier(engin, "Désamiantage"), engin
+        for autre in ("Dépollution des sols", "Désamiantage - Démolition", "Désamiantage et VRD", "Dépollution et remblaiement", "Dépose d'une cuve et dépollution"):
+            assert not corps_metier.engin_hors_metier(engin, autre), autre
+    for engin in ("Mini-pelle 3,5 t", "Chargeuse", "Porte-engins", "Camion 6x4"):
+        assert not corps_metier.engin_hors_metier(engin, lot), engin
+
+
 def test_un_outil_de_tous_les_metiers_reste():
     for outil in ("Fourgon", "Camion 6x4", "Rouleau laine 180 mm", "Laser rotatif", "Cylindres sur organigramme", "Nacelle", "", None):
         assert not corps_metier.engin_hors_metier(outil, "Peinture"), outil
