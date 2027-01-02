@@ -67,11 +67,17 @@ def _hors_de_la_grille(doc):
     doc.tables[0].rows[0]._tr.get_or_add_trPr().append(avant)
 
 
+def _une_case_de_moins(doc):
+    rangee = doc.tables[0].rows[0]._tr
+    rangee.remove(rangee.findall(qn("w:tc"))[-1])
+
+
 @pytest.mark.parametrize("largeurs, puis", [
     ((1500, 4000, 7000, 887), None),                # elle a déjà la moitié du tableau
     ((1300, 1390, 2000, 1300), None),               # rien à prendre : des colonnes de numéros
     ((1300, 4876, 5606, 1300), _dessin),            # un dessin tient toute sa colonne
     (LARGEURS, _hors_de_la_grille),                 # une rangée qui commence plus loin que la grille
+    (LARGEURS, _une_case_de_moins),                 # ou qui finit avant elle
 ])
 def test_un_tableau_reste_comme_l_acheteur_l_a_fait(largeurs, puis):
     depart = cadre(RANGEES, preparer=_cotes(*largeurs, puis=puis))

@@ -291,6 +291,11 @@ def test_le_titre_du_formulaire_dit_la_piece_quand_son_nom_ne_le_dit_pas(demande
     assert avec_leur_titre([_ligne(demande, trame="x")], fichiers, lot_ouvert=None, lots_du_rc=[])[0].trame_id == "x"
 
 
+def test_un_formulaire_deja_donne_a_sa_ligne_n_en_sert_pas_une_autre():
+    lignes = [_ligne("Attestation des salariés", trame="f0.docx"), _ligne("Liste nominative des salariés étrangers")]
+    assert [l.trame_id for l in avec_leur_titre(lignes, [(_piece("f0.docx"), SALARIES)], lot_ouvert=None, lots_du_rc=[])] == ["f0.docx", None]
+
+
 def test_un_formulaire_range_apres_coup_prend_sa_ligne(client, ao):
     ao.add(ProjectDocument(id="note", project_id=AO, type="plan", file_name="Note acoustique.docx", file_url="/uploads/n", related_lots=["all"], extracted_text=""))
     ao.commit()

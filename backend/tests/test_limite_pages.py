@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from services import parties_annoncees
+from services import limite_pages, parties_annoncees
 from services.exigences_memoire import est_contenu_technique, relier_exigences
 from services.limite_pages import (
     MAX_EXTRAIT, avec_celle_du_tout, depassement, limite_de_pages, limite_par_chapitre, limite_retenue, pour_ces_chapitres, presentation, sans_fichiers,
@@ -363,7 +363,7 @@ def test_la_longueur_ecrite_au_bout_d_un_titre_est_celle_du_chapitre(titre, page
 @pytest.mark.parametrize("dessous, pages", [
     ("2 pages maximum", 2), ("(Maximum 2 pages)", 2), ("Nombre de pages maximum : 2", 2), ("Réponse limitée à deux pages.", 2),
     ("Ce chapitre ne dépassera pas 3 pages.", 3), ("Décrire l'équipe.\n2 pages au plus", 2),
-    ("Partie limitée à 2 pages.", 2),
+    ("Partie limitée à 2 pages.", 2), ("Cette partie, au format A4, ne dépassera pas 2 pages.", 2),
     ("Le planning ne dépassera pas 1 page.", None), ("Le candidat décrit en 2 pages maximum son organisation", None),
     ("Équipe\n2 pages maximum\nMatériel\n1 page maximum", None),       # deux longueurs : celle du chapitre n'est pas dite
 ])
@@ -389,6 +389,7 @@ def test_la_note_qui_est_toute_la_reponse_d_une_case_donne_sa_longueur(case, pag
 
 
 def test_un_a4_est_une_page():
+    assert limite_pages._de_l_ensemble("Cette partie, au format A4, ne dépassera pas 2 pages.")["pages"] == 2          # « A4 » sans nombre : le format
     for dit, pages in (("un mémoire technique de 20 A4 maximum", 20), ("un mémoire technique de 20 pages A4 maximum", 20), ("un mémoire technique au format A4", None)):
         lue = limite_de_pages([{"texte": f"Le candidat remettra {dit}.", "source": {"type": "champ", "document": "RC.pdf"}}])
         assert (lue and lue["pages"]) == pages, dit

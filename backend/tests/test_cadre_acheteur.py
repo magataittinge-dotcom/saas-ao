@@ -319,6 +319,14 @@ def test_le_cadre_de_memoire_du_lot_passe_toujours_avant_celui_de_tous(nom_du_lo
     assert plan_dossier._cadres(pieces[1:])[0].file_name == nom_du_lot
 
 
+@pytest.mark.parametrize("nom, type_, lots, a_cote", [
+    ("Cadre du mémoire technique.docx", "cadre_reponse", ["all"], True), ("Cadre du mémoire technique.docx", "cadre_reponse", ["10"], False),
+    ("Cadre du mémoire technique.xlsx", "cadre_reponse", ["all"], False), ("Cadre de réponse.docx", "cadre_reponse", ["all"], False)])
+def test_un_cadre_n_est_a_cote_que_d_un_cadre_de_memoire_de_tous_les_lots(nom, type_, lots, a_cote):
+    action = ProjectDocument(id="a", type="cadre_reponse", file_name="Action d'insertion - Lot 10.docx", related_lots=["10"])
+    assert plan_dossier.est_a_cote(action, [action, ProjectDocument(id="b", type=type_, file_name=nom, related_lots=lots)]) is a_cote
+
+
 def test_un_renvoi_d_un_cadre_a_l_autre_nomme_le_fichier(client, deux_cadres, db_session):
     memoire = db_session.get(MemoireTechnique, MID)
     numeros = {p["titre"]: (p["partie"], p["sous_cle"], p["numero"]) for p in memoire.content_json["_plan"]["parties"]}

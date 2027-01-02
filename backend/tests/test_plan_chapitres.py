@@ -1097,6 +1097,13 @@ def test_un_cadre_par_critere_avec_un_seul_chapitre_chacun():
     assert pc.cadres_reunis(listes[:1]) == [] and pc.cadres_reunis([]) == []
 
 
+def test_un_cadre_a_cote_vient_en_dernier():
+    """Martigné : trois questions sur l'insertion, pour un lot, à côté du cadre technique de tous."""
+    action = _cadre_lu(cadre("ACTION D'INSERTION", "1. Accueil du stagiaire", "2. Partenaires de l'emploi", "3. Suivi de l'immersion"), "1. Action.docx")
+    technique = _cadre_lu(cadre("- Moyens humains", "- Méthodologie"), "2. Mémoire.docx")
+    assert _noms(pc.cadres_reunis([{**action, "a_cote": True}, technique])) == ["2. Mémoire.docx", "1. Action.docx"]
+
+
 def test_le_memoire_environnemental_vient_apres_le_memoire_technique():
     """Brest : deux cadres sans numéro, l'environnemental lu en premier."""
     environnement = _cadre_lu(cadre("- les catégories de déchets", "- les filières de recyclage"), "Cadre de mémoire environnemental.docx")

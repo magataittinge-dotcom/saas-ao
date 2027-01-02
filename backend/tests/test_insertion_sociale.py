@@ -80,6 +80,10 @@ def test_une_duree_dite_aussi_en_semaines():
     assert _lu(texte) == {"par_lot": {"lot2": 70, "lot6": 105}}
 
 
+def test_un_stagiaire_que_le_lot_n_a_pas_a_accueillir():
+    assert _lu("18.2 Insertion sociale\nLe titulaire n'est pas tenu d'accueillir un stagiaire pendant 35 heures.") in (None, {})
+
+
 def test_un_stagiaire_hors_de_l_insertion_ne_se_dit_pas():
     assert _lu("Le titulaire accueille un stagiaire de l'école pendant 35 heures.") is None
 
