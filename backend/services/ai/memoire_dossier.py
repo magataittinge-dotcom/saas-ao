@@ -23,7 +23,7 @@ from services.ai.dtu_autorises import LotCible, decouper_articles, lot_cible, ra
 from services.document_tagger import d_un_seul_lot, mots_du_nom
 from services.exigences_du_lot import texte_du_lot
 from services.options_cochees import consigne
-from services.piece_scannee import avis, marque
+from services.piece_scannee import avis, marque, pages_non_lues
 from services.pieces_en_double import sans_les_doubles
 from services.pieces_lues import envoyable
 from services.type_de_piece import texte_public
@@ -199,6 +199,8 @@ def texte_du_dossier(pieces: list, ouvrages: Optional[str] = None, *, lot: Optio
             reste -= len(extrait)
             titre = "ÉTUDE DE SOL" if famille == _SOL else _TITRES.get(piece.type or "autre", (piece.type or "").upper())
             parts.append(f"=== {titre}{marque(piece)} — {piece.file_name} ===\n{extrait}")
+            if pages := pages_non_lues(piece):
+                non_lues.append(f"{piece.file_name}, {pages}")
     if non_lues:
         noms = [*non_lues[:_NOMS_MAX], *([f"et {n} autres"] if (n := len(non_lues) - _NOMS_MAX) > 0 else [])]
         parts.append(_NON_LUES.format("\n".join(f"- {nom}" for nom in noms)))

@@ -9,6 +9,7 @@ from typing import Iterator, List, Optional, Tuple, Union
 from services import cases_dessinees
 from services.journaux import motif
 from services.mots_coupes import recoller
+from services.piece_scannee import en_partie
 from services.pdf_lecture import ERREUR_MOT_DE_PASSE, PdfIllisible, delier, lire_document
 
 from services.garde_archives import controler_archive_office, controler_tableur
@@ -152,10 +153,9 @@ class DocumentProcessor:
     def _do_extract(
         self, content: Source, lower: str, max_pages: Optional[int], on_page=None, on_pages=None
     ) -> Tuple[str, Optional[int], Tuple[int, ...], Optional[str]]:
-        """(texte, pages, numéros des pages illisibles, avertissement d'un tableur)."""
+        """(texte, pages, numéros des pages illisibles, avertissement d'un tableur, ou d'un PDF aux lettres perdues)."""
         if lower.endswith(".pdf"):
-            texte, pages, illisibles = self._extract_pdf(content, max_pages, on_page, on_pages)
-            return texte, pages, illisibles, None
+            return self._extract_pdf(content, max_pages, on_page, on_pages)
         elif lower.endswith(EXTENSIONS_TEXTE):
             return texte_word(content), None, (), None
         elif lower.endswith(".xls"):
@@ -173,7 +173,7 @@ class DocumentProcessor:
 
     def _extract_pdf(
         self, content: Source, max_pages: Optional[int] = None, on_page=None, on_pages=None
-    ) -> Tuple[str, int, Tuple[int, ...]]:
+    ) -> Tuple[str, int, Tuple[int, ...], Optional[str]]:
         """PDFium (services/pdf_lecture) : texte au format de PyMuPDF, page par page."""
         def progression(fait: int, a_lire: int) -> None:
             try:
@@ -188,7 +188,7 @@ class DocumentProcessor:
                 on_pages(lu.pages)   # une entrée par page, vides comprises (numéros exacts)
             except Exception:
                 pass  # le cache de l'ancrage ne casse jamais l'extraction
-        return recoller("\n\n".join(t for t in lu.pages if t)), lu.total, lu.illisibles
+        return recoller("\n\n".join(t for t in lu.pages if t)), lu.total, lu.illisibles, en_partie(len(lu.pages), list(lu.sans_lettres))
 
     def _extract_xls_biff(self, content: Source) -> Tuple[str, Optional[str]]:
         """Vieux format Excel (BIFF, avant 2007) — xlrd (audit risque #1 :

@@ -326,5 +326,5 @@ def test_une_lecture_oubliee_reprend_jusqu_a_la_reconnaissance(client, db_sessio
 @pytest.mark.parametrize("pages, dit", [([4], "page 4"), ([1, 2, 3], "pages 1 à 3"), ([2, 7, 8, 9, 12], "pages 2, 7 à 9 et 12"),
                                         (list(range(1, 40, 2)), "pages 1, 3, 5, 7, 9, 11 et suivantes")])
 def test_les_pages_se_disent_par_plages(pages, dit):
-    assert pieces_numerisees._plages(pages) == dit
-    assert len(f"{RECONNU} (pas de texte reconnu {pieces_numerisees._plages([p * 1000 for p in pages])})") <= 300
+    assert pieces_numerisees.plages(pages) == dit
+    assert len(f"{RECONNU} (pas de texte reconnu {pieces_numerisees.plages([p * 1000 for p in pages])})") <= 300

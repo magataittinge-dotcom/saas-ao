@@ -11,11 +11,10 @@ from typing import NamedTuple, Optional
 
 from models.project import TYPE_CADRE, TYPES_GRILLES_DE_PRIX, TYPES_PIECES_CLES, TYPES_SANS_TEXTE
 from services import extraction_processus, ocr_local, titre_de_piece
-from services.accords import enumerer
 from services.document_processor import SANS_TEXTE
 from services.pdf_lecture import PEU_DE_TEXTE
 from services.pdfium_processus import TravailPdfiumEchoue
-from services.piece_scannee import NUMERISE
+from services.piece_scannee import ILLISIBLE_EN_PARTIE, NUMERISE, en_partie, plages
 from services.tableur_formules import que_des_formules
 
 logger = logging.getLogger(__name__)
@@ -25,10 +24,8 @@ logger = logging.getLogger(__name__)
 TYPES_RECONNUS = (TYPES_PIECES_CLES - TYPES_GRILLES_DE_PRIX) | {TYPE_CADRE, "notice"}
 INCONNU = "autre"
 
-_ILLISIBLE_EN_PARTIE = "Document numérisé en partie : pas de texte à lire "
 _RECONNU = f"{NUMERISE}son texte est reconnu automatiquement, vérifiez-y les dates et les chiffres"
 _EN_PARTIE = f"{NUMERISE}Synorix n'a lu que ses premières pages, qui ne disent pas de quelle pièce il s'agit"
-_PLAGES_CITEES = 6
 
 
 class Lue(NamedTuple):
@@ -102,7 +99,7 @@ def detail(avertissement: str) -> Optional[str]:
     """Ce qui n'a pas été lu de cette pièce, lue par ailleurs ; None : tout l'a été, ou rien."""
     if reconnue(avertissement):
         return avertissement.removeprefix(_RECONNU).strip(" ()") or None
-    return avertissement.partition(" : ")[2] if avertissement.startswith((NUMERISE, _ILLISIBLE_EN_PARTIE)) else None
+    return avertissement.partition(" : ")[2] if avertissement.startswith((NUMERISE, ILLISIBLE_EN_PARTIE)) else None
 
 
 def reconnue(avertissement: Optional[str]) -> bool:
@@ -119,7 +116,7 @@ def a_dire(type_: str, avertissement: str) -> bool:
     """Le client y perd quelque chose. Ni un plan sans texte, ni les calculs d'un tableau de prix vierge : ils attendent ses prix. Ni ceux d'un
     relevé de métrés donné pour information : le reste de la feuille est lu."""
     if type_ in TYPES_SANS_TEXTE:
-        return avertissement != SANS_TEXTE and not avertissement.startswith(_ILLISIBLE_EN_PARTIE) and not que_des_formules(avertissement)
+        return avertissement != SANS_TEXTE and not avertissement.startswith(ILLISIBLE_EN_PARTIE) and not que_des_formules(avertissement)
     return type_ not in TYPES_GRILLES_DE_PRIX or not que_des_formules(avertissement)
 
 
@@ -133,24 +130,10 @@ def _de_garde(numerisees: list[int]) -> list[int]:
 
 def _avertissement(pages: int, numerisees: list[int], reconnues: Optional[ocr_local.Reconnues], type_: str) -> Optional[str]:
     """Rien pour quelques pages en image dans un document qui se lit."""
-    if 4 * len(numerisees) < pages:
-        return None
-    if reconnues is None:
-        return SANS_TEXTE if len(numerisees) == pages else _ILLISIBLE_EN_PARTIE + _plages(numerisees)
+    dit = en_partie(pages, numerisees)
+    if dit is None or reconnues is None:
+        return dit and SANS_TEXTE if len(numerisees) == pages else dit
     muettes = sorted({*numerisees} - {*reconnues.lues} - {*reconnues.blanches})
     if type_ == INCONNU and any(numero > titre_de_piece.PAGES_DE_GARDE for numero in muettes):
         return _EN_PARTIE
-    return f"{_RECONNU} (pas de texte reconnu {_plages(muettes)})" if muettes else _RECONNU
-
-
-def _plages(numeros: list[int]) -> str:
-    """« page 2 », « pages 2, 7 à 9 et 12 »."""
-    plages: list[list[int]] = []
-    for numero in numeros:
-        if plages and numero == plages[-1][1] + 1:
-            plages[-1][1] = numero
-        else:
-            plages.append([numero, numero])
-    dites = [f"{debut} à {fin}" if fin > debut else str(debut) for debut, fin in plages[:_PLAGES_CITEES]]
-    reste = len(plages) - _PLAGES_CITEES
-    return ("page " if len(numeros) == 1 else "pages ") + enumerer([*dites, *(["suivantes"] if reste > 0 else [])])
+    return f"{_RECONNU} (pas de texte reconnu {plages(muettes)})" if muettes else _RECONNU
