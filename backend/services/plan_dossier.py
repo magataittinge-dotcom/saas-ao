@@ -8,8 +8,9 @@ lu pour l'utilisateur."""
 from __future__ import annotations
 
 import logging
+import re
 from collections import defaultdict
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from functools import partial
 from itertools import chain
 from typing import Literal, NamedTuple, Optional
@@ -37,6 +38,7 @@ from services.lots_suivis import nom_du_lot
 from services.notes_remises import EXTRAIT, remplace
 from services.parties_annoncees import MAX_EXTRAIT, listes_du_memoire, parties_des_listes, une_demande
 from services.pieces_recues import pieces_recues
+from services.sans_accents import sans_accents
 from services.version_de_piece import recentes_d_abord
 
 logger = logging.getLogger(__name__)
@@ -60,14 +62,27 @@ def en_word(nom: Optional[str]) -> bool:
     return (nom or "").lower().endswith((".docx", ".doc", ".odt", ".rtf"))
 
 
+_DU_MEMOIRE = re.compile(r"memoire|technique|(?<![a-z])c[rm]t(?![a-z])")
+
+
+def est_a_cote(piece: ProjectDocument, cadres: Iterable[ProjectDocument]) -> bool:
+    """« Cadre de réponse - Action d'insertion - Lot 10.docx », quand tous les lots ont « Cadre de réponse du mémoire technique.docx » : une
+    note de plus pour ce lot, pas son mémoire."""
+    def du_memoire(d) -> bool:
+        return bool(_DU_MEMOIRE.search(sans_accents(d.file_name or "").lower()))
+    return not est_commune(piece.related_lots) and not du_memoire(piece) and any(
+        est_commune(c.related_lots) and du_memoire(c) and not est_tableur(c.file_name) for c in cadres)
+
+
 def _cadres(retenus: list[ProjectDocument]) -> list[ProjectDocument]:
-    """Les cadres de mémoire parmi les pièces d'un lot : le sien avant celui de tous les lots ; de chacun, le Word avant son PDF."""
-    return sorted((d for d in retenus if d.type == TYPE_CADRE), key=lambda d: (est_commune(d.related_lots), not en_word(d.file_name)))
+    """Les cadres de mémoire parmi les pièces d'un lot : le sien avant celui de tous les lots, s'il n'est pas à côté ; de chacun, le Word avant son PDF."""
+    cadres = [d for d in retenus if d.type == TYPE_CADRE]
+    return sorted(cadres, key=lambda d: (est_a_cote(d, cadres), est_commune(d.related_lots), not en_word(d.file_name)))
 
 
-def groupe_du_cadre(piece: ProjectDocument) -> tuple[bool, bool]:
-    """Les cadres d'un même groupe se complètent : ceux du lot, ou de tous les lots ; un tableur se remet à côté du mémoire."""
-    return est_commune(piece.related_lots), est_tableur(piece.file_name)
+def groupe_du_cadre(piece: ProjectDocument, cadres: Iterable[ProjectDocument] = ()) -> tuple[bool, bool]:
+    """Les cadres d'un même groupe se complètent : ceux du lot, ou de tous les lots avec ceux que le lot a à côté ; un tableur se remet à côté du mémoire."""
+    return est_commune(piece.related_lots) or est_a_cote(piece, cadres), est_tableur(piece.file_name)
 
 
 def cadres_du_lot(db: Session, project, lot: str) -> list[ProjectDocument]:
@@ -91,8 +106,11 @@ def _textes(db: Session, project, lot: str, exigences: list) -> tuple[list[dict]
     par_id = dict(db.query(ProjectDocument.id, ProjectDocument.extracted_text)
                   .filter(ProjectDocument.id.in_([d.id for d in retenus])).all()) if retenus else {}
 
+    joints = [d for d in retenus if d.type == TYPE_CADRE]
+
     def lus(pieces, origine: str = "champ", **plus) -> list[dict]:
-        return [{"texte": texte_du_lot(par_id[d.id], lot, project.lots_detectes), "source": {"type": origine, "document": d.file_name, "page": None}, "groupe": groupe_du_cadre(d), **plus}
+        return [{"texte": texte_du_lot(par_id[d.id], lot, project.lots_detectes), "source": {"type": origine, "document": d.file_name, "page": None}, "groupe": groupe_du_cadre(d, joints),
+                 "a_cote": est_a_cote(d, joints), **plus}
                 for d in pieces if par_id.get(d.id)]
 
     du_contrat = {d.file_name for d in docs if d.type in (*_PIECES_TECHNIQUES, "ccap")}

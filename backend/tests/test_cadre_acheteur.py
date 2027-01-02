@@ -8,6 +8,7 @@ import zipfile
 import pytest
 from docx import Document
 from docx.enum.text import WD_BREAK
+from docx.shared import Cm
 
 from database import engine
 from models.checklist_item import ChecklistItem
@@ -16,7 +17,7 @@ from models.memoire import MemoireTechnique
 from models.memoire_config import MemoireConfig
 from models.organization import Organization
 from models.project import Project, ProjectDocument
-from services import cadre_acheteur, export_donnees, file_storage
+from services import cadre_acheteur, export_donnees, file_storage, plan_dossier
 from services.document_processor import texte_docx
 from services.libreoffice_isole import PdfConversionError, convertir_en_docx, soffice_available
 from services.parties_annoncees import listes_du_memoire, parties_des_listes
@@ -283,6 +284,39 @@ def test_sans_numero_le_memoire_technique_se_lit_avant_l_environnemental(ao, db_
         ao(nom, octets, texte=texte_docx(io.BytesIO(octets)))
     suivi = cadre_acheteur.du_memoire(db_session, db_session.get(Project, PID), db_session.get(MemoireTechnique, MID))
     assert [f.nom for f in suivi.fichiers] == ["Cadre de mémoire TECHNIQUE.docx", "Cadre de mémoire ENVIRONNEMENTAL.docx"]
+
+
+def test_le_cadre_d_une_action_propre_au_lot_complete_celui_du_memoire(ao, db_session, client):
+    """Martigné : « Cadre de réponse - Action d'insertion - Lot 10 », trois questions, passait devant le cadre du mémoire technique, et les dix
+    sous-critères notés restaient sans réponse."""
+    projet = db_session.get(Project, PID)
+    projet.lots_detectes, projet.selected_lot = [{"id": "lot3", "numero": "3", "nom": "Charpente"}, {"id": "lot10", "numero": "10", "nom": "Électricité"}], "lot10"
+    db_session.get(MemoireTechnique, MID).lot = "lot10"
+    grille = cadre("CADRE DE RÉPONSE DU MÉMOIRE TECHNIQUE", [("ARTICLE", "CRITÈRES", "POINTS DÉVELOPPÉS PAR LE CANDIDAT", "POINTS"),
+                                                             ("2. TECHNIQUE", "2.1. Méthodologie¶Notation : 6", "", "6"), ("", "2.2. Moyens humains¶Notation : 6", "", "6")],
+                   preparer=lambda doc: [setattr(c, "width", Cm(l)) for c, l in zip(doc.tables[0].columns, (3, 5, 8, 1.5))])
+    action = cadre("ACTION D'INSERTION", "1. Accueil du stagiaire", "2. Partenaires de l'emploi", "3. Suivi de l'immersion")
+    for nom, octets, lots in (("Action d'insertion - Lot 10.docx", action, ["10"]), ("Cadre de réponse du mémoire technique.docx", grille, ["all"])):
+        ao(nom, octets, texte=texte_docx(io.BytesIO(octets)), related_lots=lots)
+    suivi = cadre_acheteur.du_memoire(db_session, projet, db_session.get(MemoireTechnique, MID))
+    assert [f.nom for f in suivi.fichiers] == ["Cadre de réponse du mémoire technique.docx", "Action d'insertion - Lot 10.docx"]
+    chapitres = [p["chapitre"]["titre"] for p in client.get(f"{URL}/plan-memoire").json()["parties"] if p.get("chapitre")]
+    assert list(dict.fromkeys(chapitres)) == ["Méthodologie", "Moyens humains", "Accueil du stagiaire", "Partenaires de l'emploi", "Suivi de l'immersion"]
+    listes = listes_du_memoire([{"texte": texte_docx(io.BytesIO(o)), "source": {}, "cadre": True} for o in (grille, action)])
+    db_session.get(MemoireTechnique, MID).content_json = memoire_pour(*listes)
+    db_session.commit()
+    rempli, _ = _fichiers(client.get(f"{URL}/export/docx").content).values()
+    (methode, points), (humains, _) = [l[2:] for l in lu(rempli) if isinstance(l, list)][1:]
+    assert (methode, points) == ("Réponse à Méthodologie.", "6") and "Réponse à Effectifs dédiés au chantier." in humains
+
+
+@pytest.mark.parametrize("nom_du_lot,attendu", [("Cadre de mémoire - Lot 10.docx", "Cadre de mémoire - Lot 10.docx"), ("CMT-Lot 10.docx", "CMT-Lot 10.docx"),
+                                                ("Cadre de réponse - Lot 10.docx", "Cadre du mémoire technique.docx")])
+def test_le_cadre_de_memoire_du_lot_passe_toujours_avant_celui_de_tous(nom_du_lot, attendu):
+    pieces = [ProjectDocument(id=n, type="cadre_reponse", file_name=n, related_lots=lots) for n, lots in
+              (("Cadre du mémoire technique.docx", ["all"]), (nom_du_lot, ["10"]))]
+    assert plan_dossier._cadres(pieces)[0].file_name == attendu
+    assert plan_dossier._cadres(pieces[1:])[0].file_name == nom_du_lot
 
 
 def test_un_renvoi_d_un_cadre_a_l_autre_nomme_le_fichier(client, deux_cadres, db_session):

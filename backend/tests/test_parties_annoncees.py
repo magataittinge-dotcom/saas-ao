@@ -165,6 +165,37 @@ def test_ce_que_l_acheteur_attend_dans_la_case_d_a_cote():
         ("Démarche de développement durable", "Gestion des déchets.", "3. Démarche de développement durable (5 %)")]
 
 
+GRILLE = [("ARTICLE", "CRITERES", "POINTS DEVELOPPES PAR LE CANDIDAT", "POINTS"),
+          ("2. VALEUR TECHNIQUE (/30) Documents de référence : mémoire.", "2.1. Principes d’intervention Notation : très bien : 6 ; non : 0", "", "6"),
+          ("", "2.2. Moyens humains Moyens humains adaptés au projet Notation : oui : 6 ; non : 0", "", "6"),
+          ("", "2.3. Sécurité du chantier : prévention Mesures de prévention propres au lot", "", "2"),
+          ("", "2.4. Sécurité du chantier : CSPS Coordination avec le CSPS", "", "2"),
+          ("3. VALEUR ENVIRONNEMENTALE (/10)", "3.1. PASSIF Note motivation (1 A4 maximum) : compétences", "", "6")]
+
+
+def _grille(rangees) -> str:
+    return "CADRE DE REPONSE DU MEMOIRE TECHNIQUE\nLot : ……\n" + "\n".join("\t".join(c for c in r if c) for r in rangees) + "\n"
+
+
+def test_une_grille_dont_une_colonne_attend_le_candidat_fait_un_chapitre_par_rangee():
+    """Martigné : quatre colonnes, la réponse entre le sous-critère et ses points. Rien n'y était lu, et le mémoire suivait un autre cadre."""
+    parties = _listes(_grille(GRILLE), cadre=True)[0]["parties"]
+    assert [(p["numero"], p["libelle"]) for p in parties] == [
+        ("2.1", "Principes d’intervention"), ("2.2", "Moyens humains"), ("2.3", "Sécurité du chantier : prévention"), ("2.4", "Sécurité du chantier : CSPS"), ("3.1", "Passif")]
+    assert parties[1]["details"] == "Moyens humains adaptés au projet Notation : oui : 6 ; non : 0" and "(1 A4 maximum)" in parties[4]["details"]
+
+
+@pytest.mark.parametrize("rangees", [
+    [("ARTICLE", "CRITERES", "NOTATION", "POINTS"), *GRILLE[1:]],                                   # aucune colonne pour le candidat
+    [GRILLE[0], *((a, b, "Réponse de l'entreprise", d) for a, b, _, d in GRILLE[1:])],             # déjà écrite
+    GRILLE[:2],                                                                                      # une seule rangée
+    [GRILLE[0], *((a, b.replace("2.", "- "), c, d) for a, b, c, d in GRILLE[1:5])],                # sans numéro, on ne sait pas où commence la case
+])
+def test_une_grille_qui_n_attend_rien_ne_donne_pas_de_chapitre(rangees):
+    t = Texte(_grille(rangees))
+    assert pa._rangees_notees(t, list(t.lignes(0, len(t.brut)))) == []
+
+
 def test_une_reponse_sans_titre_note_laisse_la_lecture_habituelle():
     """Une des réponses n'a pas de titre à elle : on ne sait pas ce qu'elle attend, la règle se tait."""
     sans = REPONSES_ANNONCEES.replace("3. Démarche environnementale (5 %)", "3. Démarche environnementale")

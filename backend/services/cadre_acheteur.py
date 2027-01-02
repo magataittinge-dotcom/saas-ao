@@ -24,7 +24,7 @@ from services.longueur_redaction import Compter, au_plus_court
 from services.lots_suivis import cle_du_lot, variables_du_memoire
 from services.parties_annoncees import listes_du_memoire
 from services.plan_chapitres import cadres_reunis
-from services.plan_dossier import cadres_du_lot, en_word, groupe_du_cadre
+from services.plan_dossier import cadres_du_lot, en_word, est_a_cote, groupe_du_cadre
 from services.raison_sociale import nom_entreprise_effectif
 from services.renvois_memoire import numeros_de
 from services.structure_memoire import chapitre_de, chapitres_du_memoire, parties_suivies
@@ -140,7 +140,7 @@ def _du_lot(db: Session, project, lot: str, variables: Optional[dict]) -> Option
     if not pieces:
         return None
     listes = [(p, *listes_du_memoire([{"texte": p.extracted_text, "source": {"document": p.file_name}, "cadre": True,
-                                                "groupe": groupe_du_cadre(p)}])) for p in pieces]
+                                                "groupe": groupe_du_cadre(p, pieces), "a_cote": est_a_cote(p, pieces)}])) for p in pieces]
     lues = {id(l[1]): l[0] for l in listes if len(l) > 1}
     suivis = cadres_reunis(l[1] for l in listes if len(l) > 1)
     fichiers = [(lues[id(liste)], liste["parties"]) for liste in suivis] or [(pieces[0], [])]
