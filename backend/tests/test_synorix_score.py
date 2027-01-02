@@ -314,6 +314,7 @@ def test_un_certificat_sans_intitule_ne_nomme_rien(nom):
 
 
 @pytest.mark.parametrize("texte", ["Solins en plomb doux, conformes à la certification du fabricant.", "Éliminer les déchets de plomb dans une filière habilitée.",
-                                   "Attestation de compétence du soudeur ; plomb fourni par l'entreprise."])
+                                   "Attestation de compétence du soudeur ; plomb fourni par l'entreprise.",
+                                   "Qualification du couvreur pour les ouvrages en plomb doux."])
 def test_le_plomb_d_un_ouvrage_ne_demande_aucune_competence(texte):
     assert "plomb" not in _comp(_build(reqs=[_Req(texte)], vault=[_VaultDoc("urssaf")]), "qualifications")["explication"].lower()

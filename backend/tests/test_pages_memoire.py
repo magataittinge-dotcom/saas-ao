@@ -115,13 +115,14 @@ LONG_TITRE = "### Contrôles, réception et levée des réserves sur chaque faç
     ("implantation", "Un mot.\n\n" * 13 + "- un\n" * 5 + UN_TITRE, 2),       # … ou plus, à un point près
     ("references", "Un mot.\n\n" * 5 + "- un\n" * 11 + UN_TITRE, 1),         # de même pour le tableau des références
     ("references", "Un mot.\n\n" * 9 + "- un\n" * 10, 2),
+    ("references", "Un mot.\n\n" * 4 + "- un\n" * 13 + UN_TITRE, 2),         # la ligne vide sous le tableau pousse le titre
     ("effectifs", LONG_TITRE * 12, 2),                                       # en gras, ce titre passe à la ligne
     ("effectifs", "Un mot.\n\n" * 32 + "- un\n" * 45, 2),                    # la dernière ligne de la première page y reste…
     ("effectifs", "Un mot.\n\n" * 31 + "Nos engagements :\n\n" + "- un\n" * 45, 3),     # … sauf si elle annonce la liste
     ("effectifs", "Un mot.\n\n" * 31 + "**Déposes (art. 1.1).**\n\n" + "- un\n" * 45, 3),
     ("effectifs", "**Lessivage**\n\nUn mot.\n\n" * 15, 1),                   # une ligne en gras s'écarte de ce qui la précède
     ("effectifs", "**Lessivage**\n\nUn mot.\n\n" * 15 + "Un mot.", 2),
-], ids=["carte-au-bord", "carte-trop-basse", "references-au-bord", "references-trop-basses", "titres-en-gras", "texte-et-liste",
+], ids=["carte-au-bord", "carte-trop-basse", "references-au-bord", "references-trop-basses", "references-et-leur-titre", "titres-en-gras", "texte-et-liste",
         "annonce-et-liste", "ligne-en-gras-et-liste", "intertitres-au-bord", "intertitres-de-trop"])
 def test_au_bord_d_une_page(cle, texte, pages):
     """Un point de plus ou de moins change le compte : relevé dans les PDF."""

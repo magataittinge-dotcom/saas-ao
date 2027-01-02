@@ -955,17 +955,19 @@ CCTP_ET_SA_LISTE = ("14. Mémoire technique\nL'entreprise joindra un mémoire te
                     "- la compréhension du projet et des contraintes d'exécution ;\n- l'organisation générale du chantier ;\n- les moyens humains affectés à l'opération.\n")
 
 
-@pytest.mark.parametrize("resume, extrait, attendus", [
-    ("compréhension du projet, organisation du chantier, moyens humains", "Le mémoire technique devra notamment préciser :",
+@pytest.mark.parametrize("piece, resume, extrait, attendus", [
+    ("CCTP.pdf", "compréhension du projet, organisation du chantier, moyens humains", "Le mémoire technique devra notamment préciser :",
      ["La compréhension du projet et des contraintes d'exécution", "L'organisation générale du chantier", "Les moyens humains affectés à l'opération"]),
+    # le règlement écrit la même phrase, devant une autre liste
+    ("RC.pdf", "références de chantiers, planning détaillé, gestion des déchets", "Le mémoire technique devra notamment préciser :", 6),
     # l'IA en a lu davantage que la pièce n'en donne ici : sa liste reste
-    ("compréhension du projet, organisation du chantier, moyens humains, références de chantiers", "Le mémoire technique devra notamment préciser :", 7),
+    ("CCTP.pdf", "compréhension du projet, organisation du chantier, moyens humains, références de chantiers", "Le mémoire technique devra notamment préciser :", 7),
     # elle cite une autre phrase
-    ("références de chantiers, planning détaillé, gestion des déchets", "Le mémoire technique comprendra aussi trois volets :", 6)])
-def test_la_liste_que_l_ia_resume_n_est_pas_demandee_deux_fois(resume, extrait, attendus):
+    ("CCTP.pdf", "références de chantiers, planning détaillé, gestion des déchets", "Le mémoire technique comprendra aussi trois volets :", 6)])
+def test_la_liste_que_l_ia_resume_n_est_pas_demandee_deux_fois(piece, resume, extrait, attendus):
     """Le plan avait deux chapitres « Compréhension du projet », l'un des mots de l'IA, l'autre de ceux de l'acheteur."""
     listes = pa.listes_du_memoire([
-        {"texte": f"Le mémoire technique doit préciser : {resume}.", "source": {"type": "exigence", "id": "e1", "document": "CCTP.pdf", "page": 10, "extrait": extrait}},
+        {"texte": f"Le mémoire technique doit préciser : {resume}.", "source": {"type": "exigence", "id": "e1", "document": piece, "page": 10, "extrait": extrait}},
         {"texte": CCTP_ET_SA_LISTE, "plan": False, "source": {"type": "champ", "document": "CCTP.pdf", "page": None}}])
     libelles = [p["libelle"] for liste in listes for p in liste["parties"]]
     assert (libelles if isinstance(attendus, list) else len(libelles)) == attendus
