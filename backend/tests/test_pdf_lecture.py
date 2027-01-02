@@ -36,6 +36,7 @@ from tests.pdf_fabrique import (
     ("ligne 1\r\nligne 2\r\n", "ligne 1\nligne 2\n"),
     ("ligne 1\rligne 2", "ligne 1\nligne 2\n"),
     ("dernière ligne", "dernière ligne\n"),                           # « \n » final, comme PyMuPDF
+    ("Sécurité, ÉGLISE".replace("é", "e\u0301").replace("É", "E\u0301"), "Sécurité, ÉGLISE\n"),      # les accents d'un Mac, en deux signes
     ("", ""),                                                          # page vide
 ])
 def test_normalisation_vers_la_forme_pymupdf(brut, attendu):

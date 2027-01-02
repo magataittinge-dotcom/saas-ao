@@ -23,12 +23,13 @@ from pathlib import PurePath
 from typing import Collection, Iterable, Optional
 
 from models.project import TYPE_CCP, TYPE_REUNIES
-from services import allotissement, remise, validite_offres, visite
+from services import allotissement, remise, validite_offres, variantes_permises, visite
 from services.accords import jour_en_lettres
 from services.lots_cites import intitule
 from services.options_cochees import consigne
 from services.piece_scannee import MARQUE, avis
 from services.texte_libre import abreger
+from services.version_de_piece import recentes_d_abord
 
 logger = logging.getLogger(__name__)
 
@@ -262,6 +263,7 @@ def fusionner(*listes: Iterable[dict], maximum: int = MAX_POINTS) -> list[dict]:
 
 _SUR_LOTS = re.compile(r"\ballot(?:i|issement)\w*")
 _SUR_VISITE = re.compile(r"\bvisites?\b")
+_SUR_VARIANTES = re.compile(r"\bvariantes?\b")
 _SUR_REMISE = re.compile(r"\b(?:date|jour|heure)s?\b[^?]{0,60}\b(?:remise|reception|depot) des (?:offres|plis)")
 _VISITE_AU_REGLEMENT = {
     "conseillée": "Le règlement conseille la visite du site",
@@ -272,7 +274,7 @@ _VISITE_AU_REGLEMENT = {
 
 def du_texte(pieces: Collection, lots: Collection[str] = ()) -> list[dict]:
     """Ce que le texte des pièces dit à lui seul, et que l'acheteur seul peut trancher : elles ne s'accordent pas. `lots` : ceux qu'on lit."""
-    return _de_la_remise(pieces) + _des_lots(pieces) + _de_la_visite(pieces, lots) + _de_la_validite(pieces)
+    return _de_la_remise(pieces) + _des_lots(pieces) + _de_la_visite(pieces, lots) + _de_la_validite(pieces) + _des_variantes(pieces)
 
 
 def _de_la_remise(pieces: Collection) -> list[dict]:
@@ -307,6 +309,18 @@ def _des_lots(pieces: Collection) -> list[dict]:
                     "pourriez-vous confirmer qu'une offre peut porter sur un seul lot ?",
         "pourquoi": "Sans lots, l'offre devrait porter sur l'ensemble des travaux.",
         "source_document": sans.source["document"], "source_page": None, "extrait": sans.source["excerpt"],
+    }]
+
+
+def _des_variantes(pieces: Collection) -> list[dict]:
+    """« Variante : Sans » dans un tableau, « les variantes sont autorisées » dans un article : une variante refusée rend l'offre irrégulière."""
+    champ, source = variantes_permises.du_dossier(recentes_d_abord(pieces))
+    if not (dits := (champ or {}).get("contredit")):
+        return []
+    return [{
+        "question": f"Le règlement écrit « {dits[0].rstrip(' .')} », puis « {dits[1].rstrip(' .')} » : pourriez-vous préciser si les variantes sont autorisées ?",
+        "pourquoi": "Une variante remise alors qu'elles sont interdites peut faire écarter l'offre.",
+        "source_document": source["document"], "source_page": None, "extrait": source["excerpt"],
     }]
 
 
@@ -367,7 +381,7 @@ def sans_reponse_ecrite(points: list[dict], preparation: Optional[str]) -> list[
 
 def precedes(points: list[dict], par_le_texte: list[dict]) -> list[dict]:
     """Les points du modèle, après ceux de `du_texte` ; le sien sur le même sujet s'efface."""
-    dits = [sujet for sujet in (_SUR_REMISE, _SUR_LOTS, _SUR_VISITE, _SUR_VALIDITE) if any(sujet.search(_plie(p["question"])) for p in par_le_texte)]
+    dits = [sujet for sujet in (_SUR_REMISE, _SUR_LOTS, _SUR_VISITE, _SUR_VALIDITE, _SUR_VARIANTES) if any(sujet.search(_plie(p["question"])) for p in par_le_texte)]
     return fusionner(par_le_texte, [p for p in points if not any(sujet.search(_plie(p["question"])) for sujet in dits)]) if par_le_texte else points
 
 

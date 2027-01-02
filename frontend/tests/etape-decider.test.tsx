@@ -95,6 +95,8 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.deepEqual(variantes(true, ['Structures de chaussée', 'Bordures']), ['Les variantes sont autorisées pour ce lot\u00a0: Structures de chaussée, Bordures.'])
   const [ailleurs] = pointsAVerifier({ variantes: { value: { autorisees: null, sur: [], pour: ['1', '3'] }, source: null } }, { variantes_autorisees: true }, [])
   assert.deepEqual([ailleurs.valeur, ailleurs.precision], ['Le règlement n’en parle que pour les lots 1 et 3.', 'Avant d’en proposer une pour ce lot, demandez à l’acheteur s’il l’accepte.'])
+  const [contredit] = pointsAVerifier({ variantes: { value: { autorisees: null, sur: [], contredit: ['Variante Sans', 'Les variantes sont autorisées.'] }, source: null } }, { variantes_autorisees: false }, [])
+  assert.deepEqual([contredit.valeur, contredit.precision], ['Le règlement dit les deux\u00a0: «\u00a0Variante Sans\u00a0» et «\u00a0Les variantes sont autorisées.\u00a0»', 'Avant d’en proposer une, demandez à l’acheteur s’il les accepte.'])
   const duTableau = pointsAVerifier({ variantes: { value: { autorisees: true, sur: [], condition: 'Une seule variante par candidat.', base: true }, source: null } }, {}, [])[0]
   assert.deepEqual([duTableau.valeur, duTableau.precision], ['Les variantes sont autorisées pour ce lot.', 'Une seule variante par candidat. L’offre de base reste obligatoire.'])
   const negociation = (value: NonNullable<ChampNegociation['value']>) => pointsAVerifier({ negociation: { value, source: null } }, {}, []).map((p) => [p.libelle, p.valeur, p.precision])[0]

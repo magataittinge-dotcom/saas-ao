@@ -129,3 +129,32 @@ def test_l_ecran_recoit_ce_qui_vaut_pour_le_lot_ouvert(db_session, test_org, lot
     db_session.add(ProjectDocument(id="rc-var", project_id=projet.id, type="rc", file_url="x", file_name="RC.pdf", extracted_text=PAR_LOT))
     db_session.commit()
     assert _champs_critiques_lus(db_session, projet)["variantes"]["value"] == value
+
+
+LES_DEUX = ("Prix Prix global forfaitaire\nVariante Sans\nPSE Sans\n3. CARACTERISTIQUES DE LA CONSULTATION :\n1. Procédure : adaptée.\n3. Variantes :\n"
+            "Les variantes sont autorisées, sans obligation de répondre à la solution de base. Les conditions générales ne changent pas.\n")
+
+
+def test_un_reglement_qui_les_refuse_puis_les_permet():
+    """L'écran disait « pas autorisées », et la question n'était pas posée."""
+    from services import points_eclaircir as pe
+    champ, source = vp.du_dossier([_piece(LES_DEUX)])
+    dits = ["Variante Sans", "Les variantes sont autorisées, sans obligation de répondre à la solution de base."]
+    assert champ == {"contredit": dits} and source["document"] == "RC.pdf" and "variantes sont autorisées" in source["excerpt"]
+    assert vp.du_lot({"value": champ, "source": source}, "lot2") == {"value": {"autorisees": None, "sur": [], "contredit": dits}, "source": source}
+    [question] = pe.normaliser(pe.du_texte([_piece(LES_DEUX)]))
+    assert "« Variante Sans », puis « Les variantes sont autorisées, sans" in question["question"] and question["question"].endswith("si les variantes sont autorisées ?")
+    assert pe.precedes([{"question": "Les variantes sont-elles admises ?", "pourquoi": "", "extrait": "x"}], [question]) == [question]
+
+
+@pytest.mark.parametrize("refus", ["Les variantes ne sont pas autorisées.", "Aucune variante n’est admise.", "Les variantes libres sont interdites.", "Variantes : non autorisées"])
+def test_les_mots_du_refus(refus):
+    assert vp.du_dossier([_piece(LES_DEUX.replace("forfaitaire\nVariante Sans", f"forfaitaire.\n{refus}"))])[0]["contredit"][0] == refus
+
+
+@pytest.mark.parametrize("texte", [
+    LES_DEUX.replace("Variante Sans", "Variante Avec"), LES_DEUX.replace("Variante Sans", "Variante exigée : Sans"), LES_DEUX.replace("sont autorisées", "ne sont pas autorisées"),
+    LES_DEUX.replace("sont autorisées, sans", "sont autorisées uniquement pour les ouvrages en bois, sans"), LES_DEUX.replace("Les variantes sont", "Les options sont"),
+    "Les variantes ne sont pas autorisées.\nVariantes : Non\n", "Les variantes sont autorisées.\nAucune variante ne peut modifier le délai.\n"])
+def test_un_reglement_d_accord_avec_lui_meme(texte):
+    assert vp.du_dossier([_piece(texte)]) == (None, None)

@@ -33,6 +33,13 @@ _RANGEE = re.compile(r"\s*(?:[Ll]ot\s+)?(?:[Nn]° ?)?(\d{1,2}[a-zA-Z]?)\s+(?=[A-
 _APRES_LE_TABLEAU = re.compile(r"\s*(?:$|(?:article\s+)?\d+(?:\.\d+)+\s|article\s+\d|(?:la reponse|l.offre|une offre|les candidats|le candidat|toute?s? )\b)")
 _BASE = re.compile(r"\b(?:reponse a la |offre de base|solution de base)[^.\n]{0,60}\bobligatoire\b")
 _CONDITION = 320
+# Le règlement qui dit les deux : « Variante Sans » dans un tableau, « Les variantes sont autorisées » dans un article
+_SANS = re.compile(r"\W*variantes?(?: libres?| facultatives?)?\s*:?\s*(?:sans(?: objet)?|non|neant|interdites?|non autorisees?)\W*")
+_PERMISES = re.compile(r"\bvariantes?\b[^.;:]{0,40}\b(?:sont|seront|est|sera) (?:\w+ )?(?:autorise|admise|accepte|permise)e?s?\b")
+_INTERDITES = re.compile(r"\bvariantes?\b[^.;:]{0,30}\b(?:(?:ne|n.) ?(?:sont|seront|est|sera) pas (?:autorise|admise|accepte|permise)|interdites?\b|proscrites?\b|exclues?\b|refusees?\b)|"
+                         r"\baucune variante (?:n.est|ne sera|ne peut etre) (?:autorise|admise|accepte|permise)")
+_TITRE = re.compile(r"^(?:\d+(?:\.\d+)*[.)]?\s*)?variantes?\s*:\s*", re.IGNORECASE)
+_EXTRAIT = 200
 
 
 def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
@@ -66,7 +73,30 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
             source = source or {"document": piece.file_name, "page": None, "excerpt": phrase}
         if lots := {lot: lu for lot, lu in lots.items() if lot not in contredits}:
             return {"lots": lots}, source
+        if not lots and (dits := _contredites(t)):
+            return {"contredit": dits}, {"document": piece.file_name, "page": None, "excerpt": dits[1]}
     return None, None
+
+
+def _contredites(t: Texte) -> Optional[list[str]]:
+    """« Variante : Sans », au tableau de la première page, puis « Les variantes sont autorisées » à l'article 3 : (le refus, la permission), dans
+    les mots du règlement. Une phrase qui parle d'un lot, d'une exception ou des deux à la fois n'en dit rien."""
+    refus = permission = None
+    for m in islice(_VARIANTE.finditer(t.plie), _REGARDEES):
+        debut, fin = t.plie.rfind("\n", 0, m.start()) + 1, t.plie.find("\n", m.end())
+        ligne = slice(debut, min(fin if fin >= 0 else len(t.plie), debut + _EXTRAIT))
+        if _SANS.fullmatch(t.plie[ligne]):
+            refus = refus or " ".join(t.brut[ligne].split())
+            continue
+        phrase, _ = phrase_entiere(t, m.start(), m.end())
+        dite = fond(phrase)
+        if _EXCEPTION.search(dite) or lots_ecrits(phrase):
+            continue
+        if _PERMISES.search(dite) and not (_REFUSEE.search(dite) or _NIEE.search(dite)):
+            permission = permission or _TITRE.sub("", phrase)
+        elif _INTERDITES.search(dite):
+            refus = refus or _TITRE.sub("", phrase)
+    return [abreger(refus, _EXTRAIT), abreger(permission, _EXTRAIT)] if refus and permission else None
 
 
 def _reservee(phrase: str) -> Optional[tuple[list[str], str]]:
@@ -119,6 +149,8 @@ def du_lot(champ: Optional[dict], lot: Optional[str]) -> dict:
     autorisées », sans un mot des autres : ni oui ni non, et les lots dont il parle (`pour`)."""
     valeur = (champ or {}).get("value") or {}
     lots = valeur.get("lots") or {}
+    if champ and valeur.get("contredit"):
+        return {**champ, "value": {"autorisees": None, "sur": [], "contredit": valeur["contredit"]}}
     if champ and lot and lot not in lots and valeur.get("autres") is False:
         return {**champ, "value": {"autorisees": False, "sur": []}}
     if champ and lot and lots and lot not in lots and all(dit.get("autorisees") for dit in lots.values()):
