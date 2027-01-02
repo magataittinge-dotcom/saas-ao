@@ -183,6 +183,12 @@ def test_du_ccap_seule_l_execution_guide_le_choix():
     assert "L'attestation d'assurance" in texte, "mieux que son sommaire"
 
 
+def test_le_cadre_de_l_acheteur_arrive_jusqu_a_sa_derniere_case():
+    """Vu : quatorze mille signes de cases et de résultats attendus ; coupé à huit mille, les derniers chapitres n'étaient plus dans l'appel."""
+    cases = "".join(f"Case {i:03} : - Résultat attendu de la case, tel que le jury le note.\n" for i in range(220))
+    assert len(cases) > 14_000 and "Case 219 :" in _lire([_piece("Cadre.docx", "cadre_reponse", cases)])
+
+
 def test_le_reglement_arrive_sans_l_article_d_un_autre_lot():
     rc = _piece("RC.pdf", "rc", "7.2 Mémoire\nDécrire les moyens.\n7.3 Mémoire du lot 01\nDécrire la base de vie.\n7.4 Validité\nCent vingt jours.")
     lu = _lire([rc])
@@ -204,7 +210,7 @@ def test_un_enorme_dossier_reste_borne_et_personne_n_y_perd_sa_place():
             "cadre_reponse": "Cadre {}.docx", "acte_engagement_template": "AE {}.pdf", "dt": "DT {}.pdf"}
     pieces = [_piece(nom.format(i), type_, f"{type_} {i}\n{enorme}") for type_, nom in noms.items() for i in range(4)]
     texte = _lire(pieces, ouvrages=enorme)
-    assert 400_000 < len(texte) < 460_000
+    assert 400_000 < len(texte) < 485_000
     familles = {titre.split(" — ")[0] for titre in _titres(texte)}
     assert familles >= {"ADDITIF DE L'ACHETEUR", "CADRE DE MÉMOIRE DE L'ACHETEUR", "CCTP", "RÈGLEMENT DE LA CONSULTATION", "PLANNING DE L'ACHETEUR",
                         "ÉTUDE DE SOL", "NOTICE", "ACTE D'ENGAGEMENT", "CCAP", "DOCUMENT", "TEXTE RELEVÉ SUR UN PLAN, SANS LE DESSIN"}

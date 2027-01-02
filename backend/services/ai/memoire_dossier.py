@@ -35,10 +35,10 @@ class _Part(NamedTuple):
     en_tout: int
 
 
-# Dans l'ordre où la rédaction les lit. Un énorme dossier s'arrête à 460 000 signes, un petit part entier.
+# Dans l'ordre où la rédaction les lit. Un énorme dossier s'arrête à 485 000 signes, un petit part entier.
 _CADRE, _TECHNIQUE, _REGLEMENT, _OUVRAGES, _PLANNING, _SOL, _RAPPORTS, _ENGAGEMENT, _CCAP, _AUTRES, _PLANS = range(11)
 _PARTS = {
-    _CADRE: _Part(8_000, 16_000),
+    _CADRE: _Part(20_000, 40_000),           # ce que l'acheteur attend case par case (vu : 14 000 signes) ; coupé, ses derniers chapitres n'y étaient plus
     _TECHNIQUE: _Part(140_000, 180_000),
     _REGLEMENT: _Part(40_000, 40_000),
     _OUVRAGES: _Part(15_000, 15_000),

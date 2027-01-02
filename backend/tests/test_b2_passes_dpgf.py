@@ -496,8 +496,8 @@ def test_memoire_sans_tableur_brut_ni_piece_de_l_entreprise():
     assert positions == sorted(positions)   # cadre de mémoire, CCTP, RC, ouvrages, AE, puis le reste
     assert "=== CADRE DE MÉMOIRE DE L'ACHETEUR — Cadre.docx ===\nCADRE-ACHETEUR" in texte
     # un cadre très long ne prend pas la place du CCTP
-    long = texte_du_dossier([_Doc("cadre_reponse", "Cadre.docx", "c" * 9_000), _Doc("cctp", "CCTP.pdf", "t" * 120_000)])
-    assert (long.count("c" * 8_000), long.count("c" * 8_001)) == (1, 0) and "t" * 120_000 in long
+    long = texte_du_dossier([_Doc("cadre_reponse", "Cadre.docx", "c" * 21_000), _Doc("cctp", "CCTP.pdf", "t" * 120_000)])
+    assert (long.count("c" * 20_000), long.count("c" * 20_001)) == (1, 0) and "t" * 120_000 in long
 
 
 def test_le_job_memoire_passe_la_liste_des_ouvrages(client, db_session, projet, monkeypatch):
