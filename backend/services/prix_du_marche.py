@@ -36,7 +36,7 @@ _COLONNE_SUIVANTE = re.compile(r"(?<=[)\]])\s+[^\W\d_]{2,}[^()\[\]=+×*/]*$")
 # « … (BT42 (n) / BT42 (o)) G1-01-07 » : la même colonne, qui nomme les prix par leur numéro au bordereau.
 _NUMEROS_DE_PRIX = re.compile(r"(?<=[)\]])(?:[\s,;]+[A-Z]{1,3}\d{0,3}(?:[-.]\d{1,3}){1,4}[a-z]?)+$")
 _LES_AUTRES_PRIX = re.compile(r"(?<=[)\]])\s+tous\s+les\s+autres\s+prix\b", re.I)
-_INDEX = re.compile(r"\b(?:BT|TP|EV|FSD|ING)[^\S\n]?\d{1,2}[a-z]?(?![A-Za-z0-9])")
+_INDEX = re.compile(r"\b(?:BT|TP|EV|FSD|ING)(?!0\b)[^\S\n]?\d{1,2}[a-z]?(?![A-Za-z0-9])")
 # « P = P0 × (In / I0), où P est le prix révisé, I0 la valeur de l'index du mois zéro et In » : la légende, coupée à la longueur d'une formule.
 _LEGENDE = re.compile(r"[\s,;]+(?:où|avec|dans\s+l\w+)\s.*$", re.I)
 # « 02 - 913 26 97 Cn = … », « Lot 3 : P = … » : la rangée d'un lot, dans un tableau qui donne à chacun sa formule.
@@ -47,6 +47,10 @@ _LOT_APRES = re.compile(r"(?i)((?:(?!\blots?\b|[^\W\d_]{7})[\s\S]){5,400}?)\blot
 # « 6 », « 9 PEINTURE – » : le numéro du lot en tête de sa rangée, l'index et la nature des travaux entre lui et sa formule.
 _NUMERO_EN_TETE = re.compile(r"(?:^|\n)[^\S\n]*(?:lot[^\S\n]*(?:n[°o])?[^\S\n]*)?0?(\d{1,2})(?=\s)", re.I)
 _RANGEES_MIN = 3
+# « Lot 12 PEINTURE – REVETEMENTS MURAUX BT46 » : un tableau qui donne à chaque lot son index, quand la formule n'écrit que « In / Io ».
+_TETE_DE_RANGEE = re.compile(r"(?im)^[^\S\n•·*-]*[•·*-]?[^\S\n]*(lot[^\S\n]*)?(?:n[°o][^\S\n]*)?0?(\d{1,2}[a-z]?)(?=(\s*)(?:[-–—:|][^\S\n]*)?[^\W\d_])")
+_INDEX_DU_TABLEAU = re.compile(r"\b(BT|TP|EV)[ \t*]{0,2}((?:\d{1,2}[a-z]?\s?/\s?)*\d{1,2}[a-z]?)(?![A-Za-z0-9])")          # « BT 38/40/41 »
+_RANGEE_LONGUE = 250
 _DES_LOTS, _ANNONCE = re.compile(r"\blots?\b", re.I), 2_500          # « révisés selon chacun des lots » : des rangées numérotées seules ne sont pas des lots
 
 
@@ -56,6 +60,7 @@ class Prix(NamedTuple):
     source: dict
     formule: Optional[str]
     autres_index: tuple[str, ...] = ()          # ceux que le contrat réserve à certains prix : la formule vaut alors pour tous les autres
+    index_du_lot: tuple[str, ...] = ()          # ceux qu'un tableau donne au lot, quand la formule n'en nomme aucun
 
 
 def du_dossier(pieces: Collection, lot: str = "") -> Optional[Prix]:
@@ -64,9 +69,27 @@ def du_dossier(pieces: Collection, lot: str = "") -> Optional[Prix]:
         dits, exclus = _lire(norme)
         if dits:
             regime = next(r for r in (REVISABLE, ACTUALISABLE, FERME) if r in dits)
+            formule, autres = (None, ()) if regime == FERME else _formule(texte, lot)
             return Prix(frozenset(dits), frozenset(exclus - dits.keys()), source_du_passage(piece, texte, *dits.get(FERME, dits[regime])),
-                        *((None,) if regime == FERME else _formule(texte, lot)))
+                        formule, autres, _index_du_lot(texte, lot) if regime != FERME and not _INDEX.search(formule or "") else ())
     return None
+
+
+def _index_du_lot(texte: str, lot: str) -> tuple[str, ...]:
+    """Les index de la rangée du lot, dans un tableau qui en donne à trois lots au moins ; rien si deux rangées du même lot se contredisent.
+    Un numéro seul sur sa ligne (« 6 ⏎ Menuiseries… ») n'ouvre une rangée qu'à la suite de la précédente : ce serait celui d'une page."""
+    tetes: list[re.Match] = []
+    for m in _TETE_DE_RANGEE.finditer(texte):
+        if "\n" not in m[3] or (tetes and m[2].isdigit() and tetes[-1][2].isdigit() and int(m[2]) == int(tetes[-1][2]) + 1):
+            tetes.append(m)
+    par_lot: dict[str, set[tuple[str, ...]]] = {}
+    for i, tete in enumerate(tetes):
+        fin = min(tete.end() + _RANGEE_LONGUE, tetes[i + 1].start() if i + 1 < len(tetes) else len(texte))
+        siens = tuple(dict.fromkeys(f"{m[1]}{n.strip()}" for m in _INDEX_DU_TABLEAU.finditer(texte, tete.end(), fin) for n in m[2].split("/")))
+        if siens and (tete[1] or _DES_LOTS.search(texte, max(0, tete.start() - _ANNONCE), tete.start())):
+            par_lot.setdefault(tete[2].lower(), set()).add(siens)
+    lus = par_lot.get(lot.removeprefix("lot"), set())
+    return next(iter(lus)) if len(par_lot) >= _RANGEES_MIN and len(lus) == 1 else ()
 
 
 def _lire(norme: str) -> tuple[dict[str, tuple[int, int]], set[str]]:

@@ -16,6 +16,7 @@ from typing import List, Optional
 
 from models.project import TYPE_AE
 from services import additifs, forme_marche, penalites, prix_du_marche
+from services.accords import enumerer
 from services.critical_fields import _find_in_docs  # helper de sourcing partagé
 from services.critical_fields import source_du_passage, textes_normalises
 from services.penalites import pourcentage
@@ -175,6 +176,9 @@ def _dire_le_prix(prix: prix_du_marche.Prix, contrat: list[str]) -> tuple[str, s
         explication += " La révision ne se fait pas seule : c'est à vous de la demander."
     if prix_du_marche.REVISABLE in prix.regimes and (m := next(filter(None, map(_HAUSSE_LIMITEE.search, contrat)), None)):
         explication += f" Le contrat limite la hausse à {m[1] or m[2]} %."
+    if prix.index_du_lot:
+        seul = len(prix.index_du_lot) == 1
+        explication += f" Votre lot suit {'l’index' if seul else 'les index'} {enumerer(prix.index_du_lot)}{'' if seul else ', dans les proportions que la clause donne'}."
     if prix.autres_index:
         explication += (f" Certains prix suivent {'un autre index' if len(prix.autres_index) == 1 else 'd’autres index'} "
                         f"({', '.join(prix.autres_index)}) : la clause dit lesquels. La formule ci-dessous vaut pour tous les autres.")
