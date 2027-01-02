@@ -104,6 +104,9 @@ def test_deux_pieces_ne_portent_jamais_le_meme_nom(remettre):
     ("decennale", "Attestation d'assurance décennale", "MAAF 2026", "Attestation d'assurance décennale"),
     ("kbis", "Extrait Kbis", "Attributaire", "Extrait Kbis"), ("rib", "RIB", "Attributaire", "RIB"),
     ("autre", "Titres d'études et professionnels des cadres et responsables de travaux", "CV", "Titres d'études et professionnels des cadres et responsables de travaux"),
+    # deux lettres ne la disent qu'à celui qui les a écrites ; un sigle connu suffit
+    ("chiffre_affaires", "Chiffre d'affaires (3 derniers exercices)", "ca", "Chiffre d'affaires"), ("rc_civile", "Attestation d'assurance RC professionnelle", "RC", "Attestation d'assurance RC professionnelle"),
+    ("chiffre_affaires", "Chiffre d'affaires (3 derniers exercices)", "CA 2025", None), ("rib", "RIB", "rib", None),
     # rien ne la nomme mieux que son fichier
     ("autre", None, "scan_0012", None), ("kbis", None, "scan_0012", None), ("autre", "Certificat", "scan_0012", None),
 ])

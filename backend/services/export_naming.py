@@ -143,6 +143,8 @@ def nom_de_la_piece(type_: Optional[str], libelle: Optional[str], fichier: str) 
     # Sans mot qui la désigne (« Certificat »), le motif est vide et trouve toujours : le nom déposé reste.
     mots = [m[:7] for m in re.findall(r"[a-z0-9]{3,}", _norm(f"{piece} {libelle or ''}")) if m not in _VAGUES]
     dits = [*mots, *_AUTREMENT_DITS.get(type_ or "", ())]
+    if piece and re.fullmatch(r"(?!ae$)[^\W\d_]{1,2}", fichier.strip(), re.I):        # « ca », « rc » : clair pour qui l'a écrit, pas pour l'acheteur
+        return piece
     return fichier if not piece or mots_cles.motif(dits).search(re.sub(r"[^a-z0-9]+", " ", _norm(fichier))) else piece
 
 
