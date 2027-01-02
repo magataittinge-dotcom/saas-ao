@@ -11,6 +11,8 @@ export interface FormeMarche {
   sans_minimum?: boolean
   /** L’accord-cadre retient plusieurs entreprises ; leur nombre au plus, quand le dossier le chiffre. */
   plusieurs?: boolean
+  /** Ce que le bordereau ne chiffre pas passe par un marché subséquent, sur devis. */
+  hors_bordereau?: boolean
   titulaires?: number | null
   /** « 500 € » : ce que coûte une consultation laissée sans réponse, dans un accord-cadre à marchés subséquents. */
   penalite_sans_reponse?: string | null
@@ -36,6 +38,12 @@ export function parCommandes(champ: ChampFormeMarche | null | undefined): boolea
 export function planningDemande(pieces: readonly ChecklistItem[] | undefined, criteres: readonly CritereJugement[]): boolean {
   return !!pieces?.some((p) => p.document_type_required === 'planning')
     || criteres.some((c) => [c, ...(c.sous_criteres ?? [])].some((s) => /planning|calendrier/i.test(s.nom)))
+}
+
+/** Les délais de commande que le règlement note (« Délai pour la remise du chiffrage »…), dans ses mots : l’entreprise seule peut les donner. */
+export function delaisNotes(criteres: readonly CritereJugement[]): string {
+  const noms = criteres.flatMap((c) => c.sous_criteres ?? []).map((s) => s.nom.trim()).filter((nom) => /^d[ée]lais?\b/i.test(nom))
+  return espacesFr(noms.map((nom) => nom.charAt(0).toLowerCase() + nom.slice(1)).join('\u00a0; '))
 }
 
 const NOMS = { bons_de_commande: 'Accord-cadre à bons de commande', marches_subsequents: 'Accord-cadre à marchés subséquents' }
@@ -75,7 +83,7 @@ export function formeMarche(champ: ChampFormeMarche | null | undefined): { valeu
   ].filter(Boolean).join(', ')
   const retenues = f.plusieurs ? `L’acheteur retient ${f.titulaires ? `${f.titulaires} entreprises au plus` : 'plusieurs entreprises'}. ` : ''
   const commandes = retenues + (f.forme === 'bons_de_commande'
-    ? `Les travaux se commandent un par un${retenues ? ', à l’une ou à l’autre' : ''}`
+    ? `Les travaux ${f.hors_bordereau ? 'du bordereau ' : ''}se commandent un par un${retenues ? ', à l’une ou à l’autre' : ''}${f.hors_bordereau ? ', les autres après un devis' : ''}`
     : `Chaque besoin donne lieu à un contrat de plus, ${retenues ? 'en général après une nouvelle mise en concurrence entre elles' : 'parfois après une nouvelle mise en concurrence'}`)
   const sansReponse = f.penalite_sans_reponse ? ` Ne pas répondre à l’une de ces consultations, sans le justifier, coûte ${f.penalite_sans_reponse}.` : ''
   const suite = f.montants_acte ? ' Montants écrits dans l’acte d’engagement.' : ''

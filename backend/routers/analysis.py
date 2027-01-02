@@ -6,7 +6,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -41,7 +41,7 @@ from services.echeance import du_dossier, echeance_de, en_clair, meme_remise, su
 from services import activite_ao, additifs, ancres_projet, borne_analyse, piece_ecourtee, pipeline_tracker, quota
 from services.audit_logger import log_action
 from services.checklist_builder import suivre_le_dossier
-from services.exigences import forme, rapprocher, requete_exigences_du_dossier
+from services.exigences import deja_dites, forme, rapprocher, requete_exigences_du_dossier
 from services.exigences_du_lot import criteres_du_lot, criteres_du_projet, du_lot, part_du_lot
 from services.garde_cout import CoutMaxDepasse   # 1c — plafond de coût réel du run
 from services.chrono import chrono, chronometre
@@ -55,7 +55,7 @@ from services.piece_scannee import marque
 from services.pieces_en_double import sans_les_doubles
 from services.pieces_recues import pieces_recues
 from services.project_status import ensure_relaunchable
-from services.remise import dater
+from services.remise import dater, mal_datee
 from services.texte_libre import abreger
 from services.version_de_piece import recentes_d_abord
 
@@ -848,10 +848,16 @@ def _run_analysis_job_corps(
         # livrés (R4/R6) — un lot déjà en base et consultable reste dû.
         all_requirements = list(commun_reqs)
         delivered_lots = set()
+        noms_additifs = {nom for nom, in pieces_recues(db, project_id, ProjectDocument.file_name).filter(ProjectDocument.type == TYPE_ADDITIF)}
+        projet = db.query(Project).filter(Project.id == project_id).first()
+        echeance = echeance_de(projet) if projet else None
         for spec, r2 in results:
             vaut = du_lot(spec["lot_id"], lots_detectes)
-            reqs2 = _dedup_against(r2.get("requirements", []), [r for r in commun_reqs if vaut(r.get("exigence"), r.get("source_excerpt"))])
-            _anchor_requirements_safe(db, project_id, reqs2, spec["lot_id"])
+            communes = [r for r in commun_reqs if vaut(r.get("exigence"), r.get("source_excerpt"))]
+            reqs2 = _dedup_against(r2.get("requirements", []), communes)
+            _anchor_requirements_safe(db, project_id, reqs2, spec["lot_id"])      # dit la pièce de chacune, que l'IA nomme à sa façon
+            reqs2 = _bien_datees(reqs2, noms_additifs, echeance)
+            reqs2 = [r for r, dite in zip(reqs2, deja_dites(reqs2, communes, noms_additifs)) if not dite]
             rangees = _persist_scope(db, project_id, reqs2, spec["lot_id"], completer=spec["lot_id"] in en_place)
             delivered_lots.add(spec["lot_id"])
             all_requirements.extend(en_place.get(spec["lot_id"], []) + rangees)
@@ -874,6 +880,12 @@ def _run_analysis_job_corps(
         return "echec"
     finally:
         db.close()
+
+
+def _bien_datees(exigences: list, additifs: set[str], echeance: dict | None) -> list:
+    """Sans la date de remise qu'une réponse de l'acheteur écrit avec l'année d'avant : le règlement donne la bonne, et la sienne est passée."""
+    jour = date.fromisoformat(echeance["date"]) if echeance else None
+    return [e for e in exigences if e.get("source_document") not in additifs or not mal_datee(e.get("exigence") or "", jour)]
 
 
 def _dedup_against(new_reqs: list, existing: list) -> list:
@@ -1023,6 +1035,7 @@ def _ranger_commun(db: Session, project_id: str, org_id: str, exigences: list, c
     if lecture:
         project.lectures = {**(project.lectures or {}), COMMUN: lecture.pieces[COMMUN]}
     # Les lignes legacy lot IS NULL sont remplacées ici ; valide le tout.
+    exigences = _bien_datees(exigences, {d.file_name for d in docs if d.type == TYPE_ADDITIF}, echeance_de(project))
     ecrites = _persist_scope(db, project_id, exigences, COMMUN, also_null=True, completer=completer)
     if nom:
         log_action(db, None, "project.name", organization_id=org_id, target_type="project", target_id=project_id)

@@ -41,7 +41,7 @@ _MOTS_VIDES = frozenset(
 # Mots d'usage courant : ils ne désignent aucune partie à eux seuls.
 _MOTS_COURANTS = frozenset(
     "mesure moyen valeur critere offre note technique ouvrage travaux chantier entreprise prestation "
-    "propose proposee global generale general execution principal principale".split()
+    "propose proposee global generale general execution principal principale pertinence pertinent".split()
 )
 
 # Deux mots de l'acheteur pour une même chose : « note établie suite à la reconnaissance du chantier », « visite sur site ».

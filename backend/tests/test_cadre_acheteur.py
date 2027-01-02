@@ -526,6 +526,8 @@ def test_la_page_de_garde_de_l_acheteur_n_est_pas_comptee_et_l_ecran_le_dit(clie
     longueur = _longueur(client)
     assert (longueur["pages"], longueur["pages_comptees"]) == (2, 1) and longueur["limite_pages"]["pages"] == 2
     assert longueur["limite_pages"]["precision"] == "hors annexes, sans la page de garde de l’acheteur"
+    _limiter(db_session, "Cadre.docx", phrase=DEUX_PAGES.replace("hors annexes", "hors page de garde"))
+    assert _longueur(client)["limite_pages"]["precision"] == "hors page de garde"          # dite une fois
 
 
 def test_hors_du_cadre_la_mise_en_page_habituelle_se_compte(client, deux_cadres, db_session, monkeypatch):

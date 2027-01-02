@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formeMarche, planningDemande, type FormeMarche } from '@/lib/formeMarche'
+import { delaisNotes, formeMarche, planningDemande, type FormeMarche } from '@/lib/formeMarche'
 import { pointsAVerifier } from '@/lib/resumeAO'
 import type { ChecklistItem, CritereJugement } from '@/types'
 
@@ -59,6 +59,13 @@ test('un planning est demandé quand sa pièce est dans la liste, ou quand le r�
   assert.equal(planningDemande(piece('dc1_template'), critere('Délai d’une commande')), false)
 })
 
+test('les délais que le règlement note, dans ses mots, et rien d’autre', () => {
+  const criteres = [{ nom: 'Délais', poids: 15, sous_criteres: [{ nom: 'Délai pour la remise du chiffrage', poids: null }, { nom: 'Délais d’intervention urgente', poids: null }] },
+    { nom: 'Valeur technique', poids: 50, sous_criteres: [{ nom: 'Planning et respect des délais', poids: 10 }] }] as CritereJugement[]
+  assert.equal(delaisNotes(criteres), 'délai pour la remise du chiffrage\u00a0; délais d’intervention urgente')
+  assert.equal(delaisNotes(criteres.slice(1)), '')
+})
+
 test('la forme du marché est dans « À vérifier avant de vous engager », avec son passage', () => {
   const points = pointsAVerifier({ forme_marche: { value: { forme: 'tranches', optionnelles: 2 }, source } } as Parameters<typeof pointsAVerifier>[0], null, [])
   assert.deepEqual(points.map((p) => [p.id, p.libelle, p.source]), [['forme', 'Forme du marché', source]])
@@ -68,4 +75,9 @@ test('un accord-cadre à marchés subséquents dit ce que coûte une consultatio
   const dit = formeMarche({ value: { forme: 'marches_subsequents', duree: '36 mois', plusieurs: true, titulaires: 4, sans_minimum: true, penalite_sans_reponse: '500 €' }, source })
   assert.equal(dit?.valeur, 'Accord-cadre à marchés subséquents\u00a0: 36 mois')
   assert.match(dit?.precision ?? '', /aucun montant n’est garanti\. Ne pas répondre à l’une de ces consultations, sans le justifier, coûte 500\u00a0€\.$/)
+})
+
+test('ce que le bordereau ne chiffre pas passe par un devis', () => {
+  const dit = formeMarche({ value: { forme: 'bons_de_commande', duree: '12 mois', hors_bordereau: true }, source })
+  assert.equal(dit?.precision, 'Les travaux du bordereau se commandent un par un, les autres après un devis.')
 })

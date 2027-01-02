@@ -12,6 +12,7 @@ from PIL import Image
 
 from services import cadre_acheteur
 from services import cadre_rempli as cr
+from services.caracteres import HABITUELS, Caracteres
 from services.document_processor import texte_docx
 from services.docx_greffe import Greffe
 from services.libreoffice_isole import convertir_en_pdf, soffice_available
@@ -519,6 +520,21 @@ def _a_remplir(octets: bytes) -> tuple[dict, dict]:
     """Son mémoire, et le titre entier de chacun de ses chapitres."""
     [liste] = listes_du_memoire([{"texte": texte_docx(io.BytesIO(octets)), "source": {}, "cadre": True}])
     return memoire_pour(liste), cadre_acheteur._libelles(liste["parties"])
+
+
+def test_les_reponses_suivent_la_police_que_l_acheteur_impose():
+    """« 2 pages recto, police Arial 10 » : ses réponses partaient en Calibri 11. Ce qu'il a écrit, lui, ne change pas."""
+    memoire = contenu(partie_c={"materiels": "Une nacelle.\n\n| Engin | Nombre |\n|---|---|\n| Nacelle | 2 |", "methodologie": "### Phasage\n\nDeux phases."})
+    fichier = cadre(*(t for titre in LIBELLES.values() for t in (titre, "", "")))
+    habituel, impose = (Document(io.BytesIO(remplir(fichier, memoire, caracteres=c))) for c in (HABITUELS, Caracteres("Arial", 10, 10)))
+
+    def dits(doc, balise):
+        racines = [doc.element.body, *(s.element for s in doc.styles if s.name.startswith("Réponse"))]
+        return {e.get(qn(f"w:{'ascii' if balise == 'rFonts' else 'val'}")) for racine in racines for e in racine.iter(qn(f"w:{balise}"))} - {None}
+
+    assert "Calibri" in dits(habituel, "rFonts") and "22" in dits(habituel, "sz")
+    assert dits(impose, "rFonts") == {"Arial"} and "20" in dits(impose, "sz") and min(map(int, dits(impose, "sz"))) == 20
+    assert [s.font.name for s in impose.styles if s.name == "Normal"] == [s.font.name for s in habituel.styles if s.name == "Normal"]
 
 
 def _rempli(octets: bytes, **plus) -> list:

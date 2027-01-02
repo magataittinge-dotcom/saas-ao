@@ -16,6 +16,7 @@ from typing import Any, NamedTuple
 from docx.oxml.ns import qn
 
 from services import cadre_rempli as cr
+from services.caracteres import HABITUELS, Caracteres
 from services.memoire_markdown import Segment
 from services.pages_memoire import CM, Document, Pave, lignes_du_texte, paves
 
@@ -69,12 +70,13 @@ class PagesDesCadres(NamedTuple):
 
 
 def compteur(cadre: bytes, *, libelles: dict[str, str], candidat: Sequence[tuple[str, str]] = (), lot: str | None = None,
-             visuels: Sequence = (), carte: bool = False, en_haut: Collection[str] = ()) -> Callable[..., PagesDuCadre]:
+             visuels: Sequence = (), carte: bool = False, en_haut: Collection[str] = (),
+             caracteres: Caracteres = HABITUELS) -> Callable[..., PagesDuCadre]:
     """De quoi compter les pages de ce cadre rempli d'un contenu ou d'un autre ; avec des ``chapitres``, les leurs seules, chacun commencé
     en haut d'une page ; le premier du cadre, avec le préambule qui l'ouvre. Lève les mêmes erreurs que `cadre_rempli.remplir`."""
     cible = cr.ouvrir_le_cadre(cadre)
     lignes = cr._toutes_les_lignes(cible)
-    mise = _MiseEnPage(cible)
+    mise = _MiseEnPage(cible, caracteres)
     # les éléments se reconnaissent à leur `id` : lxml en refait un à chaque lecture, sous un numéro déjà servi, tant que personne ne les tient
     mise.tenus = list(cible.element.body.iter())
 
@@ -98,7 +100,8 @@ def compteur(cadre: bytes, *, libelles: dict[str, str], candidat: Sequence[tuple
 class _MiseEnPage:
     """Le Word de l'acheteur, ses styles et sa page."""
 
-    def __init__(self, cible) -> None:
+    def __init__(self, cible, caracteres: Caracteres = HABITUELS) -> None:
+        self.caracteres = caracteres
         racine = cible.styles.element
         self.styles = {s.get(qn("w:styleId")): s for s in racine.findall(qn("w:style"))}
         self.defaut = next((i for i, s in self.styles.items() if s.get(qn("w:type")) == "paragraph" and s.get(qn("w:default")) in ("1", "true")), None)
@@ -139,7 +142,7 @@ class _MiseEnPage:
         rappel = 0.0
         for k, ligne in enumerate(lignes[premiere:], premiere):
             if k == debut:
-                document.ajouter(paves(tete, self.largeur))
+                document.ajouter(paves(tete, self.largeur, self.caracteres))
             if cr.saut_de_page(ligne.el) == "avant" and k != premiere:
                 document.tourner()
             if id(ligne.el) not in otees:
@@ -162,7 +165,7 @@ class _MiseEnPage:
         return PagesDuCadre(len(set(tournes)), document.page, document.page - 1 + document.y / document.bas)
 
     def _reponse(self, place) -> Iterable[Pave]:
-        siens = paves(cr._a_la_largeur(chain.from_iterable(place.blocs), place.largeur_cm), place.largeur_cm * CM)
+        siens = paves(cr._a_la_largeur(chain.from_iterable(place.blocs), place.largeur_cm), place.largeur_cm * CM, self.caracteres)
         return [Pave([_AIR, *_empiler(siens), _AIR], filet=_FILET)] if place.genre == "rangee" else siens
 
     def _rangee(self, ligne, dans: dict[int, Any], otees: set[int], grandit: bool) -> Pave:

@@ -34,7 +34,7 @@ _D_ORDINAIRE = {
 _AJOUT = 500                    # une partie propre au dossier
 _PREAMBULE = (30, 200)          # le moins, le plus : une phrase quand l'acheteur ne laisse que quelques pages
 _MOINS = 40                     # en dessous, une partie ne dit rien
-_ASSEZ_LONG = 100               # en dessous, une partie n'a ni tableau ni intertitre
+_QUELQUES_PHRASES, ASSEZ_LONG = 50, 100        # jusque-là une partie n'a ni tableau ni intertitre ; à partir de là elle en a
 _AU_MOINS = 0.92                # de son nombre de mots
 _ECART = 1.5                    # une partie très bien notée ne se délaie pas pour autant
 _AU_LARGE = 1.2                 # ni un mémoire à qui la limite laisse de la place
@@ -142,9 +142,10 @@ def _fourchette(au_plus: int) -> tuple[int, int]:
 
 def _remplissage(mots: float) -> str:
     """Un texte qui prend la place de ``mots`` mots de l'IA : ses listes, ses tableaux et ses intertitres en font tenir 375 par page, ce
-    texte plein 511. En quelques phrases, elle n'en met pas."""
-    aere = min(1, mots / _ASSEZ_LONG)
-    pleins = ["chantier"] * int(mots * (1 + 0.36 * aere) + 15 * aere)
+    texte plein 511. En quelques phrases, elle n'en met pas, et ses mots sont plus courts que celui-ci : sept parties de 60 mots laissaient
+    une demi-page blanche sur deux."""
+    aere = min(1, max(0, mots - _QUELQUES_PHRASES) / (ASSEZ_LONG - _QUELQUES_PHRASES))
+    pleins = ["chantier"] * int(mots * (0.9 + 0.46 * aere) + 15 * aere)
     return "\n\n".join(" ".join(pleins[i:i + 60]) for i in range(0, len(pleins), 60))
 
 
@@ -187,10 +188,11 @@ def dessins_de_trop(limite: dict | None, places: dict[str, float], corps: float 
 
 
 def _le_plus(bas: float, haut: float, tient: Callable[[float], bool]) -> float:
-    """Le plus grand nombre de mots qui tient, de ``bas`` (admis d'office) à ``haut`` : à deux centièmes près, dix mots au moins."""
+    """Le plus grand nombre de mots qui tient, de ``bas`` (admis d'office) à ``haut`` : à deux centièmes près de lui, dix mots au moins. Deux
+    centièmes de ``haut`` en perdaient deux cents, sur les six cents de deux pages."""
     if tient(haut):
         return haut
-    while haut - bas > max(10, haut / 50):
+    while haut - bas > max(10, bas / 50):
         milieu = (bas + haut) / 2
         bas, haut = (milieu, haut) if tient(milieu) else (bas, milieu)
     return bas
@@ -221,6 +223,8 @@ def avec_les_notes(longueur: Longueur | None, plan: list[dict], notes: Iterable[
     mots: dict[str, tuple[int, int]] = {}
     serrees = []
     for limite, siennes, compter in notes:
+        if siennes and longueur and compter(_contenu(siennes, lambda section: _remplissage(longueur.mots.get(section, (0, 0))[1]))).comptees(limite["sans"]) <= limite["pages"]:
+            continue                                            # aussi longues que le mémoire les veut, elles tiennent dans la note
         tenus = siennes and _mots_a_tenir(limite, siennes, compter, ouvre=False) or {}
         plus_courts = {s: f for s, f in tenus.items() if all(f[1] < autre[s][1] for autre in (mots, longueur.mots if longueur else {}) if s in autre)}
         if plus_courts:

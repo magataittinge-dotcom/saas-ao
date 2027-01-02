@@ -26,7 +26,7 @@ from typing import Any
 
 from services.accords import accord
 from services.ai.appels import objet_json
-from services.longueur_redaction import PREAMBULE, Longueur
+from services.longueur_redaction import ASSEZ_LONG, PREAMBULE, Longueur
 from services.memoire_criteres import _racines_precises
 from services.parties_annoncees import MAX_DETAILS, MAX_LIBELLE
 from services.structure_memoire import MODELE, chapitres_du_memoire, cle_entiere, plan_range, texte_de, texte_utile
@@ -283,6 +283,11 @@ def _sa_longueur(section: str, longueur: Longueur | None) -> str:
     return f" — {_combien(section, longueur)}" if longueur else ""
 
 
+# La place se compte en lignes autant qu'en mots : 530 mots en puces d'une ligne débordaient des deux pages que 640 en phrases remplissent.
+_EN_PHRASES = (f"Une puce ou une rangée de tableau prend une ligne entière de la page : un texte de moins de {ASSEZ_LONG} mots s'écrit en deux ou trois "
+               "phrases pleines, sans liste, tableau ni intertitre ; un plus long a une liste ou un petit tableau, pas les deux. ")
+
+
 def _regle_de_longueur(sections: Sequence[str], longueur: Longueur | None) -> list[str]:
     """La longueur de ces sections, à la fin de la consigne ; rien sans limite de pages."""
     if not longueur:
@@ -292,8 +297,8 @@ def _regle_de_longueur(sections: Sequence[str], longueur: Longueur | None) -> li
               if len(sections) > 1 else
               f"{'préambule ' if sections[0] == PREAMBULE else ''}{_combien(sections[0], longueur)}, {compris}")
     return [f"LONGUEUR (IMPÉRATIVE) : {voulue}. Le plus utile d'abord : dans chaque texte, ce que l'acheteur y demande et y note, par des "
-            "faits, des chiffres et des noms de ce chantier. Ni phrase d'annonce, ni généralité, ni rien de dit deux fois. N'écris nulle part "
-            "le nombre de mots."]
+            "faits, des chiffres et des noms de ce chantier. Ni phrase d'annonce, ni généralité, ni rien de dit deux fois. "
+            f"{_EN_PHRASES if any(s != PREAMBULE and longueur.mots[s][1] < ASSEZ_LONG for s in sections) else ''}N'écris nulle part le nombre de mots."]
 
 
 # ── Le premier appel : la fiche commune et le préambule ───────────────────────

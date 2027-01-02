@@ -22,8 +22,13 @@ BONS, SUBSEQUENTS, TRANCHES = "bons_de_commande", "marches_subsequents", "tranch
 _ACCORD = r"(?:accords?[\s–—-]{1,3}cadres?|(?:marche|presents marches)(?: publics?)?(?: de travaux)?)"
 _FORMES = (
     (BONS, re.compile(rf"\b{_ACCORD}\b(?:(?!\bpas\b|\btranches?\b|\bsubsequents?\b)[^.;:]){{0,120}}?\bbons\s+de\s+commandes?\b")),
+    # « L'accord-cadre avec maximum, mixte : ⏎ - Bons de commande pour les prix du BPU. ⏎ - Marché subséquent pour les prix hors BPU (devis). »
+    (BONS, re.compile(rf"\b{_ACCORD}\b[^.;:]{{0,80}}?\bmixte\b[^.;]{{0,60}}?\bbons?\s+de\s+commandes?\b")),
     (SUBSEQUENTS, re.compile(r"\baccords?[\s–—-]{1,3}cadres?\b[^.;:]{0,120}?\bmarches?\s+subsequents?\b")),
 )
+# … ou « Les prestations non prévues au BPU feront l'objet de marchés subséquents » : ce que le bordereau ne chiffre pas passe par un devis
+_AU_BORDEREAU = r"(?:hors|non\s+prevue?s?\s+(?:au|dans\s+le))\s+(?:bpu|bordereau)\b"
+_HORS_BORDEREAU = re.compile(rf"\bmarches?\s+subsequents?\b[^.;]{{0,80}}?\b{_AU_BORDEREAU}|\b{_AU_BORDEREAU}[^.;]{{0,80}}?\bmarches?\s+subsequents?\b")
 # « Le présent marché constitue un marché ordinaire », « Forme du contrat : marché ordinaire » : dit, le reste du dossier ne le contredit plus.
 # Une case à cocher (« ☐ Marché ordinaire ☒ Accord-cadre ») ou un choix (« un marché ordinaire ou un accord-cadre ») ne le dit pas.
 _ORDINAIRE = re.compile(r"\b(?:constitue|est|agit|objet|concerne|(?:forme|type|nature)s? (?:de |du |d.)?(?:marche|contrat)s?)\b"
@@ -49,6 +54,8 @@ _FOIS = tuple(re.compile(motif) for motif in (
 _INITIALE = re.compile(rf"\b(?:periode|duree)\b(?:(?!\b(?:maxim|total|global))[^.;,(]){{0,60}}?(?:\bde|\ba|\bd'|:)\s*{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b")
 # « 3 ans renouvelable 1 fois pour 1 an pour une durée totale de 4 ans », dans la case « Durée » d'un tableau
 _PUIS_RECONDUIT = re.compile(rf"\b{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b[\s,]*(?:(?:fermes?|est|puis)\s+){{0,2}}(?:tacitement\s+)?(?:reconductible|renouvelable)s?\b")
+# « Durée | 12 mois – 3 reconductions soit 48 mois »
+_PUIS_N_FOIS = re.compile(rf"\bduree\W{{1,5}}{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\s*[–—+,(-]\s*(?:\d{{1,2}}|{_LETTRES})\s+(?:reconductions?|renouvellements?)\b")
 _EN_TOUT = re.compile(rf"\bduree\s+(?:maxim|total|global)\w*\b[^.;,(]{{0,60}}?(?:\bde|\ba|:)\s*{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b[^.;]{{0,40}}?\breconductions?\b")
 # « Quelle que soit la date de commencement, il se terminera le 31 décembre 2027. Il est reconductible trois fois. »
 _JUSQU_AU = re.compile(r"\b(?:se\s+termin\w+|prend\w*\s+fin|s.acheve\w*|expire\w*|arrive\w*\s+a\s+echeance|jusqu.au)\s+(?:le\s+|au\s+)?"
@@ -100,6 +107,8 @@ _TITULAIRES = tuple(re.compile(motif) for motif in (
     rf"\bmaximum\s+(?:de\s+)?{_nombre('n')}\s+(?:titulaires|attributaires)\b"))
 _PLUSIEURS = re.compile(r"\bmulti\W?attributaires?\b")
 _LIGNE_DE_LOT = re.compile(rf"^\W{{0,4}}lot\s*(?:n\s?°?\s*)?(?P<lot>\d{{1,3}})\b(?P<nom>[^\n€]{{0,120}}?){_MONTANT}", re.M)
+# « Lot n°2 - Logements - Agence des Pins - montant maximum ⏎ 90 000,00 € HT » : le maximum de chaque lot, dans son intitulé
+_MAXIMUM_DE_SON_LOT = re.compile(rf"\blot\s*(?:n\s?[°o]?\s*)?0*(?P<lot>\d{{1,3}})\b(?:(?!\blots?\b|€)[^;]){{0,250}}?\bmontants?\s+maxim\w+\W{{0,5}}(?:de\s+)?{_MONTANT}")
 _LISTE_DES_LOTS = 2500                        # caractères après « un maximum pour chaque lot à savoir : »
 
 # « une tranche ferme et 3 tranches optionnelles », ou celles-ci seules : « Le présent marché comporte les deux (2) tranches optionnelles suivantes »
@@ -181,7 +190,7 @@ def _duree_et_reconductions(t: Texte) -> tuple[dict, Optional[re.Match]]:
     for m in islice(_dites(t, _RECONDUIRE), _PASSAGES):
         debut = max(0, m.start() - _AUTOUR)
         zone = t.plie[debut:m.end() + _AUTOUR]
-        initiale = _PUIS_RECONDUIT.search(zone) or _INITIALE.search(zone)
+        initiale = _PUIS_RECONDUIT.search(zone) or _PUIS_N_FOIS.search(zone) or _INITIALE.search(zone)
         if terme := initiale or _JUSQU_AU.search(zone):
             fois = next((f for motif in _FOIS if (f := motif.search(zone))), None)
             duree = _duree(initiale) if initiale else f"jusqu’au {t.brut[debut + terme.start('jour'):debut + terme.end('jour')]}"
@@ -221,6 +230,9 @@ def _en_colonnes(t: Texte) -> dict:
 
 def _maximums(t: Texte) -> dict:
     """Le maximum de chaque lot, ou celui du marché."""
+    siens = {(int(m["lot"]), _montant(m)) for m in islice(_MAXIMUM_DE_SON_LOT.finditer(t.plie), _PASSAGES)}
+    if len(siens) > 1:                                # deux maximums pour un lot : lequel ?
+        return {"maximums": {f"lot{lot}": montant for lot, montant in sorted(siens)}} if len({lot for lot, _ in siens}) == len(siens) else {}
     for m in islice(_MAXIMUM_PAR_LOT.finditer(t.plie), _PASSAGES):
         lignes = list(_LIGNE_DE_LOT.finditer(t.plie, m.end(), m.end() + _LISTE_DES_LOTS))
         if lignes:                                    # deux montants sur la ligne d'un lot : un minimum, un maximum, dans un ordre qu'on ignore
@@ -247,7 +259,8 @@ def _accord_cadre(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
     for forme, motif in _FORMES:
         if m := next((m for m in _dites(t, motif) if not _EVENTUELLE.search(t.plie[max(0, m.start() - 60):m.start()])), None):
             duree, ou = _duree_et_reconductions(t)
-            return {"forme": forme, **duree, **_titulaires(t), **_montants(t), **_sans_reponse(t, forme)}, ou or m
+            return {"forme": forme, **duree, **_titulaires(t), **_montants(t), **_sans_reponse(t, forme),
+                    **({"hors_bordereau": True} if forme == BONS and _HORS_BORDEREAU.search(t.plie) else {})}, ou or m
     return None, None
 
 
@@ -370,14 +383,14 @@ def _completer(accord_cadre: dict, autre: dict) -> bool:
     sans_minimum = not (accord_cadre["sans_minimum"] or accord_cadre["minimum"] or accord_cadre.get("minimums"))
     groupes = [(sans_duree, ("duree", "reconductible", "reconductions", "duree_totale")), (sans_maximum, ("maximum", "maximums")),
                (sans_minimum, ("sans_minimum", "minimum", "minimums")), (not accord_cadre.get("plusieurs"), ("plusieurs", "titulaires")),
-               (not accord_cadre.get("penalite_sans_reponse"), ("penalite_sans_reponse",))]
+               (not accord_cadre.get("penalite_sans_reponse"), ("penalite_sans_reponse",)), (not accord_cadre.get("hors_bordereau"), ("hors_bordereau",))]
     pris: dict = {}
     for manque, cles in groupes:
         dit = {cle: autre[cle] for cle in cles if cle in autre}          # un groupe se prend entier : qui lit la durée lit aussi ses reconductions
         if manque and any(dit.values()):
             pris |= dit
     accord_cadre.update(pris)
-    return "duree" in pris or sans_duree and bool(pris.keys() - {"penalite_sans_reponse"})
+    return "duree" in pris or sans_duree and bool(pris.keys() - {"penalite_sans_reponse", "hors_bordereau"})
 
 
 _CADRE_REDACTION = (

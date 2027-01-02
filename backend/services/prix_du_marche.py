@@ -55,6 +55,8 @@ _RANGEE_LONGUE = 250
 _LISTE_DU_LOT = re.compile(r"(?im)^[^\w\n]*lot[^\S\n]*(?:n[°o][^\S\n]*)?0?(\d{1,2}[a-z]?)\b[^\n]{0,120}\n(?:[^\S\n]*(?:code|index)\b[^\n]*\n|[^\S\n]*\n){0,4}"
                            r"(?P<liste>(?:[^\S\n]*(?-i:BT|TP|EV)[^\S\n]?\d{1,2}[a-z]?\b[^\n]*(?:\n(?:[^\S\n]*\n)*|\Z))+)")
 _TETE_D_INDEX = re.compile(r"(?m)^[^\S\n]*(BT|TP|EV)[^\S\n]?(\d{1,2}[a-z]?)\b")
+# « La liste des index utilisés est la suivante : ⏎ Code index Libellé de l'index ⏎ BT03 Maçonnerie et canalisations ⏎ carrelage… »
+_LISTE_DES_INDEX = re.compile(r"(?i)\bliste\s+des\s+index\b[^\n]{0,80}\n(?:[^\S\n]*code\b[^\n]{0,80}\n)?(?P<liste>(?:(?![^\n]{0,80}liste\s+des\s+index)[^\n]{0,200}(?:\n|\Z)){1,20})")
 _DES_LOTS, _ANNONCE = re.compile(r"\blots?\b", re.I), 2_500          # « révisés selon chacun des lots » : des rangées numérotées seules ne sont pas des lots
 
 
@@ -65,6 +67,7 @@ class Prix(NamedTuple):
     formule: Optional[str]
     autres_index: tuple[str, ...] = ()          # ceux que le contrat réserve à certains prix : la formule vaut alors pour tous les autres
     index_du_lot: tuple[str, ...] = ()          # ceux qu'un tableau donne au lot, quand la formule n'en nomme aucun
+    index_de_la_liste: tuple[str, ...] = ()     # ceux que donne la liste des index, quand la formule n'en nomme que d'autres
 
 
 def du_dossier(pieces: Collection, lot: str = "") -> Optional[Prix]:
@@ -75,8 +78,20 @@ def du_dossier(pieces: Collection, lot: str = "") -> Optional[Prix]:
             regime = next(r for r in (REVISABLE, ACTUALISABLE, FERME) if r in dits)
             formule, autres = (None, ()) if regime == FERME else _formule(texte, lot)
             return Prix(frozenset(dits), frozenset(exclus - dits.keys()), source_du_passage(piece, texte, *dits.get(FERME, dits[regime])),
-                        formule, autres, _index_du_lot(texte, lot) if regime != FERME and not _INDEX.search(formule or "") else ())
+                        formule, autres, _index_du_lot(texte, lot) if regime != FERME and not _INDEX.search(formule or "") else (),
+                        _liste_contraire(texte, formule or ""))
     return None
+
+
+def _liste_contraire(texte: str, formule: str) -> tuple[str, ...]:
+    """La formule écrit BT01, la liste des index ne connaît que BT03 : les deux à la fois ne se peuvent pas. Une seule liste, en tête de ses
+    lignes, et aucun index commun ; sinon rien."""
+    siens = {re.sub(r"\s", "", i[0]) for i in _INDEX.finditer(formule)}
+    listes = list(_LISTE_DES_INDEX.finditer(texte))
+    if not siens or len(listes) != 1:
+        return ()
+    donnes = tuple(dict.fromkeys(f"{i[1]}{i[2]}" for i in _TETE_D_INDEX.finditer(listes[0]["liste"])))
+    return () if siens & set(donnes) else donnes
 
 
 def _index_du_lot(texte: str, lot: str) -> tuple[str, ...]:

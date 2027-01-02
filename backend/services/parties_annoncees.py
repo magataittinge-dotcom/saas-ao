@@ -729,20 +729,29 @@ def _cases_par_groupe(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
 def _reponses_annoncees(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
     """« - Sous-critère 1 - Méthodologie (30 pts) », ce que l'acheteur y attend, « Réponse du candidat : », puis « 3. Environnement (5 %) » et sa
     réponse : chaque « Réponse du candidat » est un chapitre, celui du titre noté écrit au-dessus, et les puces entre les deux en sont le
-    contenu, comme la case d'à côté quand le titre a la sienne. Vide si une seule de ces réponses n'a pas son titre noté."""
+    contenu, comme la case d'à côté quand le titre a la sienne. Vide si une seule de ces réponses n'a pas son titre noté. Après la dernière,
+    « Délais d'exécution (15 %) » et ses blancs (« - Délai d'intervention urgente : ……… ») en sont un aussi, sans que le cadre redise « Réponse »."""
     places = [i for i, x in enumerate(lignes) if x.brut and annonce_la_reponse(x.brut)]
     if len(places) < 2:
         return []
+
+    def note(x: Ligne) -> bool:
+        return bool(x.brut and len(x.brut.split("\t")[0]) <= INTITULE_MAX and _AVEC_SES_POINTS.search(x.plie.split("\t")[0][-90:]))
+
+    reponses = [(avant, place, lignes[place].fin) for avant, place in zip([-1, *places], places)]
+    notes = [i for i in range(places[-1] + 1, len(lignes)) if note(lignes[i])]
+    for blancs, suivant in zip(notes, [*notes[1:], len(lignes)]):
+        if any(x.reperes and x.brut.rstrip().endswith(":") for x in lignes[blancs + 1:suivant]):
+            reponses.append((blancs - 1, suivant, max(x.fin for x in lignes[blancs:suivant] if x.brut)))
     sortie: list[Rubrique] = []
-    for avant, place in zip([-1, *places], places):
-        i = next((i for i in range(place - 1, avant, -1) if (x := lignes[i]).brut and len(x.brut.split("\t")[0]) <= INTITULE_MAX
-                  and _AVEC_SES_POINTS.search(x.plie.split("\t")[0][-90:])), None)
+    for avant, place, fin in reponses:
+        i = next((i for i in range(place - 1, avant, -1) if note(lignes[i])), None)
         if i is None:
             return []
         ligne, dessous = lignes[i], [x for x in lignes[i + 1:place] if re.search(r"\w", x.brut)]
         puces = lire_liste(t, [x for x in dessous if x.reperes], cadre=True)
         titre, *a_cote = (ligne.reste or ligne.brut.strip()).split("\t")
-        sortie.append(Rubrique(0, "", titre.strip(), ligne.debut, lignes[place].fin, ligne.debut + len(ligne.brut.split("\t")[0]),
+        sortie.append(Rubrique(0, "", titre.strip(), ligne.debut, fin, ligne.debut + len(ligne.brut.split("\t")[0]),
                                [*filter(None, map(str.strip, a_cote)), *(x.brut.strip() for x in dessous if not x.reperes)]))
         sortie += [replace(r, niveau=1) for r in puces if r.niveau == 0]
     return sortie

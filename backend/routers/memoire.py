@@ -1125,7 +1125,8 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
     if limite and any(v.nom == PLANNING_ECRIT for v in poses[0]) and PLANNING_ECRIT in _compter(db, project, memoire, org, limite)[2]:
         poses = [v for v in poses[0] if v.nom != PLANNING_ECRIT], poses[1]
     a_part = bool(limite) and planning_remis.demande(db, project.id, memoire.lot)
-    ecrits = a_remplir and a_remplir.a_remplir and {"candidat": cadre_acheteur.candidat(org, db), "lot": lot_name, "en_haut": chapitres_limites(limite)}
+    ecrits = a_remplir and a_remplir.a_remplir and {
+        "candidat": cadre_acheteur.candidat(org, db), "lot": lot_name, "en_haut": chapitres_limites(limite), "caracteres": caracteres}
     annexes = cadre_acheteur.annexes(db, project, memoire) if ecrits else []
     contenu, places = memoire.content_json or {}, []
     if ecrits:
@@ -1147,7 +1148,7 @@ def fichiers_du_memoire(project, memoire, org, db, *, carte: bool = True, cadre:
         try:
             return a_remplir.remplir(
                 memoire.content_json, **ecrits, annexes=annexes, titre=titre_du_marche(identite["objet_marche"], lot_name, project.name), org_name=org_name,
-                visuels=_qui_tiennent(*poses, limite, contenu, places)[0], map_image=map_image, map_caption=map_caption)
+                visuels=_qui_tiennent(*poses, limite, contenu, places, caracteres=caracteres)[0], map_image=map_image, map_caption=map_caption)
         except _CADRE_NON_REMPLI as exc:
             _hors_du_cadre(exc)
 
@@ -1223,19 +1224,22 @@ def _compter(db, project, memoire, org, limite: dict | None) -> tuple[Compter, d
     cadre = cadre_acheteur.du_memoire(db, project, memoire)
     poses = _dessins_du_memoire(project, memoire, org, db, images=False, debout=_debout(limite, cadre))
     a_part = bool(limite) and planning_remis.demande(db, project.id, memoire.lot)
+    caracteres = caracteres_du_memoire(db, project, memoire.lot or "")
     if cadre and cadre.a_remplir:
-        ecrits = {"candidat": cadre_acheteur.candidat(org, db), "lot": nom_du_lot(project, memoire.lot), "en_haut": chapitres_limites(limite)}
+        ecrits = {"candidat": cadre_acheteur.candidat(org, db), "lot": nom_du_lot(project, memoire.lot), "en_haut": chapitres_limites(limite),
+                  "caracteres": caracteres}
         if cadre.a_convertir:
             rendre_connexion(db)
         try:
-            visuels, carte, de_trop = _qui_tiennent(*poses, limite, contenu, cadre.places(contenu, limite, **ecrits) if limite else ())
+            visuels, carte, de_trop = _qui_tiennent(*poses, limite, contenu, cadre.places(contenu, limite, **ecrits) if limite else (),
+                                                    caracteres=caracteres)
             visuels, de_trop = _sans_deborder(lambda v: cadre.compteur(**ecrits, visuels=v, carte=carte), contenu, limite, visuels, de_trop)
             compter = cadre.compteur(**ecrits, visuels=visuels, carte=carte)
             compter(contenu)                                    # un cadre où il manque un chapitre ne se voit qu'ici
-            return compter, limite, de_trop, HABITUELS
+            return compter, limite, de_trop, caracteres
         except (*_CADRE_NON_REMPLI, PdfConversionError) as exc:
             _hors_du_cadre(exc)
-    limite, caracteres = sans_fichiers(limite), caracteres_du_memoire(db, project, memoire.lot or "")
+    limite = sans_fichiers(limite)
     visuels, carte, de_trop = _qui_tiennent(*poses, limite, contenu, planning_a_part=a_part, caracteres=caracteres)
     devant = presentation(limite)
     ouverture = {"sommaire": devant.sommaire, "bandeau": () if devant.garde else bandeau(**_identite(project, memoire, org, db))}
@@ -1346,7 +1350,7 @@ def longueur_du_memoire(project, memoire, org, db, exigences: list | None = None
     comptees, trop = chacun[-1][0] if (limite or {}).get("en_tout") else sum(n for n, *_ in chacun), "\u00a0; ".join(dit for dit, _ in longs) or None
     if limite:
         limite = {**limite, "source": (longs[0][1] if longs else chacun[0][1])["source"]}
-    if limite and getattr(pages, "garde", 0):
+    if limite and getattr(pages, "garde", 0) and "garde" not in limite["sans"]:
         limite = {**limite, "precision": ", ".join(filter(None, (limite["precision"], "sans la page de garde de l’acheteur")))}
     return {"pages": pages.total, "pages_comptees": comptees, "limite_pages": limite, "limite_dossier": du_dossier,
             "depassement": trop, "notes": _longueur_des_notes(db, project, memoire, org, exigences), "caracteres": caracteres._asdict() if caracteres.source else None, "dessins_retires": list(de_trop.values())}

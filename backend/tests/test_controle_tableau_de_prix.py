@@ -804,6 +804,15 @@ def test_une_ligne_a_ne_pas_chiffrer_vaut_pour_ses_sous_lignes(controle):
     assert controle([*tableau, ["3", "Plantation", "u", 5, 40, 200]])["warnings"] == ["1 ligne sans prix : ligne 5 (Paillage)"]
 
 
+@pytest.mark.parametrize("designation, attendus", [
+    ("Article non défini qui fera l'objet d'un devis", []),
+    ("Établissement d'un devis", ["1 ligne sans prix : ligne 3 (Établissement d'un devis)"])])
+def test_un_article_du_bordereau_qui_se_chiffre_par_devis(controle, designation, attendus):
+    """La dernière ligne d'un bordereau, hors prix unitaires : sans la règle, l'entreprise cherchait quel prix y mettre."""
+    entete = ["Code", "Désignation", "Unité", "Prix unitaire HT"]
+    assert controle([entete, ["M1", "Reprise d'enduit", "m²", 42], ["M2", designation, "u"], ["M3", "Rebouchage", "u", 18]])["warnings"] == attendus
+
+
 @pytest.mark.parametrize("vide, suivante", [
     (["3.2.1", "Peinture sur maçonnerie"], [None, "Murs des chambres", "m²", 100, 8, 800]),
     (["5", "Réf. :"], ["6", "Vanne", "u", 1, 90, 90]),

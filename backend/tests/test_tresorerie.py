@@ -442,3 +442,16 @@ def test_des_index_selon_le_prix_la_formule_est_celle_de_tous_les_autres():
     # sans « tous les autres prix », la première, sans les numéros de la colonne suivante
     seule = du_lot("", "Les prix sont révisés.\nCn = 15.0% + 85.0% (TP01 (n) / TP01 (o)) A1-01-07, A1-01-08\n")
     assert seule["formule"] == "Cn = 15.0% + 85.0% (TP01 (n) / TP01 (o))" and "Certains prix" not in seule["explication"]
+
+
+def test_une_formule_et_une_liste_d_index_qui_se_contredisent():
+    """« BT01 » dans la formule, « BT03 » dans la liste : l'entreprise doit le savoir avant de s'engager."""
+    clause = ("Les prix du contrat sont révisables par application d'une formule de variation.\nLa formule utilisée est P = Po x [0,15 + 0,85 x ({0}(m) / {0}(o))].\n"
+              "La liste des index utilisés est la suivante :\nCode index Libellé de l'index\nBT03 BT03 - Maçonnerie et canalisations en béton (sauf ossature, \n"
+              "carrelage et plâtrerie) - Base 2010\nLe mois zéro est celui de la remise des offres.\n")
+    dit = "La liste des index du contrat donne BT03, que la formule n'emploie pas : demandez à l'acheteur lequel s'applique."
+    assert dit in _dite(clause.format("BT01"), "revision_prix")["explication"]
+    assert "liste des index" not in _dite(clause.format("BT03"), "revision_prix")["explication"]
+    deux = clause.format("BT01") + "La liste des index utilisés est la suivante :\nCode index Libellé de l'index\nBT50 Peinture\n"
+    assert "liste des index" not in _dite(deux, "revision_prix")["explication"]                      # deux listes : laquelle ?
+    assert "liste des index" not in _dite(clause.format("BT01").replace("La liste des index utilisés", "Les index utilisés"), "revision_prix")["explication"]

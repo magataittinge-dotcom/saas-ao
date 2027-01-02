@@ -145,6 +145,10 @@ test('un accord-cadre à bons de commande : le délai est celui d’une commande
   assert.match(bouton(vide), /disabled=""/)
   const quatre = { ...VARIABLES_VIDES, nb_ouvriers: '4' }
   assert.doesNotMatch(bouton(formulaire({ parCommandes: true, variables: quatre })), /disabled=""/)
+  // le règlement note des délais que l'entreprise seule peut donner : l'écran les nomme avant d'écrire
+  const notes = formulaire({ parCommandes: true, delaisNotes: 'délai pour la remise du chiffrage' })
+  assert.ok(notes.includes('Vos délais (facultatif)') && notes.includes('Le règlement note\u00a0: délai pour la remise du chiffrage. Ce que vous'))
+  assert.ok(formulaire({ delaisNotes: 'délai d’exécution' }).includes('Délai estimé'))
   assert.match(bouton(formulaire({ variables: quatre })), /disabled=""/)
   // des phases déjà données restent à l'écran
   const phases = [{ nom: 'Préparation', debut: 1, duree: 1 }] as typeof VARIABLES_VIDES.gantt_phases

@@ -71,6 +71,8 @@ _SANS_OBJET = re.compile(r"^(?:p ?m|pour memoire|memoire|sans objet|s ?o|neant|i
                          r"|i ?p ?u|y ?c(?: compris)?|y compris)\b")          # « IPU » : inclus dans les prix unitaires ; « yc » : y compris
 _NOTE = re.compile(r"^(?:localisations?|nota|n ?b|y compris)\b")     # sous un intitulé, avant sa ligne de quantité : ne la nomme pas
 _NE_PAS_CHIFFRER = re.compile(r"^ne pas (?:chiffrer|remplir|renseigner|completer)\b")
+# « Article non défini qui fera l'objet d'un devis détaillant la main d'œuvre » : rien à y chiffrer au dépôt
+_SUR_DEVIS = re.compile(r"\b(?:fera|feront|fait|font|faisant)\s+l\s+objet\s+d\s?(?:un\s+|e\s+)?devis\b")
 _A_REMPLIR = re.compile(r"^(?:a (?:completer|remplir|renseigner|chiffrer|preciser|definir)|non chiffre\w*|n ?c)\b")
 _BORDEREAU = re.compile(r"\b(?:bpu|bordereau)\b")          # à côté d'une DPGF ou d'un DQE, ses prix y sont déjà comptés
 _MONNAIE = re.compile(r"€|\b(?:eur|euros?|h ?t|hors taxes?)\b")
@@ -531,7 +533,8 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
             a_chiffrer = False
         elif hors_prix and rangee.numero_de_prix.startswith(f"{hors_prix}.") and not any(chiffres + nombres):
             a_chiffrer = False
-        if a_chiffrer and not any(chiffres + nombres) and (_titre_des_suivantes(ligne, lignes[i:], colonnes) or _est_une_consigne(ligne, colonnes)):
+        if a_chiffrer and not any(chiffres + nombres) and (_titre_des_suivantes(ligne, lignes[i:], colonnes) or _est_une_consigne(ligne, colonnes)
+                                                           or _SUR_DEVIS.search(rangee.cle)):
             a_chiffrer = False                                  # « 1.2.1 Sécurité | ens | 1 », puis « 1.2.1.1 » : ses lignes portent les prix
         if not a_chiffrer:                                      # un titre, une note, un forfait sans unité
             for j, montant in additionnes.items():

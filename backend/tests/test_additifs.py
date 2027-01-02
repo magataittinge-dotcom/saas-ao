@@ -31,6 +31,7 @@ from services.ai.dtu_autorises import _pieces_sources
 from services.ai.memoire_dossier import texte_du_dossier
 from services.ancres_projet import trouver_piece
 from services.critical_fields import build_critical_fields
+from services.exigences import deja_dites
 from services.document_tagger import assign_document_lots
 from services.dpgf_ouvrages import porte_des_prix
 from services.pages_memoire import Pages
@@ -342,6 +343,33 @@ def test_un_additif_depose_avec_le_dossier_le_corrige(client, dossier):
     assert _changements(client) == {}
     champ = client.get(f"/api/projects/{AO}/critical-fields?lot=lot1").json()["fields"]["date_limite_remise"]
     assert champ["source"]["document"] == "Additif n°1.pdf" and "19/03/2027 à 11h30" in champ["source"]["excerpt"]
+
+
+def test_une_reponse_de_l_acheteur_ne_se_compte_pas_deux_fois(client, dossier, monkeypatch):
+    """Les deux passes lisent ses réponses, et chacune les dit à sa façon. La date de remise qu'il recopie avec l'année d'avant n'engage personne."""
+    reponses = ("RÉPONSES AUX QUESTIONS\nDate limite de remise des offres : 12/03/2026 à 12h00\n1 Réponse : Chiffrage à l'unité.\n2 Réponse : Le piège est en inox, avec sa grille.\n"
+                "3 Réponse : 4 points de fixation par garde-corps.\n4 Réponse : 6 points de fixation par garde-corps.")
+    dites = {1: ["Chiffrer l'article 17MA0605 (piège à eau) à l'unité.", "Prévoir 4 points de fixation par garde-corps."],
+             2: ["Chiffrer le piège à eau (art. 17MA0605) à l'unité.", "Le piège à eau (art. 17MA0605) est en inox, avec sa grille.",
+                 "Respecter la date limite de remise des offres : 12/03/2026 à 12h00.", "Prévoir 6 points de fixation par garde-corps."]}
+
+    class Lecteur(_Lecteur):
+        def _sync_call(self, texte, systeme, passe="", *_a, **_k):
+            if "RÉPONSES AUX QUESTIONS" not in texte:
+                return super()._sync_call(texte, systeme, passe)
+            rang = 1 if passe.startswith("passe1") else 2
+            extraits = ["Chiffrage à l'unité.", "Le piège est en inox, avec sa grille.", "Date limite de remise des offres : 12/03/2026",
+                        f"{2 * rang + 2} points de fixation par garde-corps."]
+            return {"requirements": [{"exigence": e, "source_excerpt": extrait, "priority": "obligatoire", "category": "technique",
+                                      "source_document": ["Questions-réponses", "autre"][rang - 1]}
+                                     for e, extrait in zip(dites[rang], extraits[::3] if rang == 1 else extraits)], "infos_marche": {}}
+
+    monkeypatch.setattr(analysis, "DCEAnalyzer", Lecteur)
+    _publier(dossier, "Réponses.pdf", reponses)
+    _analyser(client, "lot1")
+    lues = [e["exigence_text"] for e in client.get(f"/api/projects/{AO}/compliance?lot=lot1").json() if e["source_document"] == "Réponses.pdf"]
+    assert lues == dites[1] + [dites[2][1], dites[2][3]]
+    assert _lire(client)["echeance"]["date"] == "2027-03-12"
 
 
 def test_le_passage_d_un_changement_se_lit_sans_mot_coupe(client, dossier):
@@ -718,6 +746,16 @@ def test_le_memoire_recoit_les_additifs_avant_les_pieces_qu_ils_corrigent():
     assert texte.count(entete(pieces[1], pieces)) == 1 and "Prix unitaire" not in texte
     longs = texte_du_dossier([_doc(f"Additif n°{n}.pdf", texte=str(n) * 12_000) for n in (1, 2, 3)] + pieces[:1])
     assert [longs.count(c * 100) for c in "123"] == [0, 100, 100] and "Béton courant" in longs, "les deux derniers, dix mille signes chacun"
+
+
+def test_une_reponse_deja_dite_et_celles_qui_ne_le_sont_pas():
+    """Dans le doute la ligne reste : une exigence de trop se voit, une exigence perdue non."""
+    connue = {"exigence": "Chiffrer l'article 17MA0605 (piège à eau) à l'unité", "source_document": "Réponses.pdf"}
+    redite = {"exigence": "Chiffrer le piège à eau (art. 17MA0605) à l'unité", "source_document": "Réponses.pdf"}
+    assert deja_dites([redite, redite], [connue], {"Réponses.pdf"}) == [True, False]                 # une fois chacune
+    assert deja_dites([redite], [connue], {"Autre.pdf"}) == [False]                                  # ce que dit le cahier se compte deux fois
+    assert deja_dites([{**redite, "piece": "Devis"}], [connue], {"Réponses.pdf"}) == [False]         # la pièce à remettre ne se perd pas
+    assert deja_dites([{**redite, "piece": "Devis"}], [{**connue, "piece": "Devis"}], {"Réponses.pdf"}) == [True]
 
 
 def test_les_normes_citees_par_un_additif_comptent():

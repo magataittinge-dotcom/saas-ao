@@ -151,6 +151,20 @@ def test_chaque_reponse_du_candidat_est_un_chapitre_celui_du_titre_note_au_dessu
     assert pa.rubriques_du_cadre(t)[0].texte == ["Chaque entreprise présente la note envisagée."]
 
 
+@pytest.mark.parametrize("blancs, parts", [
+    ("- Délai pour remettre le chiffrage (en jours ouvrables) :\n…………………\n- Délai pour une intervention urgente :\n…………………\n",
+     ["Délai pour remettre le chiffrage (en jours ouvrables)", "Délai pour une intervention urgente"]),
+    ("Le calendrier est celui du bon de commande.\n", None)], ids=["des-blancs-a-remplir", "rien-a-remplir"])
+def test_un_critere_dont_le_cadre_ne_laisse_que_des_blancs(blancs, parts):
+    """Après la dernière « Réponse du candidat », les délais notés 15 % : sans la règle, aucun chapitre ne les portait."""
+    texte = f"{REPONSES_ANNONCEES}Pertinence des délais d'exécution (15 %)\nLes candidats proposeront les délais suivants :\n{blancs}"
+    parties = _listes(texte, cadre=True)[0]["parties"]
+    assert len(parties) == (4 if parts else 3)
+    if parts:
+        assert parties[-1]["libelle"] == "Pertinence des délais d'exécution"
+        assert [s["libelle"].rstrip(" :") for s in parties[-1]["sous"]] == parts
+
+
 def test_ce_que_l_acheteur_attend_dans_la_case_d_a_cote():
     """« Méthodologie (20 pts) ⇥ Le candidat détaillera ses moyens… » : sans la règle, la case d'à côté entrait dans le titre, et le troisième
     critère, sous le deuxième."""
