@@ -31,6 +31,8 @@ def _lu(*textes, type_="ccap"):
     ("L’affermissement de la tranche optionnelle pourra intervenir durant le délai d’exécution des travaux prévu à l’article 4.1 du présent CCAP.",
      ("durant le délai d’exécution des travaux", False, False)),
     ("L’absence d’affermissement des tranches optionnelles ne donne lieu à aucune indemnité.", (None, True, True)),
+    # l'indemnité refusée est celle d'un arrêt du chantier, pas celle d'une tranche qui ne se fait pas
+    (AFFERMIR + "L’arrêt du chantier au mois d’août n’ouvre droit à aucune indemnité.\n", ("dans un délai de 24 mois maximum à l’issue de la tranche ferme", False, False)),
     # le délai des travaux de la tranche n'est pas celui pour la décider
     ("En cas d’affermissement, les travaux de la tranche optionnelle sont réalisés dans un délai d’exécution de 2 mois.", None),
 ])
@@ -42,6 +44,8 @@ def test_ce_que_dit_le_contrat(texte, lu):
     "Une avance est accordée lorsque le montant de la tranche ferme ou de la tranche optionnelle affermie dépasse 50 000 euros HT.",
     "Si le marché fixe une indemnité de dédit en cas de non-exécution d'une tranche optionnelle, cette indemnité est due au titulaire.",
     "Les ordres de service d’affermissement (si tranches optionnelles) sont notifiés par l'acheteur.\nLe marché ne fixe aucune indemnité d'attente ou de dédit.",
+    "Lorsque la tranche optionnelle est affermie dans un délai de 12 mois suivant la notification, ses prix restent fermes.",
+    "La tranche optionnelle pourra être affermie dans le délai prévu au contrat, par ordre de service.",
     "8.2 Affermissement des tranches optionnelles dans un délai de 12 mois ..................... 16",
     "Le marché ne fixe aucune indemnité d'attente ou de dédit.",
     # elle n'engage que les lots qu'elle nomme

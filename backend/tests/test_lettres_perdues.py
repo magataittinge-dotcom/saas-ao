@@ -29,6 +29,7 @@ MESURES = "\n".join(f"{i / 10:.2f} {i * 1.7:.3f} < {i} {i * 3}" for i in range(1
     (PERDU, True),
     ("DEPARTEMENT\n" + PERDU, True),                                                    # l'en-tête, dans une autre police, se lit encore
     (PERDU + "\nSignature numérique de Camille Fictif\nDate : 2026.02.13 15:49:49 +01'00'", True),
+    (PERDU[:420] + "\nSignature numérique de Camille Fictif\nDirecteur du service des routes\nDate : 2026.02.13 15:49:49 +01'00'", True),       # une page courte
     ("\x01\x02\x03 \x04\x05\x06\x07 \x08\x10\x11 " * 12, True),
     (LONGUE, False), (TABLEAU, False), (MESURES, False),
     ("ACTE D'ENGAGEMENT\nMARCHE PUBLIC DE TRAVAUX\nCONSTRUCTION D'UN MUR DE SOUTENEMENT", False),
