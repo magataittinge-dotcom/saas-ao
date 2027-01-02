@@ -12,6 +12,8 @@ export interface FormeMarche {
   /** L’accord-cadre retient plusieurs entreprises ; leur nombre au plus, quand le dossier le chiffre. */
   plusieurs?: boolean
   titulaires?: number | null
+  /** « 500 € » : ce que coûte une consultation laissée sans réponse, dans un accord-cadre à marchés subséquents. */
+  penalite_sans_reponse?: string | null
   minimum?: string | null
   maximum?: string | null
   maximum_du_lot?: boolean
@@ -75,9 +77,10 @@ export function formeMarche(champ: ChampFormeMarche | null | undefined): { valeu
   const commandes = retenues + (f.forme === 'bons_de_commande'
     ? `Les travaux se commandent un par un${retenues ? ', à l’une ou à l’autre' : ''}`
     : `Chaque besoin donne lieu à un contrat de plus, ${retenues ? 'en général après une nouvelle mise en concurrence entre elles' : 'parfois après une nouvelle mise en concurrence'}`)
+  const sansReponse = f.penalite_sans_reponse ? ` Ne pas répondre à l’une de ces consultations, sans le justifier, coûte ${f.penalite_sans_reponse}.` : ''
   const suite = f.montants_acte ? ' Montants écrits dans l’acte d’engagement.' : ''
   return {
     valeur: espacesFr([NOMS[f.forme], duree(f)].filter(Boolean).join(' : ') + (montants ? `, ${montants}` : '')),
-    precision: (f.sans_minimum ? `${commandes}\u00a0: aucun montant n’est garanti.` : `${commandes}.`) + suite + espacesFr(rabais(f)), source: champ.source,
+    precision: (f.sans_minimum ? `${commandes}\u00a0: aucun montant n’est garanti.` : `${commandes}.`) + espacesFr(sansReponse) + suite + espacesFr(rabais(f)), source: champ.source,
   }
 }

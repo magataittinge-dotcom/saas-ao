@@ -21,7 +21,7 @@ BONS, SUBSEQUENTS, TRANCHES = "bons_de_commande", "marches_subsequents", "tranch
 # (les pénalités du CCAG), ou « les montants fermes du marché (tranches fermes, bons de commande notifiés) », ne disent rien de celui-ci.
 _ACCORD = r"(?:accords?[\s–—-]{1,3}cadres?|(?:marche|presents marches)(?: publics?)?(?: de travaux)?)"
 _FORMES = (
-    (BONS, re.compile(rf"\b{_ACCORD}\b(?:(?!\bpas\b|\btranches?\b)[^.;:]){{0,120}}?\bbons\s+de\s+commandes?\b")),
+    (BONS, re.compile(rf"\b{_ACCORD}\b(?:(?!\bpas\b|\btranches?\b|\bsubsequents?\b)[^.;:]){{0,120}}?\bbons\s+de\s+commandes?\b")),
     (SUBSEQUENTS, re.compile(r"\baccords?[\s–—-]{1,3}cadres?\b[^.;:]{0,120}?\bmarches?\s+subsequents?\b")),
 )
 # « Le présent marché constitue un marché ordinaire », « Forme du contrat : marché ordinaire » : dit, le reste du dossier ne le contredit plus.
@@ -53,9 +53,20 @@ _EN_TOUT = re.compile(rf"\bduree\s+(?:maxim|total|global)\w*\b[^.;,(]{{0,60}}?(?
 # « Quelle que soit la date de commencement, il se terminera le 31 décembre 2027. Il est reconductible trois fois. »
 _JUSQU_AU = re.compile(r"\b(?:se\s+termin\w+|prend\w*\s+fin|s.acheve\w*|expire\w*|arrive\w*\s+a\s+echeance|jusqu.au)\s+(?:le\s+|au\s+)?"
                        r"(?P<jour>\d{1,2}(?:er)?\s+(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\s+20\d\d|\d\d/\d\d/20\d\d)\b")
+# « La durée de validité de l'accord-cadre est de 36 mois », ou la case d'un tableau : « Durée 36 mois ».
+_DU_CONTRAT = (
+    re.compile(rf"\bduree\s+(?:(?:de\s+validite|globale|totale|maximale)\s+)?(?:de\s+l.accord[\s–—-]{{1,3}}cadre|du\s+(?:present\s+)?(?:marche|contrat))\s+"
+               rf"(?:est|:)\s*(?:fixee\s+a\s+|de\s+)?{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b"),
+    re.compile(rf"^[^\w\n]*duree[^\S\n|:]*[|:]?[^\S\n]*{_nombre('n')}[^\S\n]+(?P<unite>ans?|annees?|mois)[^\w\n]*$", re.M),
+)
+# « En cas d'absence de réponse non justifiée aux marchés subséquents, le titulaire encourt une pénalité de 500 € »
+_SANS_REPONSE = re.compile(r"\b(?:absence|defaut)\s+(?:de\s+)?(?:reponse|(?:remise\s+d.\s?)?offre)\b[^.;€]{0,160}?\bpenalite\b(?:(?!\bjour)[^.;€]){0,60}?"
+                           r"(?P<montant>\b\d[\d .\u00a0\u202f]{0,9}(?:,\d\d)?)\s*(?:€|euros?)(?:\s*(?P<taxe>h\.?t|ttc|t\.t\.c))?(?![^.;\n]{0,20}\bjour)")
 _CONCLU = re.compile(r"\b(?:conclus?e?s?|passee?s?|etablie?s?)\b[^.;]{0,60}?\b(?=(?:periode|duree)\b)")
 # « Une durée maximale de reconduction de 3 ans » n'est pas la durée totale.
 _TOTALE = re.compile(rf"\b(?:total\w*|maxim\w+|globale|exced\w+|depass\w+|comprises?|soit)\b(?:(?!\breconduct)[^.;]){{0,60}}?\b{_nombre('n')}\s+(?P<unite>ans?|annees?|mois)\b")
+# « Ils pourront par ailleurs prendre la forme d'un accord-cadre à bons de commande » : les marchés à venir, pas celui-ci.
+_EVENTUELLE = re.compile(r"\bp(?:eut|euvent|ourra|ourront)\b[^.;]{0,40}\bforme\s+(?:d.|de)\s*(?:un\s+|des\s+)?$")
 _LIGNE_MAX = 300
 _PASSAGES = 40                                # un règlement parle une dizaine de fois de sa durée
 _PASSAGE_MAX = 400                            # au-delà, une citation ne se retrouve plus d'un coup d'œil
@@ -179,6 +190,8 @@ def _duree_et_reconductions(t: Texte) -> tuple[dict, Optional[re.Match]]:
     for m in islice(_CONCLU.finditer(t.plie), _PASSAGES):
         if initiale := _INITIALE.match(t.plie, m.end()):
             return {"duree": _duree(initiale), "reconductible": False}, initiale
+    if dite := next((m for motif in _DU_CONTRAT for m in _dites(t, motif)), None):
+        return {"duree": _duree(dite), "reconductible": False}, dite
     return {}, None
 
 
@@ -232,10 +245,16 @@ def _titulaires(t: Texte) -> dict:
 
 def _accord_cadre(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
     for forme, motif in _FORMES:
-        if m := next(_dites(t, motif), None):
+        if m := next((m for m in _dites(t, motif) if not _EVENTUELLE.search(t.plie[max(0, m.start() - 60):m.start()])), None):
             duree, ou = _duree_et_reconductions(t)
-            return {"forme": forme, **duree, **_titulaires(t), **_montants(t)}, ou or m
+            return {"forme": forme, **duree, **_titulaires(t), **_montants(t), **_sans_reponse(t, forme)}, ou or m
     return None, None
+
+
+def _sans_reponse(t: Texte, forme: str) -> dict:
+    """Ce que coûte une consultation laissée sans réponse, quand chaque besoin en donne une."""
+    m = next(_dites(t, _SANS_REPONSE), None) if forme == SUBSEQUENTS else None
+    return {"penalite_sans_reponse": _montant(m)} if m else {}
 
 
 def _montants(t: Texte) -> dict:
@@ -350,14 +369,15 @@ def _completer(accord_cadre: dict, autre: dict) -> bool:
     sans_maximum = not accord_cadre.keys() & {"maximum", "maximums"}
     sans_minimum = not (accord_cadre["sans_minimum"] or accord_cadre["minimum"] or accord_cadre.get("minimums"))
     groupes = [(sans_duree, ("duree", "reconductible", "reconductions", "duree_totale")), (sans_maximum, ("maximum", "maximums")),
-               (sans_minimum, ("sans_minimum", "minimum", "minimums")), (not accord_cadre.get("plusieurs"), ("plusieurs", "titulaires"))]
+               (sans_minimum, ("sans_minimum", "minimum", "minimums")), (not accord_cadre.get("plusieurs"), ("plusieurs", "titulaires")),
+               (not accord_cadre.get("penalite_sans_reponse"), ("penalite_sans_reponse",))]
     pris: dict = {}
     for manque, cles in groupes:
         dit = {cle: autre[cle] for cle in cles if cle in autre}          # un groupe se prend entier : qui lit la durée lit aussi ses reconductions
         if manque and any(dit.values()):
             pris |= dit
     accord_cadre.update(pris)
-    return "duree" in pris or sans_duree and bool(pris)
+    return "duree" in pris or sans_duree and bool(pris.keys() - {"penalite_sans_reponse"})
 
 
 _CADRE_REDACTION = (

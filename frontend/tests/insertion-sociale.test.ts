@@ -26,3 +26,8 @@ test('dans « À vérifier avant de vous engager », avec son passage', () => {
   assert.deepEqual([point.id, point.libelle, point.source], ['insertion', 'Clause d’insertion', source])
   assert.match(point.precision ?? '', /intérim d’insertion/)
 })
+
+test('un plancher d’heures n’est pas leur nombre', () => {
+  assert.equal(heuresInsertion({ value: { heures: 35, plancher: true }, source })?.valeur,
+    'Des heures de travail sont à confier à des personnes en insertion. L’acheteur en fixe le nombre\u00a0: 35\u00a0au moins.')
+})
