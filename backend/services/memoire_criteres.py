@@ -410,6 +410,8 @@ def qui_servent(gardees: list[dict], attendues: Iterable[dict] = ()) -> Callable
     def servent(critere: str, nom: str, racines: frozenset[str]) -> list[str]:
         if siennes := chapitres.get(id_du_critere(critere, nom)):
             return siennes
+        if meme := nommes.get(_plat(nom)):                      # « Entretien » : un seul mot, mais c'est le titre du chapitre
+            return chapitres[meme]
         if redit := _chapitre_du_critere(nom, {chapitre: mots for chapitre, (_cle, mots) in tetes.items()}):
             return chapitres[redit]
         if len(cadres) > 1 and (note := _cadre_du_critere(nom, cadres)):

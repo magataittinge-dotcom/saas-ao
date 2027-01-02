@@ -911,6 +911,16 @@ def test_un_cadre_decoupe_comme_la_grille_de_notation_sert_chaque_critere_par_so
     assert {p["cle"]: [c["nom"] for c in r["par_partie"][p["cle"]]] for p in plan} == {p["cle"]: [noms[p["chapitre"]["id"]]] for p in plan}
 
 
+def test_un_chapitre_du_nom_du_sous_critere_le_sert_en_entier_meme_en_un_seul_mot():
+    (cadre,) = listes_du_memoire([{"texte": "1. Entretien\n- Organisation, planning\n- Moyens humains et matériel\n2. Gestion des déchets\n", "cadre": True,
+                                   "source": {"type": "cadre", "id": "c", "document": "Cadre.docx", "page": None}}])
+    criteres = [{"nom": "Valeur technique", "poids": 40, "sous_criteres": [{"nom": "Entretien", "poids": 5}, {"nom": "Gestion des déchets", "poids": 5}]}]
+    plan = pc.proposer(criteres, [cadre])
+    par_partie = pm.rattacher_criteres(plan, criteres, cadre["parties"])["par_partie"]
+    assert [(p["titre"], par_partie[p["cle"]][0]["nom"]) for p in plan if not p.get("retiree")] == [
+        ("Entretien", "Entretien"), ("Organisation, planning", "Entretien"), ("Moyens humains et matériel", "Entretien"), ("Gestion des déchets", "Gestion des déchets")]
+
+
 def test_un_critere_a_plusieurs_sujets_ne_tient_pas_dans_le_chapitre_d_un_seul():
     plan = [{"cle": f"partie_c.ajout_{i}", "titre": titre, "chapitre": _chap(str(i), titre)} for i, titre in enumerate(
         ["Gestion et valorisation des déchets", "Fiches des matériaux avec leur provenance", "Maîtrise des nuisances"])]
