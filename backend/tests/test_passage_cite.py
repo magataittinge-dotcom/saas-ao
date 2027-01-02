@@ -64,8 +64,7 @@ Le pli est remis avant la date limite. La demande de l'acheteur est satisfaite o
     ("L'acte d'engagement (AE) et ses annexes Oui", "L'acte d'engagement (AE) et ses annexes", "oui"),
     ("Relevé d'Identité Bancaire", "Relevé d'Identité Bancaire", "non"),
     ("Le mémoire technique justifiant des dispositions que compte prendre le candidat pour",
-     "Le mémoire technique justifiant des dispositions que compte prendre le candidat pour mener à bien sa prestation. Ce document sert au "
-     "jugement.", "oui"),
+     "Le mémoire technique justifiant des dispositions que compte prendre le candidat pour mener à bien sa prestation.", "oui"),
     ("Indication des techniciens ou des organismes techniques, qu'ils", "Indication des techniciens ou des organismes techniques, qu'ils soient "
      "ou non intégrés au candidat, et notamment des responsables du contrôle de la qualité", "non"),
     # hors du tableau : après lui, ou sous un autre article

@@ -286,3 +286,17 @@ def test_une_annexe_numerotee_garde_ses_articles():
     annexe = "ARTICLE 2 — DÉPÔT DES PLIS\nLe pli est déposé.\nANNEXE\n1.1 Objet de l'annexe\nElle décrit le site.\n1.2 Accès\n2.1 Horaires\n3.1 Sécurité\nLe port du casque est obligatoire.\n"
     assert article_avant(annexe, "Elle décrit le site") == "Article 1.1 — Objet de l'annexe"
     assert article_avant(annexe, "Le port du casque est obligatoire") == "Article 3.1 — Sécurité"
+
+
+def test_un_mot_qui_finit_par_n_finit_aussi_la_phrase():
+    """« …à l'attribution. » passait pour l'abrègement « n. » : la phrase suivante était lue avec elle."""
+    from services.listes_texte import Texte
+    from services.rc_article import phrase_entiere
+
+    def dite(texte: str, mot: str) -> str:
+        return phrase_entiere(Texte(texte), texte.index(mot), texte.index(mot) + len(mot))[0].strip()
+
+    deux = "Si les options sont retenues, elles le seront à l'attribution.\nVous devez chiffrer ces options dès la consultation. Le prix compte."
+    assert dite(deux, "chiffrer") == "Vous devez chiffrer ces options dès la consultation."
+    assert dite(deux, "retenues") == "Si les options sont retenues, elles le seront à l'attribution."
+    assert dite("Le mémoire suit l'annexe n. 3 du règlement. Il compte vingt pages.", "suit") == "Le mémoire suit l'annexe n. 3 du règlement."
