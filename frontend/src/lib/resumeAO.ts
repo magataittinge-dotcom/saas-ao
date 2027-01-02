@@ -99,7 +99,7 @@ export function cartesResumeAO(
 // ── À vérifier avant de vous engager ─────────────────────────────────────────
 
 export interface PointAVerifier {
-  id: 'ia' | 'signature' | 'forme' | 'prestations' | 'options' | 'variantes-exigees' | 'insertion' | 'penalites' | 'delai' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'negociation' | 'assurances'
+  id: 'ia' | 'signature' | 'forme' | 'prestations' | 'options' | 'variantes-exigees' | 'insertion' | 'penalites' | 'delai' | 'tranches' | 'visite' | 'variantes' | 'garanties' | 'validite' | 'negociation' | 'assurances'
   libelle: string
   valeur: string
   /** Sous la valeur, en plus petit : ce qu'une autre pièce en dit. */
@@ -120,6 +120,7 @@ interface ChampsAVerifier extends ChampsCritiquesCarte {
   variantes_exigees?: ChampPrestations
   variantes?: ChampVariantes
   negociation?: ChampNegociation
+  tranches_optionnelles?: ChampTranches
   insertion?: ChampInsertion
 }
 
@@ -134,6 +135,13 @@ export interface ChampVariantes {
 /** Ce que le règlement dit de la négociation (`services/negociation.py`) ; `sans_elle` : il peut attribuer sur les offres remises. */
 export interface ChampNegociation {
   value: { regime: 'prevue' | 'reservee' | 'exclue'; avec: string | null; sans_elle: boolean } | null
+  source: SourceFait | null
+}
+
+/** Ce que le contrat dit de ses tranches optionnelles (`services/tranches_optionnelles.py`) ; `quand` : jusqu'à quand l'acheteur peut les
+ *  décider, dans ses mots, `sans_indemnite` : il ne doit rien s'il y renonce. */
+export interface ChampTranches {
+  value: { quand: string | null; sans_indemnite: boolean; plusieurs: boolean } | null
   source: SourceFait | null
 }
 
@@ -210,6 +218,15 @@ export function pointsAVerifier(
   }
   const delai = (champs?.delai_execution?.value ?? '').trim() || (i.duree_marche ?? '').trim()
   if (delai) points.push({ id: 'delai', libelle: 'Délai d’exécution', valeur: delai, source: champs?.delai_execution?.value ? champs.delai_execution.source : source('duree_marche', /d[ée]lai d.ex[ée]cution|dur[ée]e du march/i) })
+  const t = champs?.tranches_optionnelles?.value
+  if (t) {
+    const sansRien = t.plusieurs ? 'Aucune indemnité si l’acheteur ne les retient pas.' : 'Aucune indemnité si l’acheteur ne la retient pas.'
+    points.push({
+      id: 'tranches', libelle: t.plusieurs ? 'Tranches optionnelles' : 'Tranche optionnelle', source: champs?.tranches_optionnelles?.source ?? null,
+      valeur: t.quand ? `${t.plusieurs ? 'Décidées' : 'Décidée'} par l’acheteur ${t.quand}.` : sansRien,
+      precision: t.quand && t.sans_indemnite ? sansRien : undefined,
+    })
+  }
 
   const v = champs?.visite_site?.value
   if (v?.statut === 'obligatoire' || v?.statut === 'facultative') {
