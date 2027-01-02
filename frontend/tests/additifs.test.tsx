@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ChangementsAcheteur from '@/components/project/ChangementsAcheteur'
 import { exigencesDesAdditifs, pointsChanges, sourceAdditif } from '@/lib/additifs'
-import { construireCarteAO, listeCriteres } from '@/lib/carteAO'
+import { construireCarteAO, listeCriteres, plusNotes } from '@/lib/carteAO'
 import { faitsDepot } from '@/lib/depotDossier'
 import { libelleSousCritere } from '@/lib/memoireCriteres'
 import { trouverPieceCitee } from '@/lib/pieceCitee'
@@ -151,6 +151,21 @@ test('une date saisie par le client, une autre dans l’additif : c’est l’ad
 test('des critères classés sans pondération : leurs noms, jamais « null % » ; une décimale prend sa virgule', () => {
   assert.equal(listeCriteres([{ nom: ' Prix ', poids: null }, { nom: 'Valeur\ntechnique', poids: 37.5 }, { nom: '', poids: 10 }]), 'Prix · Valeur technique\u00a037,5\u00a0%')
   assert.deepEqual([libellePoids('Délais', 7.5), libelleSousCritere('Moyens', 12.5), libellePoids('Prix', null)], ['Délais · 7,5\u00a0%', 'Moyens · 12,5\u00a0%', 'Prix'])
+})
+
+test('ce qui pèse le plus dans la note se dit sous les critères, quand le règlement le chiffre', () => {
+  const sous = [{ nom: 'Moyens humains', poids: 8 }, { nom: 'Moyens matériels', poids: 8 }, { nom: 'Méthodologie', poids: 12 }, { nom: 'Planning détaillé à la semaine', poids: 22 }, { nom: 'Déchets', poids: 10 }]
+  const criteres = (sous_criteres: { nom: string; poids: number | null }[], poids = 60) => [{ nom: 'Prix', poids: 90, sous_criteres: [] }, { nom: 'Délais', poids: 10 }, { nom: 'Valeur technique', poids, sous_criteres }]
+  const dit = '«\u00a0Valeur technique\u00a0»\u00a0: Planning détaillé à la semaine (22), Méthodologie (12), Déchets (10), sur 60.'
+  assert.equal(plusNotes(criteres(sous)), `Le plus noté dans ${dit}`)
+  assert.equal(construireCarteAO({ projet: { criteres_jugement: criteres(sous) } } as never).find((f) => f.id === 'criteres')?.note, `Le plus noté dans ${dit}`)
+  // sans chiffre, ou un chiffre qui n'est pas celui de la note, ou un critère par lot : rien
+  assert.equal(plusNotes(criteres(sous.map((s) => ({ ...s, poids: null })))), undefined)
+  assert.equal(plusNotes(criteres(sous, 35)), undefined)
+  assert.equal(plusNotes(criteres(sous.map((s, i) => ({ ...s, nom: `Lot ${i} – ${s.nom}` })))), undefined)
+  assert.equal(plusNotes([{ nom: 'Prix', poids: 100 }]), undefined)
+  const long = plusNotes(criteres([{ nom: `Adéquation des moyens humains et matériels avec le chantier (${'détail '.repeat(20)})`, poids: 32.5 }, { nom: 'Autre', poids: 27.5 }]))
+  assert.equal(long, 'Le plus noté dans «\u00a0Valeur technique\u00a0»\u00a0: Adéquation des moyens humains et matériels avec le chantier… (32,5), Autre (27,5), sur 60.')
 })
 
 test('au dépôt : les additifs sont nommés, le tableau des prix et l’acte d’engagement aussi', () => {

@@ -109,6 +109,12 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.equal(limitee.precision, 'À demander au plus tard 8 jours calendaires avant la remise des offres. À faire au plus tard le vendredi 15 janvier 2027.')
   const [assurances] = pointsAVerifier(null, { assurances_specifiques: ['Décennale', 'Responsabilité civile, dommages corporels compris', 'Décennale (sous-traitants)'] }, [])
   assert.equal(assurances.valeur, 'Décennale\u00a0; Responsabilité civile, dommages corporels compris', 'une assurance peut porter une virgule')
+  // le règlement demande « la preuve d’une assurance » ; l’article du cahier des clauses nomme celles que l’écran affiche
+  const ex = (source_document: string, source_page: number, exigence_text: string) => ({ source_document, source_page, exigence_text, source_excerpt: null })
+  const dans = [ex('RC.pdf', 8, 'Fournir la preuve d’une assurance pour les risques professionnels.'), ex('CCAP.pdf', 9, 'Souscrire une assurance de responsabilité civile, dommages corporels compris.'),
+    ex('CCAP.pdf', 10, 'Souscrire une assurance responsabilité civile.')]
+  const source = (i: number) => pointsAVerifier(null, { assurances_specifiques: ['Responsabilité civile, dommages corporels compris'] }, dans.slice(0, i) as never)[0].source
+  assert.deepEqual([source(1)?.document, source(3)?.document, source(3)?.page], ['RC.pdf', 'CCAP.pdf', 9])
   const proposee = (v: Record<string, unknown>) => pointsAVerifier({ visite_site: { value: { statut: 'obligatoire', ...v }, source: null } } as never, {}, [], new Date('2024-06-01')).find((p) => p.id === 'visite')?.valeur
   const deux = ['2024-07-11', '2024-07-18']
   assert.equal(proposee({ date: deux[0], jours: deux }), 'Obligatoire, jours proposés\u00a0: jeudi 11 juillet ou jeudi 18 juillet 2024')

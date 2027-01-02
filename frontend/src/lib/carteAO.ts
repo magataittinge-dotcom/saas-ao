@@ -20,7 +20,7 @@ export type { SourceFait }
 export interface ChampsCritiquesCarte {
   date_limite_remise?: { value: { date: string; heure: string | null; jour_ecrit?: string } | null; source: SourceFait | null }
   visite_site?: { value: VisiteLue | null; source: SourceFait | null }
-  criteres?: { value: { nom: string; poids: number | null }[] | null; source: SourceFait | null }
+  criteres?: { value: CritereNote[] | null; source: SourceFait | null }
   delai_execution?: { value: string | null; source: SourceFait | null }
 }
 
@@ -32,7 +32,7 @@ export interface ProjetCarte {
   maitre_ouvrage?: string | null
   selected_lot_name?: string | null
   lots_detectes?: { nom: string; hors_consultation?: boolean }[] | null
-  criteres_jugement?: { nom: string; poids: number | null }[] | null
+  criteres_jugement?: CritereNote[] | null
   infos_marche?: {
     objet?: string | null
     maitre_ouvrage?: string | null
@@ -175,6 +175,23 @@ const texteNet = (v: string | null | undefined) => (v ?? '').replace(/\s+/g, ' '
 export const listeCriteres = (criteres: readonly { nom: string; poids: number | null }[]): string =>
   criteres.filter((c) => c && c.nom).map((c) => (c.poids == null ? texteNet(c.nom) : `${texteNet(c.nom)}\u00a0${pourcent(c.poids)}`)).join(' · ')
 
+interface CritereNote { nom: string; poids: number | null; sous_criteres?: { nom: string; poids: number | null }[] }
+
+const SOUS_CRITERES_DITS = 3
+const NOM_COURT = 70
+const enBref = (nom: string) => (nom.length <= NOM_COURT ? nom : `${nom.slice(0, NOM_COURT).replace(/[\s,;:(–-]+\S*$/, '').replace(/\s*\([^)]*$/, '')}…`)
+
+/** Ce qui pèse le plus dans la note, hors prix : « Planning détaillé à la semaine (22), … sur 60 ». Rien si le règlement ne chiffre pas ses
+ *  sous-critères, s’ils ne font pas la note du critère, ou s’ils changent d’un lot à l’autre. */
+export function plusNotes(criteres: readonly CritereNote[]): string | undefined {
+  const technique = criteres.filter((c) => c?.nom && !/\bprix\b/i.test(c.nom)).reduce<CritereNote | null>((m, c) => ((m?.poids ?? 0) >= (c.poids ?? 0) ? m : c), null)
+  const sous = (technique?.sous_criteres ?? []).filter((s) => s?.nom && s.poids)
+  const somme = sous.reduce((n, s) => n + (s.poids ?? 0), 0)
+  if (!technique?.poids || sous.length < 2 || Math.abs(somme - technique.poids) > 0.5 || [technique, ...sous].some((c) => /\blots?\b/i.test(c.nom))) return undefined
+  const dits = [...sous].sort((a, b) => (b.poids ?? 0) - (a.poids ?? 0)).slice(0, SOUS_CRITERES_DITS)
+  return `Le plus noté dans «\u00a0${texteNet(technique.nom)}\u00a0»\u00a0: ${dits.map((s) => `${enBref(texteNet(s.nom))} (${String(s.poids).replace('.', ',')})`).join(', ')}, sur ${String(technique.poids).replace('.', ',')}.`
+}
+
 export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
   const { projet, champs } = e
   const maintenant = e.maintenant ?? new Date()
@@ -230,8 +247,9 @@ export function construireCarteAO(e: EntreeCarte): FaitCarte[] {
   const comptes = comptesDetailles(e.pieces ?? [], echeance?.date ?? null)
   if (comptes.total > 0) faits.push({ id: 'pieces', libelle: 'Pièces', valeur: phraseComptesUtiles(comptes), action: comptes.pretes < comptes.total, comptes })
 
-  const criteres = listeCriteres(champs?.criteres?.value ?? projet.criteres_jugement ?? [])
-  if (criteres) faits.push({ id: 'criteres', libelle: 'Critères de jugement', valeur: criteres, source: champs?.criteres?.source ?? null, large: true })
+  const notes = champs?.criteres?.value ?? projet.criteres_jugement ?? []
+  const criteres = listeCriteres(notes)
+  if (criteres) faits.push({ id: 'criteres', libelle: 'Critères de jugement', valeur: criteres, note: plusNotes(notes), source: champs?.criteres?.source ?? null, large: true })
 
   const delai = texteNet(champs?.delai_execution?.value) || texteNet(infos.duree_marche)
   if (delai) {

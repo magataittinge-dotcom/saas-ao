@@ -12,6 +12,7 @@ import { formeMarche, type ChampFormeMarche } from '@/lib/formeMarche'
 import { heuresInsertion, type ChampInsertion } from '@/lib/insertionSociale'
 import { optionsPrevues, prestationsImposees, type ChampPrestations } from '@/lib/prestationsSupplementaires'
 import { enumerer } from '@/lib/depotDossier'
+import { motsSignificatifs } from '@/lib/motsSignificatifs'
 import { dateLongue, joursDeVisite, joursSansVisite, limitesDeVisite, statutVisite, visitePassee } from '@/lib/carteAO'
 import { phraseComptesUtiles } from '@/lib/resumePieces'
 import { phraseExigences } from '@/lib/analyseLibelles'
@@ -149,6 +150,16 @@ export function sourceParMots(exigences: readonly ExigenceCitee[], mots: RegExp)
   return e?.source_document ? { document: e.source_document, page: e.source_page ?? null, excerpt: e.source_excerpt ?? null } : null
 }
 
+/** L’exigence qui redit le plus de mots de la valeur : la « preuve d’une assurance pour les risques professionnels » du règlement précédait
+ *  l’article du cahier des clauses qui nomme chaque assurance. À égalité, la première. */
+function sourceDe(valeur: string, exigences: readonly ExigenceCitee[], mots: RegExp): SourceFait | null {
+  const dits = motsSignificatifs(valeur)
+  const communs = (e: ExigenceCitee) => [...motsSignificatifs(`${e.exigence_text} ${e.source_excerpt ?? ''}`)].filter((mot) => dits.has(mot)).length
+  const parlent = exigences.filter((e) => sourceParMots([e], mots)).map((e) => ({ e, n: communs(e) }))
+  const plus = parlent.reduce<typeof parlent[number] | null>((m, x) => (m && m.n >= x.n ? m : x), null)
+  return plus && sourceParMots([plus.e], mots)
+}
+
 // « la durée de garantie des articles », « des garanties techniques et financières » : d'autres garanties, à d'autres pages.
 const RETENUE = /retenue de garantie|garantie (?:à première demande|bancaire)|caution (?:personnelle|bancaire|solidaire)/i
 
@@ -244,7 +255,7 @@ export function pointsAVerifier(
     })
   }
   const assurances = (i.assurances_specifiques ?? []).filter((a) => !/sous-?\s?traitant/i.test(a)) // celles d'un sous-traitant n'engagent pas l'entreprise
-  if (assurances.length) points.push({ id: 'assurances', libelle: 'Assurances demandées', valeur: assurances.join('\u00a0; '), source: sourceParMots(exigences, /assurance/i) })
+  if (assurances.length) points.push({ id: 'assurances', libelle: 'Assurances demandées', valeur: assurances.join('\u00a0; '), source: sourceDe(assurances.join(' '), exigences, /assurance/i) })
   return points
 }
 
