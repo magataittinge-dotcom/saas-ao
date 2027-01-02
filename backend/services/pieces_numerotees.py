@@ -114,7 +114,7 @@ def _intitulees(pieces: list, dits: dict, lots: list) -> dict:
     pris = {(p.type, lot) for p in pieces if not est_commune(dits[p.id]) for lot in dits[p.id]}
     trouves, sans_le_mot = {}, defaultdict(dict)
     for piece in pieces:
-        nom = re.sub(r"\.\w{2,4}$", "", piece.file_name or "")[:_NOM_MAX]
+        nom = _sans_extension(piece)
         if not est_commune(dits[piece.id]) or lots_cites(nom) or dit_tous_les_lots(nom):
             continue
         jetons = _jetons(nom)
@@ -140,24 +140,46 @@ def _mal_numerotees(pieces: list, dits: dict, lots: list) -> dict:
     le lot 8, parce qu'un lot ajouté après coup a décalé les numéros. L'entreprise du lot 8 recevait le tableau de prix du chauffage.
 
     L'intitulé l'emporte si rien ne relie le nom au lot de son numéro, qu'un seul autre lot s'y reconnaît, et qu'une autre pièce le
-    confirme : bien numérotée, elle porte les mêmes mots (« LOT 08_CCTP ELEC »), ou décalée d'autant."""
-    intitules = _intitules(lots)
+    confirme : bien numérotée, elle porte les mêmes mots (« LOT 08_CCTP ELEC »), ou décalée d'autant. Le nom de l'opération, que toutes les
+    pièces redisent, n'est l'intitulé d'aucune : « Cinéma - CCTP - Lot 14.pdf » passait au lot 13, « Sièges de cinéma »."""
+    intitules, de_l_operation = _intitules(lots), _mots_de_l_operation(pieces, dits)
     metiers = {numero: _metiers(" ".join(mots)) for numero, mots in intitules.items()}
-    justes, decalees = defaultdict(set), {}
+    justes, decalees, servis = defaultdict(set), {}, defaultdict(set)
     for piece in pieces:
-        nom = re.sub(r"\.\w{2,4}$", "", piece.file_name or "")[:_NOM_MAX]
-        numero, mots = dits[piece.id][0] if len(dits[piece.id]) == 1 else None, _mots(nom)
+        nom = _sans_extension(piece)
+        numero, mots = dits[piece.id][0] if len(dits[piece.id]) == 1 else None, _mots(nom) - de_l_operation
         if numero not in intitules or [str(lot) for lot in lots_cites(nom)] != [numero]:
             continue
         communs = {autre: mots_communs for autre, intitule in intitules.items() if (mots_communs := _communs(mots, intitule))}
         if numero in communs:
             justes[numero] |= communs[numero]
+            servis[piece.type, numero] |= communs[numero]
         elif len(communs) == 1 and not _metiers(" ".join(mots)) & metiers[numero]:
             [(sien, siens)] = communs.items()
             decalees[piece.id] = numero, sien, siens
+    # Le lot qui a déjà son propre cahier sous ces mots n'en attend pas un second
+    natures = {piece.id: piece.type for piece in pieces}
+    decalees = {id_: vers for id_, vers in decalees.items() if not _communs(vers[2], servis[natures[id_], vers[1]])}
     ecarts = Counter(int(sien) - int(numero) for numero, sien, _ in decalees.values() if (numero + sien).isdigit())
     return {id_: [sien] for id_, (numero, sien, siens) in decalees.items()
             if _communs(siens, justes[sien]) or (numero + sien).isdigit() and ecarts[int(sien) - int(numero)] > 1}
+
+
+def _mots_de_l_operation(pieces: list, dits: dict) -> set[str]:
+    """Les mots qu'un nom de pièce partage avec une pièce de plusieurs lots, ou avec celles de trois lots différents."""
+    partout, porteurs = set(), defaultdict(set)
+    for piece in pieces:
+        siens, mots = dits[piece.id], _mots(_sans_extension(piece))
+        if len(siens) != 1 or est_commune(siens):
+            partout |= mots
+        else:
+            for mot in mots:
+                porteurs[mot].add(siens[0])
+    return partout | {mot for mot, lots in porteurs.items() if len(lots) > 2}
+
+
+def _sans_extension(piece) -> str:
+    return re.sub(r"\.\w{2,4}$", "", piece.file_name or "")[:_NOM_MAX]
 
 
 def _metiers(texte: str) -> set[str]:
@@ -197,7 +219,7 @@ def _numerotees(pieces: list, dits: dict, lots: list) -> dict:
         return {}
     familles: dict = defaultdict(list)
     for piece in pieces:
-        nom = re.sub(r"\.\w{2,4}$", "", piece.file_name or "")[:_NOM_MAX]
+        nom = _sans_extension(piece)
         if not (lots_cites(nom) or dit_tous_les_lots(nom)):
             familles[piece.type].append((piece, nom, _jetons(nom)))
     series: dict = defaultdict(list)
