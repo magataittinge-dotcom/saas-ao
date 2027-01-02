@@ -37,8 +37,9 @@ _MAJOREE = re.compile(r"\bau[-\s]+dela\s+d(?:e|u|.\s?un\s+delai\s+de)\s+(?P<jour
 _SUITE = 400
 # « Jusqu'à 99 999,99 € = 200 € ⏎ 100 000 € à 299 999,99 € = 400 € ⏎ 1 000 000 € et plus = 1 000 € » : la pénalité d'un jour, selon le marché.
 _SOMME = r"\d[\d .\u00a0\u202f]{0,12}(?:,\d{1,2})?\s?(?:€|euros?\b)(?:\s?h\.?\s?t\b\.?)?"
-_RANGEE_DE_BAREME = re.compile(rf"^[^\w\n]*(?=[^\n]*(?:\bjusqu.a\b|\bet plus\b|\bau[- ]dela\b|\b(?:in|su)perieure?\b|€[^\n\d]{{0,12}}\ba\s+\d|\bentre\b))"
-                               rf"[^\n=:|]{{0,40}}?{_SOMME}[^\n=:|]{{0,60}}?\s*[=:|]\s*(?P<jour>{_SOMME})[^\w\n]*$", re.M)
+_UNE_TRANCHE = re.compile(r"\bjusqu.a\b|\bet plus\b|\bau[- ]dela\b|\b(?:in|su)perieure?\b|€[^\d]{0,12}\ba\s+\d|\bentre\b")
+_RANGEE_DE_BAREME = re.compile(rf"[^=:|]{{0,40}}?{_SOMME}[^=:|]{{0,60}}?[=:|]\s*(?P<jour>{_SOMME})\W*")
+_LIGNE_COURTE = re.compile(r"^[^\n]{8,200}$", re.M)         # au-delà, ce n'est pas une rangée : rien à y chercher
 _RANGEES, _ENTRE_RANGEES, _SUR_LE_BAREME = 3, 20, 700
 # « P = V x R / 1000 », la forme du CCAG : V la valeur des travaux en retard, R le nombre de jours.
 _EN_FORMULE = re.compile(r"\bp\s*=\s*v\s*[x×*]\s*r\s*/\s*(\d(?:[\d .]{2,5}\d))(?!\d)")
@@ -82,7 +83,9 @@ def du_dossier(pieces: Collection, dite: Optional[str] = None) -> Penalites:
 def _bareme(norme: str) -> list[re.Match]:
     """Les rangées qui se suivent sous un barème de pénalités de retard, trois au moins, dont le montant d'un jour ne fait que monter."""
     suite: list[re.Match] = []
-    for m in _RANGEE_DE_BAREME.finditer(norme):
+    for ligne in _LIGNE_COURTE.finditer(norme):
+        if not _UNE_TRANCHE.search(norme, *ligne.span()) or (m := _RANGEE_DE_BAREME.fullmatch(norme, *ligne.span())) is None:
+            continue
         if suite and m.start() - suite[-1].end() > _ENTRE_RANGEES:
             if _est_un_bareme(norme, suite):
                 break
