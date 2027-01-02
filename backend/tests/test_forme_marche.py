@@ -336,3 +336,30 @@ def test_deux_colonnes_un_minimum_et_un_maximum(tableau, attendu):
 def test_deux_colonnes_au_moindre_doute_rien(tableau):
     lu = _lu(f"{ACCORD}\n{tableau}")
     assert not lu.keys() & {"maximum", "maximums", "minimums"} and lu["minimum"] is None
+
+
+MIXTE = ("La consultation est décomposée en 3 lots :\nLot Lot n°1 - Ateliers - montant maximum 120 000,00 € HT\n12 mois\n"
+         "Lot Lot n°2 - Logements - Agence des Pins - montant maximum \n90 000,00 € HT\nLot Lot n°3 - Logements - Agence du Lac - montant \nmaximum 45 000,00 € HT\n"
+         "Durée 12 mois – 3 reconductions soit 48 mois\nForme des prix Révisables\n"
+         "L'accord-cadre avec maximum est passé en application du Code de la commande publique.\nL’accord-cadre avec maximum mono-attributaire, mixte :\n"
+         "- Bons de commande pour les prix du BPU. \n- Marché subséquent pour les prix hors BPU (devis).\n")
+
+
+def test_un_accord_cadre_mixte_dit_le_maximum_de_chaque_lot_et_ce_qui_passe_par_un_devis():
+    """Il n'était pas reconnu : ni sa durée, ni ses reconductions, ni son maximum ne se lisaient nulle part."""
+    lu, source = forme_marche.du_dossier([_piece(MIXTE)])
+    assert lu == {"forme": "bons_de_commande", "duree": "12 mois", "reconductible": True, "reconductions": 3, "duree_totale": "48 mois",
+                  "maximums": {"lot1": "120 000 € HT", "lot2": "90 000 € HT", "lot3": "45 000 € HT"}, "sans_minimum": False, "minimum": None,
+                  "hors_bordereau": True}
+    assert source["excerpt"].startswith("Durée 12 mois – 3 reconductions soit 48 mois")
+    assert forme_marche.du_lot({"value": lu, "source": source}, "lot2")["value"]["maximum"] == "90 000 € HT"
+    contredit = _lu(MIXTE + "Lot n°2 - Logements - montant maximum 80 000,00 € HT\n")
+    assert not contredit.keys() & {"maximum", "maximums"}, "deux maximums pour un lot : lequel ?"
+
+
+def test_ce_que_le_cahier_dit_hors_du_bordereau_complete_le_reglement():
+    reglement = _piece("Accord-cadre à bons de commande conclu pour une durée de 12 mois.")
+    cahier = _piece("Accord-cadre à bons de commande. Les prestations non prévues au BPU feront l’objet de marchés subséquents.", "ccap", "CCAP.pdf")
+    lu, source = forme_marche.du_dossier([reglement, cahier])
+    assert lu["hors_bordereau"] is True and source["document"] == "RC.pdf"
+    assert "hors_bordereau" not in _lu("Accord-cadre à bons de commande, sans marchés subséquents.")

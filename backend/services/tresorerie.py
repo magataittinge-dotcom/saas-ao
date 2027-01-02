@@ -179,6 +179,10 @@ def _dire_le_prix(prix: prix_du_marche.Prix, contrat: list[str]) -> tuple[str, s
     if prix.index_du_lot:
         seul = len(prix.index_du_lot) == 1
         explication += f" Votre lot suit {'l’index' if seul else 'les index'} {enumerer(prix.index_du_lot)}."
+    if prix.index_de_la_liste:
+        seul = len(prix.index_de_la_liste) == 1
+        explication += (f" La liste des index du contrat donne {enumerer(prix.index_de_la_liste)}, que la formule n'emploie pas : demandez à l'acheteur "
+                        f"{'lequel' if seul else 'lesquels'} s'{'applique' if seul else 'appliquent'}.")
     if prix.autres_index:
         explication += (f" Certains prix suivent {'un autre index' if len(prix.autres_index) == 1 else 'd’autres index'} "
                         f"({', '.join(prix.autres_index)}) : la clause dit lesquels. La formule ci-dessous vaut pour tous les autres.")

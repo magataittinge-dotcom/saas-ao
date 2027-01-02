@@ -69,3 +69,8 @@ test('un accord-cadre à marchés subséquents dit ce que coûte une consultatio
   assert.equal(dit?.valeur, 'Accord-cadre à marchés subséquents\u00a0: 36 mois')
   assert.match(dit?.precision ?? '', /aucun montant n’est garanti\. Ne pas répondre à l’une de ces consultations, sans le justifier, coûte 500\u00a0€\.$/)
 })
+
+test('ce que le bordereau ne chiffre pas passe par un devis', () => {
+  const dit = formeMarche({ value: { forme: 'bons_de_commande', duree: '12 mois', hors_bordereau: true }, source })
+  assert.equal(dit?.precision, 'Les travaux du bordereau se commandent un par un, les autres après un devis.')
+})
