@@ -178,6 +178,28 @@ def test_des_formules_en_boucle_ou_demesurees_ne_disent_rien(lire, monkeypatch):
     assert lire(*FACADE, _total("=SUM(F4:F8)")) == []
 
 
+def _repris(titre, total, quantite=1):
+    return [None, titre, "Ens", quantite, total, PRODUIT]
+
+
+@pytest.mark.parametrize("quantite, dit", [(1, True), (2, False)])
+def test_un_recapitulatif_qui_multiplie_chaque_chapitre_par_un(lire, quantite, dit):
+    """Martigné : « 1 Ens × le total du chapitre » passait pour un prix, et le tableau entier ne se vérifiait pas ; deux lignes y manquaient."""
+    lignes = [ENTETE, ["1", "INSTALLATIONS"], _ligne("Installation de chantier", unite="Ens", quantite=1), _ligne("Échafaudage de pied"), _total("=SUM(F3:F4)", "TOTAL 1"),
+              ["2", "FAÇADES"], _ligne("Enduit à la chaux"), _ligne("Reprise des bandeaux"), _ligne("Peinture minérale"), _total("=SUM(F8:F9)", "TOTAL 2"),
+              [None, "RECAPITULATIF"], _repris("=+B2", "=F5", quantite), _repris("=+B6", "=+F10", quantite), _total("=SUM(F12:F13)")]
+    assert lire(*lignes) == (["Le total de la ligne 14 n'additionne pas « Enduit à la chaux » (ligne 7)"] if dit else [])
+
+
+@pytest.mark.parametrize("formule, titre, dit", [
+    ("=SUM(F8:F12)", "Total HT PSE", True), ("=SUM(F9:F12)", "Total HT, PSE comprise", False), ("=SUM(F11:F12)", "Total HT PSE", False), ("=SUM(F8:F12)", "Total HT et divers", False),
+])
+def test_le_total_d_une_option_qui_reprend_celui_du_marche(lire, formule, titre, dit):
+    lignes = [*FACADE, _total("=SUM(F3:F8)"), ["3", "PRESTATION SUPPLÉMENTAIRE"], _ligne("Éclairage du cheminement", unite="U"), _ligne("Alimentation", unite="U"), _total(formule, titre)]
+    phrase = "Le total de la ligne 13 additionne depuis la ligne 8 : il ajoute à ses propres lignes le total de la ligne 9"
+    assert (phrase in lire(*lignes)) == dit
+
+
 def test_un_total_qui_ne_couvre_presque_rien_n_est_pas_celui_du_tableau(lire):
     assert lire(*FACADE, _total("=F3")) == []
 
