@@ -53,11 +53,17 @@ _CAUTION_REFUSEE = re.compile(r"retenue de garantie[^.]{0,80}\bne (?:peut|pourra
 # « ou, si les deux parties en sont d'accord, par une caution », « La substitution par caution est soumise à l'accord du maître d'ouvrage »
 _CAUTION_SUR_ACCORD = re.compile(r"\bcaution\b[^.]{0,80}\b(?:soumise?|subordonnee?) a l.(?:accord|acceptation|agrement)\b|"
                                  r"\b(?:sous reserve de l.accord|si les deux parties en sont d.accord|avec l.accord|apres accord)\b[^.]{0,80}\bcaution\b")
-_AU_DESSUS = re.compile(r"\bavance\b[^.]{0,300}?\bsuperieure? a (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)([^.]{0,120}?\b(?:superieure? a|plus de) (?:deux|0?2) mois)?")
+# Pas « demande de garantie possible (si supérieure à 15 000 € TTC) » : ce seuil-là est celui de la garantie.
+_AU_DESSUS = re.compile(r"\bavance\b(?:(?!\bgarantie\b)[^.]){0,300}?\bsuperieure? a (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)(?! ?t\.? ?t\.? ?c\b)([^.]{0,120}?\b(?:superieure? a|plus de) (?:deux|0?2) mois)?")
 _GARANTIE_AVANCE = re.compile(r"\bavance\b[^.]{0,240}?\bgarantie a premiere demande|\bgarantie a premiere demande[^.]{0,90}?\bavance\b")
 # « Si le montant de l'avance est supérieur à 100 000 € TTC, il est appliqué une garantie à première demande ou une caution » : en dessous, rien.
 _SEUIL = r"\b(?:superieure?s? a|exced\w+|depass\w+) (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)(?: (h\.? ?t|t\.? ?t\.? ?c)\b)?"
 _GARANTIE_AU_DESSUS = re.compile(rf"\bavance\b[^.]{{0,120}}?{_SEUIL}[^.]{{0,160}}?\bgarantie a premiere demande\b")
+# « Pour toute avance inférieure à 15 000 € TTC, aucune caution bancaire n'est à fournir. Dans les autres cas, vous devez présenter une garantie… »
+_SANS_GARANTIE_EN_DESSOUS = re.compile(r"\bavances?\b[^.]{0,60}?\binferieure?s? a (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)(?: (h\.? ?t|t\.? ?t\.? ?c)\b)?[^.]{0,80}?"
+                                       r"\b(?:aucune|pas de) (?:caution|garantie)\b[^.]{0,80}\.[^.]{0,80}\bgarantie a premiere demande\b")
+# « Si vous êtes une petite ou moyenne entreprise, ce taux est porté à 20 % et s'applique dès que le montant ci-avant atteint 40 000 € HT »
+_SEUIL_PME = re.compile(rf"{_PME}[^.]{{0,160}}?\b(?:atteint|superieure?s? a|a partir de|des) (\d{{2,3}}) ?000(?:,00)? ?(?:€|euros?)(?! ?t\.? ?t\.? ?c\b)")
 # « Si le montant du marché est supérieur à 200 000 € H.T., le versement de l'avance est conditionné par une garantie… » : tout autre chose.
 _GARANTIE_GRAND_MARCHE = re.compile(rf"\bmontant (?:initial |total )?(?:\((?:ht|ttc)\) )?(?:du|d'un) marche\b[^.]{{0,60}}?{_SEUIL}"
                                     r"(?=(?:[^.]|(?<=\bh)\.|(?<=\bt)\.){0,260}?\bgarantie a premiere demande\b)(?=(?:[^.]|(?<=\bh)\.|(?<=\bt)\.){0,260}?\bavance\b)")
@@ -111,9 +117,13 @@ def _conditions_de_l_avance(textes: list[str]) -> str:
     grands = [(texte, m) for texte in textes for m in _GARANTIE_GRAND_MARCHE.finditer(texte)]
     garanties = [(texte, m) for texte in textes for m in _GARANTIE_AU_DESSUS.finditer(texte)
                  if not any(t is texte and m.start(1) == g.start(1) for t, g in grands)]
-    if m := next((m for texte in textes for m in _AU_DESSUS.finditer(texte)
-                  if not any(t is texte and m.start(1) == g.start(1) for t, g in (*garanties, *grands))), None):
-        dit += f" Prévue au-dessus de {m[1]}\u00a0000\u00a0€ HT" + (" et de deux mois de travaux." if m[2] else ".")
+    garanties += [(texte, m) for texte in textes for m in _SANS_GARANTIE_EN_DESSOUS.finditer(texte)]
+    if lu := next(((texte, m) for texte in textes for m in _AU_DESSUS.finditer(texte)
+                   if not any(t is texte and m.start(1) == g.start(1) for t, g in (*garanties, *grands))), None):
+        texte, m = lu
+        pme = _SEUIL_PME.search(texte, m.start(), m.end() + 400)
+        dit += (f" Prévue au-dessus de {m[1]}\u00a0000\u00a0€ HT" + (" et de deux mois de travaux" if m[2] else "")
+                + (f", dès {pme[1]}\u00a0000\u00a0€ HT pour une PME." if pme and pme[1] != m[1] else "."))
     if seuils := garanties or grands:
         texte, m = seuils[0]
         de_quoi = (f"Au-dessus de {m[1]}\u00a0000\u00a0€", " d'avance") if garanties else (f"Pour un marché de plus de {m[1]}\u00a0000\u00a0€", "")
