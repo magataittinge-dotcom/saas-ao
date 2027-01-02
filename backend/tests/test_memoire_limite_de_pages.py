@@ -71,7 +71,7 @@ def test_la_longueur_que_l_entreprise_a_choisie(client, db_session, test_org, mo
 
 
 def test_les_dessins_choisis_a_l_etape_rediger_prennent_leur_place(client, db_session, test_org, monkeypatch):
-    _dossier(db_session, test_org.id, plan=_plan_stocke())
+    _dossier(db_session, test_org.id, DOUZE.replace("12", "10"), plan=_plan_stocke())
     test_org.address = None
     db_session.commit()
     sans = _lancer_la_generation(client, monkeypatch)["longueur"]

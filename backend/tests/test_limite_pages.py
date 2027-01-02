@@ -252,6 +252,15 @@ def test_un_cadre_qui_ne_dit_rien_n_en_a_pas():
     assert depassement(90, limite["fichiers"][1]) is None
 
 
+@pytest.mark.parametrize("reglement, sans, source", [
+    ("Le mémoire technique est limité à 2 pages (hors page de garde et sommaire).", ["garde", "sommaire"], RC),
+    ("Le mémoire technique est limité à 4 pages (hors page de garde et sommaire).", [], CADRE_2)], ids=["la-meme", "une-autre"])
+def test_la_limite_du_cadre_se_lit_comme_le_reglement_la_precise(reglement, sans, source):
+    """« 2 pages » au cadre, « 2 pages (hors page de garde) » au règlement : sans la règle, l'entreprise perdait sa page de garde pour rien."""
+    limite = limite_de_pages([_texte(CADRE_2, "Ce mémoire technique ne devra pas dépasser 2 pages recto."), _texte(RC, reglement)])
+    assert (limite["pages"], limite["sans"], limite["source"]["document"]) == (2, sans, source)
+
+
 def test_un_additif_ou_le_reglement_limite_le_tout():
     for document, *suite in ((RC, _texte(CADRE_2, "Le mémoire technique est limité à 2 pages.")), (RC, _texte(CADRE_3, "1. Déchets"))):
         limite = limite_de_pages([_texte(document, "Le mémoire technique est limité à 40 pages."), *suite], None, FICHIERS)

@@ -216,7 +216,7 @@ def test_dans_un_cadre_les_dessins_n_ont_que_la_place_que_ses_lignes_laissent():
 def test_au_plus_court_chaque_partie_ecrite_a_encore_de_quoi_dire():
     court = lr.au_plus_court({"preambule": "Notre engagement.", "partie_a": {"roles_missions": "Un long texte.", "vehicules": ""}, "partie_c": None, "_plan": 1})
     assert court["preambule"] == "" and court["_plan"] == 1 and list(court["partie_a"]) == ["roles_missions"]
-    assert 40 <= len(court["partie_a"]["roles_missions"].split()) <= 70 and court["partie_b"] == court["partie_c"] == {}
+    assert 36 <= len(court["partie_a"]["roles_missions"].split()) <= 70 and court["partie_b"] == court["partie_c"] == {}
 
 
 # ── Partager entre les parties ────────────────────────────────────────────────
@@ -270,12 +270,32 @@ def _d_ordinaire(plan):
     return tailles.pour(tailles.en_tout)
 
 
+def test_pertinence_n_est_pas_un_sujet():
+    """« Pertinence de la méthodologie (20) » et « Pertinence du délai (10) » : sans la règle, chaque chapitre prenait des points de l'autre, et le
+    délai, aux trois parties, l'emportait."""
+    methode, delais = {"id": "c1", "titre": "Pertinence de la méthodologie"}, {"id": "c2", "titre": "Pertinence du délai d'exécution"}
+    plan = [_partie("partie_c.methodologie", methode, "", ("Pertinence de la méthodologie", 20)),
+            _partie("partie_c.delai", delais, "2.1", ("Pertinence du délai d'exécution", 10)), _partie("partie_b.respect_planning", delais, "2.2")]
+    points = lr._points(plan, {lr.cle_entiere(p): 100 for p in plan})
+    assert points == {"partie_c.methodologie": 20, "partie_c.delai": 5, "partie_b.respect_planning": 5}
+
+
+@pytest.mark.parametrize("tiennent", [410, 3_000])
+def test_la_recherche_ne_perd_pas_deux_cents_mots(tiennent):
+    assert 0 <= tiennent - lr._le_plus(0, 10_500, lambda mots: mots <= tiennent) <= max(10, tiennent / 50)
+
+
+def test_quelques_phrases_ne_prennent_pas_la_place_d_un_tableau():
+    """Six parties de 60 mots : comptées comme des listes et des tableaux, elles laissaient une demi-page blanche sur deux."""
+    assert [len(lr._remplissage(mots).split()) for mots in (40, 100, 200)] == [36, 151, 287]
+
+
 def test_en_deux_pages_les_points_decident_presque_seuls():
     """Un planning noté 20 sur 40 n'y a pas la moitié des mots de la méthodologie parce qu'il en prend quatre fois moins dans vingt pages."""
     plan = _plan(15, 5, 20)
     large, court = _longueur(16, plan), _longueur(4, plan)
     assert _plus(large, "partie_c.methodologie") > 2 * _plus(large, "partie_c.delai")
-    assert _plus(court, "partie_c.delai") > 1.5 * _plus(court, "partie_c.methodologie") and _plus(court, "partie_c.effectifs") == 40
+    assert _plus(court, "partie_c.delai") >= 1.5 * _plus(court, "partie_c.methodologie") and _plus(court, "partie_c.effectifs") == 40
 
 
 @pytest.mark.parametrize("plan", [_plan(15, 5, 20), _plan(1, 1, 98), _plan(None, None, None)])

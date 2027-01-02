@@ -521,8 +521,13 @@ def limite_de_pages(textes: Iterable[dict], lot: str | None = None, fichiers: Se
         return next((_dite(t, e, retenue) for t, e in ici if (retenue := _retenue(t, _sans_celles_des_chapitres(t, _lues(t, second, bool(e.get("cadre")))), numeros))), None)
 
     limite = lire(lus)
-    if not limite or len(fichiers) < 2 or (limite["source"] or {}).get("document") not in [document for document, _ in fichiers]:
-        return limite
+    if not limite:
+        return None
+    if len(fichiers) < 2 or (limite["source"] or {}).get("document") not in [document for document, _ in fichiers]:
+        if limite["sans"] or limite["avec"]:
+            return limite
+        memes = (m for lu in lus if (m := lire([lu])) and (m["pages"], m["conseil"]) == (limite["pages"], limite["conseil"]))
+        return next((m for m in memes if m["sans"] or m["avec"]), limite)       # « 2 pages » au cadre, « 2 pages (hors page de garde) » au règlement
     return _par_fichier([
         {"pages": None, "sans": [], "avec": [], "conseil": False, "precision": "", "source": None,
          **(lire(x for x in lus if (x[1].get("source") or {}).get("document") == document) or {}),
