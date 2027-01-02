@@ -49,6 +49,7 @@ from services.checklist_builder import (
     statut_du_depot, statut_sans_depot,
 )
 from services.critical_fields import champs_ranges
+from services.document_processor import EXTENSIONS_TEXTE
 from services.document_tagger import get_documents_for_lot, ids_des_lots
 from services.extraction_processus import lire_hors_api
 from services.fiches_bordereau import preparer
@@ -429,7 +430,8 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
 
     def ranger() -> Optional[ChecklistItemResponse]:    # dans un fil : lecture du fichier, puis verrou de la liste
         autre_format = _autre_format(db, project_id, ligne_id, safe_name)
-        trame = _du_modele(db, project_id, ligne_id, ProjectDocument.extracted_text) if type_ not in TYPES_GRILLES_DE_PRIX else None
+        en_texte = type_ not in TYPES_GRILLES_DE_PRIX or safe_name.lower().endswith(EXTENSIONS_TEXTE)        # un bordereau de prix peut être un Word
+        trame = _du_modele(db, project_id, ligne_id, ProjectDocument.extracted_text) if en_texte else None
         modele = _du_modele(db, project_id, ligne_id, ProjectDocument.file_url)
         marche = formulaires_remplis.marche_de(db, project_id) if type_ in (*autre_marche.DC, montant_offre.ACTE) else None
         rendre_connexion(db)                            # la lecture peut durer : la connexion ne l'attend pas
