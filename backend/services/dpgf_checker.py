@@ -294,7 +294,10 @@ def _colonnes(lignes: List[list], i: int, stricte: bool) -> Optional[_Colonnes]:
         roles[j] = None
     prix = [j for j, r in enumerate(roles) if r == "unitaire"]
     if "montant" not in roles and any(_UNITAIRE.search(norm(titres[j])) for j in prix[:-1]) and not _UNITAIRE.search(norm(titres[prix[-1]])):
-        roles[prix[-1]] = "montant"                             # « PU | Prix » : le second est le montant de la ligne
+        sien = norm(titres[prix[-1]])                           # « PU | Prix » : le second est le montant de la ligne
+        for j in prix:                                          # « PU | Quantité | Prix | Quantité | Prix » : un montant par bâtiment
+            if j == prix[-1] or (norm(titres[j]) == sien and nature(titres[j - 1]) == "quantite"):
+                roles[j] = "montant"
     if "montant" not in roles and prix:
         roles = ["montant" if j > prix[-1] and _PRODUIT.match(norm(t)) else r for j, (t, r) in enumerate(zip(titres, roles))]
     mesures = [j for j, r in enumerate(roles) if r == "mesure"]
@@ -460,6 +463,7 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     hors_prix: Optional[str] = None                         # le numéro d'une ligne « ne pas chiffrer »
     sous_totaux: Dict[str, float] = {}                      # par chapitre, pour le récapitulatif
     un_total = False                                        # au moins un total porte un montant
+    general: Optional[float] = None                         # « TOTAL GENERAL », écrit hors des colonnes des bâtiments qu'il additionne
     i += colonnes.hauteur
     if i < len(lignes) and _numerote_les_colonnes(lignes[i]):
         i += 1
@@ -511,6 +515,9 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
                 onglet.total_vide = [(numero, libelle or "total")]
             for j, affiche in additionnes.items():
                 sommes[j].calcul(genre, numero, affiche, option)
+            if genre.startswith("total") and len(colonnes.montants) > 1 and not nombres:
+                a_part = [p for v in ligne[colonnes.designation + 1:] if isinstance(p := _prix(v), float)]
+                general = a_part[0] if len(a_part) == 1 else general
             if genre.startswith("total") and len(nombres) == 1 and (chapitre := _SOUS_TOTAL_DE.sub("", rangee.cle).strip()):
                 sous_totaux[chapitre] = nombres[0]
             continue
@@ -583,6 +590,9 @@ def _lire_onglet(nom: str, brutes: Iterable[Sequence], word: bool = False) -> Op
     if totaux and None not in totaux and (len(totaux) == 1 or abs(totaux[-1] - sum(totaux[:-1])) <= 1.0):
         onglet.total = totaux[-1]                               # plusieurs colonnes : la dernière, si elle additionne les autres
         onglet.hors_options = sommes[max(sommes)].hors_options
+    elif general and totaux and None not in totaux and abs(general - sum(totaux)) <= 1.0:
+        onglet.total = general
+        onglet.hors_options = any(s.hors_options for s in sommes.values())
     onglet.ajout_avant_tva = any(s.ajout_avant_tva for s in sommes.values())
     return onglet
 

@@ -18,7 +18,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
-from itertools import accumulate, islice
+from itertools import accumulate, islice, takewhile
 from typing import NamedTuple
 
 from services.listes_texte import (
@@ -577,6 +577,9 @@ def _retenir(elements: Iterable[_Element], sure: bool, parent: tuple[Repere, ...
     return gardes[:MAX_PARTIES_LUES]
 
 
+# « - la qualité des outils… ⏎ ■ Remise des offres électroniques : » : sous une autre puce, l'article d'après, pas un détail du dernier point.
+_ARTICLE_SUIVANT = re.compile(r"(?:la |le )?(?:(?:remise|transmission|depot|envoi|ouverture|presentation|conditions? d\S+ (?:remise|envoi)) (?:electronique |dematerialisee? )?"
+                              r"d(?:es|u|e l'|e) (?:offres?|plis?|candidatures?)|copies? de sauvegarde|signature electronique|jugement des|examen des)\b")
 _ANNONCE_AUSSI = re.compile(rf"\W*(?:un |une |le |la |l'|votre )?(?:{_OBJET.pattern})[^:;.\n]{{0,60}}:[ \t]*\n")
 
 
@@ -588,7 +591,8 @@ def _liste_de(t: Texte, annonce: _Annonce) -> list[_Element]:
     if premiere and _ANNONCE_AUSSI.match(t.plie, premiere.debut):
         return []                                              # « … le mémoire justificatif comportant : », puis « Le mémoire technique décrivant : »
     largeur = max(len(x) for x in t.brut[max(0, annonce.liste - 1200):annonce.liste].split("\n"))
-    return (_retenir(_elements(lire_liste(t, lignes, annonce.parent, largeur)), annonce.sure, annonce.parent)
+    lues = takewhile(lambda r: not (r.niveau and _ARTICLE_SUIVANT.match(fond(r.titre))), lire_liste(t, lignes, annonce.parent, largeur))
+    return (_retenir(_elements(lues), annonce.sure, annonce.parent)
             or _retenir(_elements_dans_la_phrase(t, annonce.liste, None), annonce.sure)
             or _retenir(_elements_en_lignes(lignes, largeur), False))
 
@@ -1026,8 +1030,9 @@ def listes_du_memoire(textes: Iterable[dict]) -> list[dict]:
             if parties := _parties(t, elements, source, annonce.phrase):
                 a_part = objet.split() == ["memoire", "environnemental"]
                 memoire = objet.startswith(("memoire", "offre")) and not a_part
-                plan = entree.get("plan", True) and not a_part and not (objet.startswith("not") and objet.endswith(("environnementale", "environnementales")))
-                sortie.append({"cadre": bool(entree.get("cadre")), "plan": plan, "memoire": memoire, "jointes": annonce.jointes,
+                note = objet.startswith("not") and objet.endswith(("environnementale", "environnementales"))
+                sortie.append({"cadre": bool(entree.get("cadre")), "plan": entree.get("plan", True) and not a_part and not note, "memoire": memoire,
+                               "note": "Mémoire environnemental" if a_part else objet.capitalize() if note else None, "jointes": annonce.jointes,
                                "partielle": annonce.partielle, "groupe": entree.get("groupe"), "a_cote": bool(entree.get("a_cote")), "parties": parties})
     return sortie
 

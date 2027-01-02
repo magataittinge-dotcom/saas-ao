@@ -63,3 +63,9 @@ test('la forme du marché est dans « À vérifier avant de vous engager », ave
   const points = pointsAVerifier({ forme_marche: { value: { forme: 'tranches', optionnelles: 2 }, source } } as Parameters<typeof pointsAVerifier>[0], null, [])
   assert.deepEqual(points.map((p) => [p.id, p.libelle, p.source]), [['forme', 'Forme du marché', source]])
 })
+
+test('un accord-cadre à marchés subséquents dit ce que coûte une consultation sans réponse', () => {
+  const dit = formeMarche({ value: { forme: 'marches_subsequents', duree: '36 mois', plusieurs: true, titulaires: 4, sans_minimum: true, penalite_sans_reponse: '500 €' }, source })
+  assert.equal(dit?.valeur, 'Accord-cadre à marchés subséquents\u00a0: 36 mois')
+  assert.match(dit?.precision ?? '', /aucun montant n’est garanti\. Ne pas répondre à l’une de ces consultations, sans le justifier, coûte 500\u00a0€\.$/)
+})

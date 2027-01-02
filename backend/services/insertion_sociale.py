@@ -28,6 +28,7 @@ _HEURES = (
     re.compile(rf"\b{_N}{_H}[^.;%€]{{0,60}}?\binsertion\b"),
 )
 # « vous accueillez un stagiaire pendant 35 heures minimum », à l'article « Insertion sociale » : ni des heures de travail, ni une embauche
+_PLANCHER = re.compile(r"\b(?:pouv\w+|peut|pourra|saurait)\s+(?:pas\s+)?etre\s+inferieure?\s+a\s*$")
 _STAGE = re.compile(rf"\b(?:accueil\w*|recev\w*|recoi\w*)\b[^.;%€]{{0,60}}?\b(?:stagiaires?|stages?|immersion)\b[^.;%€]{{0,80}}?\b{_N}{_H}")
 _A_COTE = 700
 _PART = re.compile(r"\b(\d{1,2}(?:[.,]\d+)?)\s*%[^.;€]{0,60}?\b(?:heures?|temps|horaires?|effectifs?|main\s+d.\s?oeuvre)\b")
@@ -91,7 +92,8 @@ def _lire(t: Texte) -> tuple[Optional[dict], Optional[str]]:
             nie = nie or phrase
             continue
         if heures := next((m for motif in _HEURES if (m := motif.search(dite)) and not _UN_LOT.search(m[0])), None):
-            return {"heures": _entier(heures[1])}, phrase
+            plancher = _PLANCHER.search(dite, 0, heures.start(1)) is not None      # « ce seuil ne pouvant être inférieur à 35 heures »
+            return {"heures": _entier(heures[1]), **({"plancher": True} if plancher else {})}, phrase
         if _ACTION.search(dite) and _OBLIGE.search(dite):
             if part := _PART.search(dite):
                 return {"part": part[1].replace(".", ",")}, phrase

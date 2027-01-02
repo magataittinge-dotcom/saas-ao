@@ -23,6 +23,7 @@ def _lu(texte: str):
     ("L'entreprise réserve un minimum de 210 heures à des actions d'insertion.", {"heures": 210}),
     ("Le volume horaire minimal d'insertion professionnelle est fixé à 95 h.", {"heures": 95}),
     ("L'attributaire réservera au moins 7,5 % du temps total de travail à une action d'insertion.", {"part": "7,5"}),
+    ("Le maître d'ouvrage fixe le nombre minimal d'heures d'insertion, ce seuil ne pouvant être inférieur à 35 heures pour être utile.", {"heures": 35, "plancher": True}),
     ("Le marché comporte une clause obligatoire d'insertion par l'activité économique.", {}),
     # la première phrase dit qu'il y en a, la suite combien
     ("Le marché comporte une clause d'insertion sociale.\nTrois modalités sont possibles.\nLe nombre d'heures d'insertion est de 60 heures.", {"heures": 60}),

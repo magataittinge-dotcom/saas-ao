@@ -3,9 +3,11 @@ import io
 
 import pytest
 
+from schemas.plan_memoire import PlanMemoireIn
 from services import plan_chapitres as pc
 from services import plan_memoire as pm
 from services.document_processor import texte_docx
+from services.notes_remises import du_memoire
 from services.parties_annoncees import listes_du_memoire, parties_des_listes, une_demande
 from services.sujets_memoire import sujets
 from tests.annonces_memoire import ANNONCES, CADRES
@@ -167,6 +169,8 @@ def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
     ("Le planning détaillé par phase, avec chemin critique, cadences, effectifs par tâche et interfaces avec les…", "Planning détaillé par phase"),
     ("Un organigramme des personnes affectées au chantier avec leur CV, indiquant leur qualification, expérience sur des…",
      "Organigramme des personnes affectées au chantier avec leur CV"),
+    ("Les données de traçabilité des déchets mentionnant les destinations, natures et tonnages de tout le lot", "Données de traçabilité des déchets"),
+    ("La qualité des outils et des données qui seront transmises à l'acheteur pour suivre les résultats des actions", "Qualité des outils et des données"),
     ("Le candidat précisera les moyens humains", "Moyens humains"),
     ("L'entreprise devra obligatoirement joindre un planning détaillé", "Planning détaillé"),
     ("Le candidat fournit une note sur la gestion des déchets", "Gestion des déchets"),
@@ -219,6 +223,45 @@ def test_la_liste_du_memoire_passe_avant_celle_d_une_note():
     a_part = _listes(note.format("environnementale"))
     assert pc.liste_du_plan(a_part) is None                             # elle ne dit rien du reste du mémoire
     assert "Le tri des déchets" in [p["libelle"] for p in parties_des_listes(a_part)]
+
+
+NOTE = ("Une note environnementale comprendra :\n- les données de traçabilité des déchets mentionnant les destinations, natures et tonnages de l'ensemble du lot ;\n"
+        "- les émissions de gaz à effet de serre liées au transport ;\n- la qualité des outils et des données qui seront transmises à l'acheteur pour suivre les "
+        "résultats des actions.\nArticle 3")
+
+
+def test_une_note_a_remettre_a_part_a_son_chapitre():
+    """Éparpillés dans les chapitres du mémoire (les émissions avec les moyens humains), ses points ne feraient pas une note : elle s'en tire."""
+    parties = pc.proposer([], _listes(REGLEMENT) + _listes(NOTE))
+    chapitres = dict(_gardees(parties))
+    assert list(chapitres)[-1] == "Note environnementale" and chapitres["Note environnementale"] == [
+        ("partie_b.dechets", "Données de traçabilité des déchets"), ("partie_c.mesures_environnementales", "Émissions de gaz à effet de serre liées au transport"),
+        (next(cle for cle, _t in chapitres["Note environnementale"] if "ajout_" in cle), "Qualité des outils et des données")]      # pas « Qualité des ouvrages »
+    assert PlanMemoireIn(parties=[{k: p[k] for k in ("cle", "titre", "retiree", "attendue", "chapitre")} for p in parties])       # l'écran le renvoie tel quel
+    ecrit = {"_plan": {"parties": [{"partie": p["cle"].split(".")[0], "sous_cle": p["cle"].split(".")[1], "titre": p["titre"], "chapitre": {**p["chapitre"], "numero": "1"},
+                                    "numero": str(n)} for n, p in enumerate(parties) if not p["retiree"]]}}
+    for p in ecrit["_plan"]["parties"]:
+        ecrit.setdefault(p["partie"], {})[p["sous_cle"]] = f"Texte de {p['sous_cle']}."
+    note = du_memoire(ecrit, "Note environnementale")
+    assert [p["titre"] for p in note["_plan"]["parties"]] == [titre for _cle, titre in chapitres["Note environnementale"]]
+
+
+@pytest.mark.parametrize("suite, details", [
+    ("■ Remise des offres électroniques :\nLes candidats doivent satisfaire aux prérequis du profil d'acheteur.", ""),
+    ("■ Outils de relevé :\nUn tableau par chantier.", "- Outils de relevé :\nUn tableau par chantier.")])
+def test_l_article_qui_suit_la_liste_n_est_pas_un_detail_de_son_dernier_point(suite, details):
+    texte = f"La note environnementale indiquera :\n- la gestion des déchets ;\n- le bilan des émissions de gaz à effet de serre ;\n- la qualité des données\n{suite}\n"
+    assert [p["details"] for p in _listes(texte)[0]["parties"]] == ["", "", details]
+
+
+@pytest.mark.parametrize("liste", [
+    {"texte": "Le mémoire technique comprendra :\n- les moyens humains ;\n- la méthodologie ;\n- la gestion des déchets et de l'environnement.\nArticle 7"},
+    {"texte": "1. Moyens humains\nVos équipes.\n2. Méthodologie\nVotre méthode.\n3. Planning\n", "cadre": True}])
+def test_le_memoire_qui_parle_deja_d_environnement_ou_le_cadre_impose_range_ses_points(liste):
+    """Le même sujet n'a pas deux chapitres, et rien ne s'ajoute au cadre de l'acheteur."""
+    parties = pc.proposer([], _listes(liste["texte"], cadre=liste.get("cadre", False)) + _listes(NOTE))
+    assert "Note environnementale" not in dict(_gardees(parties))
+    assert {"partie_b.dechets", "partie_c.mesures_environnementales"} <= {p["cle"] for p in parties if not p["retiree"]}
 
 
 def test_deux_rubriques_font_un_cadre_mais_pas_un_plan_de_reglement():

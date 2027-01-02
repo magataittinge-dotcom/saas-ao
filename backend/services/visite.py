@@ -25,7 +25,7 @@ from services.version_de_piece import recentes_d_abord
 
 _VISITE = re.compile(r"\b(?:visite(?:s|\(s\))?|visitée?s?|visiter|se rendre sur (?:place|(?:le )?site|les lieux))(?!\w)", re.I)
 # « Lorsque les documents de la consultation d'un marché subséquent prévoient une visite » : celle d'un contrat à venir, pas de cette remise.
-_A_VENIR = re.compile(r"\bmarches?\s+subsequents?\b|\bchaque\s+(?:bon\s+de\s+)?commande\b", re.I)
+A_VENIR = re.compile(r"\bmarches?\s+subsequents?\b|\bchaque\s+(?:bon\s+de\s+)?commande\b", re.I)
 _CANDIDAT = re.compile(r"\b(?:candidats?|soumissionnaires?|concurrents?|consultation|soumission|offres?)\b", re.I)
 # Celle d'un regard, d'un médecin ou d'un chantier en cours n'est pas celle du site avant l'offre.
 _AUTRE_AVANT = re.compile(
@@ -120,7 +120,7 @@ class Visite(NamedTuple):
 
 
 def d_un_marche_a_venir(phrase: str) -> bool:
-    return bool(_A_VENIR.search(_strip_accents(phrase)))
+    return bool(A_VENIR.search(_strip_accents(phrase)))
 
 
 def _statut(mot: str, avant: str, apres: str) -> Optional[tuple[str, int]]:

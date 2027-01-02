@@ -25,6 +25,7 @@ from typing import Any
 from services.listes_texte import CLASSE_PUCES, fond, sans_etiquette
 from services.lots_cites import lots_cites
 from services.memoire_criteres import _THEMES, _racines, _racines_precises, detailles, id_du_critere, unites_precises
+from services.notes_remises import cles_de
 from services.parties_annoncees import MAX_DETAILS, MAX_EXTRAIT, VERBE_DE_TETE, libelle
 from services.plan_memoire import (
     MAX_CHAPITRES, MAX_TITRE, NOTE, _partie, _partie_d_une_attendue, parties_de_base, rattacher_criteres, redit_un_chapitre, titres_demandes,
@@ -50,10 +51,11 @@ _ENTREE = re.compile(
     r"(?:(?:une?|des|les|la)\s)?(?:notes?|indications?|precisions?|informations?|renseignements?|explications?|elements?)\s"
     r"(?:\w+\s){0,2}?(?:concernant|indiquant|precisant|decrivant|presentant|detaillant|expliquant|relati(?:f|ve)s?\s(?:a|aux?)|sur|"
     r"suite\s(?:a|aux?)|quant\s(?:a|aux?))\s|la\spresentation\sd'une\s(?=liste\s)|(?:la\s)?(?:completude|transmission|fourniture|remise)\s(?:du\s|des\s|de\s(?:la\s|l')|d')")
-_PRECISE = r"\s(?:indiquant|precisant|explicitant|decrivant|detaillant|avec|notamment|y\scompris)\s"
-_DETAIL = re.compile(rf",{_PRECISE}")
+_INDIQUANT = r"indiquant|mentionnant|precisant|explicitant|decrivant|detaillant"
+_PRECISE = rf"\s(?:{_INDIQUANT}|avec|notamment|y\scompris)\s"
+_DETAIL = re.compile(rf",{_PRECISE}|\s(?:{_INDIQUANT})\s")     # « … des déchets mentionnant les destinations, natures et tonnages »
 _COUPE = re.compile(rf"\s*[,(;]|{_PRECISE}|\sainsi\sque\s"
-                    r"|\sque\s(?:le\s|la\s|l')(?:fournisseur|candidat|titulaire|entreprise|soumissionnaire)\s"
+                    r"|\squi\s(?:sera|seront|est|sont)\s|\sque\s(?:le\s|la\s|l')(?:fournisseur|candidat|titulaire|entreprise|soumissionnaire)\s"
                     r"|\s(?:specifiquement\s)?(?:dedie|affecte)e?s?\s(?:au\s|a\s(?:la\s|l'|ce\s|cette\s))(?:chantier|marche|operation|projet)\b"
                     r"|\s(?:afin\s(?:de|d')|pour\s(?:assurer|garantir|permettre))\b"
                     r"|\s(?:prevu|utilise|employe|necessaire)e?s?\s(?:pour|a)\s(?:l'|(?:les?|la)\s?)(?:realisation|execution|prestations?|travaux|chantier|\.$)")
@@ -479,6 +481,18 @@ class _Rangement:
             self._ajouter(chapitre, chapitre.titre, d["id"])
         self.autres_demandes(demandes[len(ouvertes):])
 
+    def d_une_note(self, nom: str, demandes: list[dict]) -> None:
+        """« Note environnementale. Cette note indiquera : … », à remettre à côté du mémoire : son chapitre, du même nom, d'où elle se tire
+        entière (``notes_remises``). Le mémoire qui a déjà un chapitre sur ce sujet range ses points comme les autres."""
+        cles = cles_de(nom)
+        if self.exact or len(self.chapitres) >= MAX_CHAPITRES or any(c.cite(cle) for c in self.chapitres for cle in cles):
+            return self.autres_demandes(demandes)
+        self.chapitres.append(chapitre := _Chapitre(id_du_critere("à remettre à part", nom), nom, sujets(nom), []))
+        for d in demandes:
+            titre = titre_court(d["libelle"])
+            if not self._prendre(chapitre, tuple(cle for s in sujets(d["libelle"]) for cle in (s.principale, *s.jumelles) if cle in cles), titre, d["id"]):
+                self._ajouter(chapitre, titre, d["id"])
+
     def criteres(self, criteres: Any) -> None:
         """Les sous-critères du règlement que rien ne sert encore : dans le chapitre qui parle du même sujet, sinon dans le leur. Un cadre imposé
         ne reçoit pas de chapitre de plus : le plus proche les prend."""
@@ -562,7 +576,7 @@ def proposer(criteres: Any, listes: list[dict]) -> list[dict] | None:
     a_part = [] if liste["cadre"] else [autre for autre in listes if autre.get("chapitre")]
     for autre in listes:
         if autre is not liste and not autre.get("notes") and not any(autre is x for x in a_part):
-            r.autres_demandes(autre["parties"])
+            r.d_une_note(nom, autre["parties"]) if (nom := autre.get("note")) and len(autre["parties"]) > 1 else r.autres_demandes(autre["parties"])
     r.criteres(criteres)
     for autre in a_part:
         r.a_part(autre["parties"])

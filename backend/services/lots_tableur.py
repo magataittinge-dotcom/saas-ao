@@ -87,6 +87,8 @@ _AUTRE_COLONNE = re.compile(
     r'|\s+(?!24\b)(?:\d{1,3}[\s.]\d{3}|\d{2,4})\s?(?:h|heures?)\s*$',
     re.IGNORECASE,
 )
+# « Façades – sans montant minimum et avec montant maximum 6 000 000 € » : les bornes de l'accord-cadre ne sont pas le nom du lot.
+_SES_BORNES = re.compile(r"\s*[-–—,;:(]\s*(?:(?:(?:sans|avec)\s+(?:un\s+)?)?(?:montant\s+)?(?:minimum|maximum)\b|(?:sans|avec|montant)\s+(?:mini|maxi)\b(?!-)).*$", re.IGNORECASE)
 # « Lot 01 — 913 26 96 Peinture » : le numéro que l'acheteur donne au marché du lot, six chiffres au moins.
 _NUMERO_DE_MARCHE = re.compile(r'[\s:–—-]*(?=(?:[\s./-]?\d){6})\d[\d\s./:–—-]+(?=[^\W\d_]{2})')
 _LOT_CELL_CONTENT = re.compile(r'\blot\s*n?[°º]?\s*(\d{1,2}(?:\.\d{1,2})?[A-Za-z]?)\b', re.IGNORECASE)
@@ -185,7 +187,7 @@ def _sans_colonnes(texte: str) -> str:
     """La seule colonne de l'intitulé : la première cellule d'une rangée (les autres suivent une tabulation), sans l'index, l'estimation
     ni le code CPV lus sur la même ligne."""
     cellule = next((c for c in texte.split('\t') if c.strip(' :—–-')), '')
-    libelle = _sans_colonne_index(_AUTRE_COLONNE.sub('', re.sub(r'\s+', ' ', cellule[:4 * _INTITULE_MAX])))
+    libelle = _sans_colonne_index(_SES_BORNES.sub('', _AUTRE_COLONNE.sub('', re.sub(r'\s+', ' ', cellule[:4 * _INTITULE_MAX]))))
     numero = _NUMERO_DE_MARCHE.match(libelle)
     return libelle[numero.end():] if numero else libelle
 

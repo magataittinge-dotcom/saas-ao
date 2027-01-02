@@ -117,6 +117,15 @@ def test_les_heures_d_insertion_ne_finissent_pas_le_nom_du_lot():
         "Lot 1 — VRD – GROS ŒUVRE", "Lot 3 — RAVALEMENT & CHANVRE", "Lot 5 — MENUISERIES"]
 
 
+def test_les_bornes_de_l_accord_cadre_ne_sont_pas_le_nom_du_lot():
+    from services.lot_detector import _detect_lots_from_rc_text
+    texte = ("RÈGLEMENT DE LA CONSULTATION\nLot 1 : Enduits – sans montant minimum et avec montant maximum 400 000,00 € H.T.\n"
+             "Lot 2 : Couvertures (avec un minimum de 20 000 € et un maximum de 90 000 €)\nLot 3 : Serrurerie, montant maximum : 50 000 € HT\n"
+             "Lot 4 : Terrassements, mini-pelles avec chauffeur\nLot 5 : Gros œuvre – Mini-crèche\n")
+    assert [d.nom for d in _detect_lots_from_rc_text(texte, "rc")] == [
+        "Lot 1 — Enduits", "Lot 2 — Couvertures", "Lot 3 — Serrurerie", "Lot 4 — Terrassements, mini-pelles avec chauffeur", "Lot 5 — Gros œuvre – Mini-crèche"]
+
+
 @pytest.mark.parametrize("nom", ["Dépannage 24 h/24", "Astreinte 24 h", "Ascenseurs, dépannage sous 4 h"])
 def test_un_intitule_garde_ses_heures(nom):
     from services.lots_tableur import _intitule

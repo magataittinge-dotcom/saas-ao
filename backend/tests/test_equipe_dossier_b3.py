@@ -48,6 +48,10 @@ def test_les_habilitations_citees_sont_reconnues_sans_accents_ni_casse():
     assert habilitations_citees("Formation au travail en hauteur du personnel.") == {"travail_hauteur": set()}
     assert habilitations_citees("Identifications professionnelles FNTP 341 et 5142.") == {"fntp": {"341", "5142"}}
     assert habilitations_citees("Habilitation CATEC ou équivalent.") == habilitations_citees("Personnel formé aux espaces confinés.") == {"catec": set()}
+    # un règlement ne redit pas toujours « amiante »
+    assert habilitations_citees("Le candidat joindra les certifications SS3") == {"amiante_ss3": set()}
+    assert habilitations_citees("et attestations de compétences et formations SS4 des travailleurs") == {"amiante_ss4": set()}
+    assert habilitations_citees("Remplacement du transformateur de la sous-station SS3, niveau SS 4") == {}
     assert habilitations_citees("Personnel habilité amiante SS3 et/ou 4.") == {"amiante_ss3": set(), "amiante_ss4": set()}
     # un chiffre seul est un groupe, « 2026 » une année
     assert habilitations_citees("Références FNTP du groupe 3 (33, 34) à jour en 2026.") == {"fntp": {"33", "34"}}

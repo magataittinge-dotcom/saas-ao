@@ -42,7 +42,17 @@ def test_un_accord_cadre_dit_sa_duree_ses_reconductions_et_le_maximum_de_chaque_
      "successives d'un an, pour une durée maximale de reconduction de 3 ans.",
      {"duree": "12 mois", "reconductible": True, "reconductions": None, "duree_totale": None}),
     ("Accord-cadre à bons de commande. Durée : 1 an. Nombre de reconductions : 2. Durée totale : 3 ans.", {"duree": "1 an", "reconductions": 2}),
-    ("L'accord-cadre donne lieu à la conclusion de marchés subséquents.", {"forme": "marches_subsequents"}),
+    ("L'accord-cadre donne lieu à la conclusion de marchés subséquents.", {"forme": "marches_subsequents", "duree": None}),
+    ("Type de contrat  Accord-cadre à marchés subséquents\nStructure   2 lots\n  Durée      36 Mois\nVariation des prix   révisables", {"duree": "36 mois", "reconductible": False}),
+    ("Accord-cadre à marchés subséquents. La durée de validité de l'accord-cadre est de trois (3) ans à compter de sa notification.", {"duree": "3 ans", "reconductible": False}),
+    ("Accord-cadre à marchés subséquents. La durée de validité des offres est de 4 mois. La durée du marché subséquent est de 2 mois.", {"duree": None}),
+    # ce que peuvent devenir les marchés à venir n'est pas la forme de celui-ci
+    ("Un accord-cadre à marchés subséquents. Ils pourront prendre la forme d'un accord-cadre à bons de commande. L'avance se calcule sur le montant minimum en cas de "
+     "marché subséquent à bons de commande.", {"forme": "marches_subsequents"}),
+    ("Accord-cadre à marchés subséquents. En cas d'absence de réponse non justifiée aux marchés subséquents, le titulaire encourt une pénalité de 250 €.\n",
+     {"penalite_sans_reponse": "250 €"}),
+    ("Accord-cadre à marchés subséquents. En cas d'absence de réponse à un ordre de service, pénalité de 250 € par jour de retard.", {"penalite_sans_reponse": None}),
+    ("Accord-cadre à bons de commande. En cas d'absence de réponse au devis, une pénalité de 250 € est due.", {"penalite_sans_reponse": None}),
     # Pays d'Iroise : le jour où il finit, et chaque montant à son propre mot
     ("L'accord-cadre à bons de commande commencera à sa notification. Quelle que soit la date de commencement, il se terminera le 31 décembre 2027. "
      "Il est reconductible trois fois pour une année.\nLes montants minimum et maximum sont les suivants :\n- Montant minimum annuel : 25 000 € HT\n"

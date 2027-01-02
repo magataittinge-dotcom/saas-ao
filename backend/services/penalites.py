@@ -35,6 +35,14 @@ _NOMME_UN_PLAFOND = re.compile(r"\bplafon\w*|\blimite(?:e?s?)\s+a\s+\d|\b(?:exce
 _MAJOREE = re.compile(r"\bau[-\s]+dela\s+d(?:e|u|.\s?un\s+delai\s+de)\s+(?P<jours>\d{1,3})\s*(?:e|eme|ieme)?\s+jours?\b[^;€%\d]{0,60}\bpenalite\s+"
                       r"(?:majoree\b[^;€%\d]{0,80}?\best\s+de|est\s+(?:de|portee\s+a))\s+(?P<euros>\d[\d .]{0,9}(?:,\d\d)?)\s?(?:€|euros?\b)")
 _SUITE = 400
+# « Jusqu'à 99 999,99 € = 200 € ⏎ 100 000 € à 299 999,99 € = 400 € ⏎ 1 000 000 € et plus = 1 000 € » : la pénalité d'un jour, selon le marché.
+_SOMME = r"\d[\d .\u00a0\u202f]{0,12}(?:,\d{1,2})?\s?(?:€|euros?\b)(?:\s?h\.?\s?t\b\.?)?"
+_UNE_TRANCHE = re.compile(r"\bjusqu.a\b|\bet plus\b|\bau[- ]dela\b|\b(?:in|su)perieure?\b|€[^\d]{0,12}\ba\s+\d|\bentre\b")
+_RANGEE_DE_BAREME = re.compile(rf"[^=:|]{{0,40}}?{_SOMME}[^=:|]{{0,60}}?[=:|]\s*(?P<jour>{_SOMME})\W*")
+_LIGNE_COURTE = re.compile(r"^[^\n]{8,200}$", re.M)         # au-delà, ce n'est pas une rangée : rien à y chercher
+_RANGEES, _ENTRE_RANGEES, _SUR_LE_BAREME = 3, 20, 700
+# « P = V x R / 1000 », la forme du CCAG : V la valeur des travaux en retard, R le nombre de jours.
+_EN_FORMULE = re.compile(r"\bp\s*=\s*v\s*[x×*]\s*r\s*/\s*(\d(?:[\d .]{2,5}\d))(?!\d)")
 _D_UN_AUTRE_PLAFOND = re.compile(r"\bavances?\b|\bretenue\b|\bdissimul")
 
 
@@ -45,14 +53,23 @@ class Penalites(NamedTuple):
     source_du_plafond: Optional[dict] = None
     sans_plafond: bool = False                  # le contrat écarte celui du CCAG, 10 % du marché
     majoree: Optional[str] = None               # « 150 € au-delà de 14 jours »
+    bareme: tuple[str, ...] = ()                # « 200 », « 400 », « 1 000 » : les montants d'un jour, quand ils dépendent de celui du marché
+    formule: Optional[str] = None               # « P = V x R / 1000 », écrite à côté du barème
 
 
 def du_dossier(pieces: Collection, dite: Optional[str] = None) -> Penalites:
     """Ce que le CCAP, puis le règlement, écrivent des retards du chantier. `dite` : la pénalité que l'analyse a lue, dont il faut la source."""
     cherchee = _valeur(m) if (m := _MONTANT.search((dite or "").lower())) else None
-    retard = source = plafond = source_du_plafond = majoree = None
+    retard = source = plafond = source_du_plafond = majoree = formule = None
+    bareme: tuple[str, ...] = ()
     ecarte = False
     for piece, texte, norme in textes_normalises(pieces, ("ccap", "rc")):
+        if not bareme and (rangees := _bareme(norme)):
+            bareme = tuple(_milliers(_entier(r["jour"])) for r in rangees)
+            retard, majoree = f"De {bareme[0]} € à {bareme[-1]} € par jour, selon le montant du marché", None
+            source = source_du_passage(piece, texte, rangees[0].start(), rangees[-1].end())
+        if formule is None and (m := _EN_FORMULE.search(norme)):
+            formule = f"P = V x R / {_entier(m[1])}"
         lues = sorted(_lues(norme), key=lambda l: (_valeur(l[1]) != cherchee, -l[0]))
         if lues and source is None:
             m = lues[0][1]
@@ -60,7 +77,35 @@ def du_dossier(pieces: Collection, dite: Optional[str] = None) -> Penalites:
         if plafond is None and (m := _plafond(norme)):
             plafond, source_du_plafond = f"{pourcentage(m[1])} %", source_du_passage(piece, texte, *m.span())
         ecarte = ecarte or _sans_plafond(norme)
-    return Penalites(retard, source, plafond, source_du_plafond, plafond is None and ecarte, majoree)
+    return Penalites(retard, source, plafond, source_du_plafond, plafond is None and ecarte, majoree, bareme, formule)
+
+
+def _bareme(norme: str) -> list[re.Match]:
+    """Les rangées qui se suivent sous un barème de pénalités de retard, trois au moins, dont le montant d'un jour ne fait que monter."""
+    suite: list[re.Match] = []
+    for ligne in _LIGNE_COURTE.finditer(norme):
+        if not _UNE_TRANCHE.search(norme, *ligne.span()) or (m := _RANGEE_DE_BAREME.fullmatch(norme, *ligne.span())) is None:
+            continue
+        if suite and m.start() - suite[-1].end() > _ENTRE_RANGEES:
+            if _est_un_bareme(norme, suite):
+                break
+            suite = []
+        suite.append(m)
+    return suite if _est_un_bareme(norme, suite) else []
+
+
+def _est_un_bareme(norme: str, rangees: list[re.Match]) -> bool:
+    jours = [int(_entier(r["jour"]) or 0) for r in rangees]
+    if len(jours) < _RANGEES or jours != sorted(set(jours)):
+        return False
+    dessus = norme[max(0, rangees[0].start() - _SUR_LE_BAREME):rangees[0].start()]
+    return "penalit" in dessus and "retard" in dessus and _JOUR.search(dessus) is not None
+
+
+def en_clair(retard: str) -> str:
+    """« P = V x R / 1000 » seul, comme l'analyse l'a relevé, se dit : un millième du montant des travaux en retard, par jour."""
+    m = _EN_FORMULE.fullmatch(" ".join(sans_accents(retard).lower().split()).rstrip(" ."))
+    return f"1/{_milliers(_entier(m[1]))} du montant des travaux en retard, par jour" if m else retard
 
 
 def _lues(norme: str) -> list[tuple[int, re.Match]]:

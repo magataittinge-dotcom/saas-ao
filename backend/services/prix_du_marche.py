@@ -15,7 +15,7 @@ FERME, ACTUALISABLE, REVISABLE = "ferme", "actualisable", "revisable"
 _REGIME = {"f": FERME, "a": ACTUALISABLE, "r": REVISABLE}
 
 _MENTION = re.compile(r"\b(?:fermes?|(?:actualis|revis)(?:ables?|ee?s?))\b")
-_FIN_DE_PHRASE = re.compile(r"[.;](?=\s)|\n\s*\n")
+_FIN_DE_PHRASE = re.compile(r"(?<!\.[a-z])[.;](?=\s)|\n\s*\n")               # « les prix portés au B.P.U. de l'accord-cadre sont fermes »
 _PORTEE = 160                                   # en signes : de quoi remonter au mot « prix »
 _SON_PRIX = re.compile(r"\bprix\b(?!.*\b(?:tranche|offre|commande|engagement|candidat|sous.?trait\w*)\b)", re.S)
 _NIE = re.compile(r"\b(?:non|ni|pas|nullement|jamais)\s+(?:(?!fermes?\b|mais\b)\w+\s+){0,2}$"
@@ -26,7 +26,7 @@ _CASE_VIDE = re.compile(r"(?:[☐□❏❑◻]|\[\s*\]?)\s*(?:(?:a|les?|prix|son
 # « L'actualisation est effectuée par application d'un coefficient » : la clause elle-même, pas son titre.
 _CLAUSE = re.compile(r"\b(?P<mot>revision|actualisation)\b[^.;]{0,90}?\b(?:est|sont|sera|seront|s.effectue|s.applique|s.opere|se fait)\b"
                      r"(?=[^.;]{0,160}\b(?:formule|coefficient|index|indice)\b)")
-_FORMULE = re.compile(r"\b(?:P1?|C[nm]?)\s*=\s*[^\n]{0,120}")
+_FORMULE = re.compile(r"\b(?:P1?|C(?:[nm]|\s?\([nm]\))?)\s*=\s*[^\n]{0,120}")
 _CALCUL = re.compile(r"[/×(]")
 _LIGNES_DE_SUITE, _LONGUE = 4, 400           # une formule de plusieurs index va à la ligne dans sa case : « [(50.0% TP01 (n) / TP01 (o)) + (25.0% »
 _REVISION_OU_ACTUALISATION = re.compile(r"\b(?:r[ée]vis|(actualis))\w+", re.I)
@@ -51,6 +51,10 @@ _RANGEES_MIN = 3
 _TETE_DE_RANGEE = re.compile(r"(?im)^[^\S\n•·*-]*[•·*-]?[^\S\n]*(lot[^\S\n]*)?(?:n[°o][^\S\n]*)?0?(\d{1,2}[a-z]?)(?=(\s*)(?:[-–—:|][^\S\n]*)?[^\W\d_])")
 _INDEX_DU_TABLEAU = re.compile(r"\b(BT|TP|EV)[ \t*]{0,2}((?:\d{1,2}[a-z]?\s?/\s?)*\d{1,2}[a-z]?)(?![A-Za-z0-9])")          # « BT 38/40/41 »
 _RANGEE_LONGUE = 250
+# « ▪ Lot 1 - Façades ⏎ Code index | Libellé de l'index ⏎ BT01 | Tous corps d'état ⏎ BT50 | … » : la liste d'un lot, sous son nom.
+_LISTE_DU_LOT = re.compile(r"(?im)^[^\w\n]*lot[^\S\n]*(?:n[°o][^\S\n]*)?0?(\d{1,2}[a-z]?)\b[^\n]{0,120}\n(?:[^\S\n]*(?:code|index)\b[^\n]*\n|[^\S\n]*\n){0,4}"
+                           r"(?P<liste>(?:[^\S\n]*(?-i:BT|TP|EV)[^\S\n]?\d{1,2}[a-z]?\b[^\n]*(?:\n(?:[^\S\n]*\n)*|\Z))+)")
+_TETE_D_INDEX = re.compile(r"(?m)^[^\S\n]*(BT|TP|EV)[^\S\n]?(\d{1,2}[a-z]?)\b")
 _DES_LOTS, _ANNONCE = re.compile(r"\blots?\b", re.I), 2_500          # « révisés selon chacun des lots » : des rangées numérotées seules ne sont pas des lots
 
 
@@ -78,6 +82,12 @@ def du_dossier(pieces: Collection, lot: str = "") -> Optional[Prix]:
 def _index_du_lot(texte: str, lot: str) -> tuple[str, ...]:
     """Les index de la rangée du lot, dans un tableau qui en donne à trois lots au moins ; rien si deux rangées du même lot se contredisent.
     Un numéro seul sur sa ligne (« 6 ⏎ Menuiseries… ») n'ouvre une rangée qu'à la suite de la précédente : ce serait celui d'une page."""
+    listes: dict[str, set[tuple[str, ...]]] = {}
+    for m in _LISTE_DU_LOT.finditer(texte):
+        listes.setdefault(m[1].lower(), set()).add(tuple(f"{i[1]}{i[2]}" for i in _TETE_D_INDEX.finditer(m["liste"])))
+    if len(listes) > 1:
+        siennes = listes.get(lot.removeprefix("lot"), set())
+        return next(iter(siennes)) if len(siennes) == 1 else ()
     tetes: list[re.Match] = []
     for m in _TETE_DE_RANGEE.finditer(texte):
         if "\n" not in m[3] or (tetes and m[2].isdigit() and tetes[-1][2].isdigit() and int(m[2]) == int(tetes[-1][2]) + 1):

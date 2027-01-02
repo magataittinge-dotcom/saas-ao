@@ -242,6 +242,7 @@ def _lire(libelle: str) -> tuple[list[str], str]:
 # Une place à remplir : des points, des tirets, « […] », les blancs d'un champ de formulaire, une tabulation.
 _PLACE = re.compile(r"(?:[ \xa0]*(?:\[[\s.…]*\]|[.…_‥·⋅]{3,}|…|_{2,}|[\u2002\u2003]{2,}|[ \xa0]{6,}|\t))+")
 _POINTS = re.compile(r"\[[\s.…]*\]|[.…_‥·⋅]{3,}+(?:\s*+[.…_‥·⋅]{3,}+)*+|…+|_{2,}|[\u2002\u2003]{2,}|[ \xa0]{6,}")
+_RENVOI, _NOTE = re.compile(r"\w\s*(\*{1,4})\s*:?\s*$"), re.compile(r"\s*(\*{1,4})\s*[^\W\d_]")
 _INVITE = re.compile(r"^\s*(?:cliquez|appuyez)\b[^\n]{0,60}\btexte\.?\s*$", re.I)
 _ENTRE_CROCHETS = re.compile(r"\[([^\[\]\n]{3,60})\]")
 _SOUSSIGNE = re.compile(r"(?i)\bsoussignée?s?(?:\(e\))?[\s,]*$")
@@ -268,6 +269,7 @@ class _Ligne:
     cle: str
     champs: list[_Champ] = field(default_factory=list)
     points: Optional[tuple] = None          # (paragraphe, début, fin) d'une ligne qui n'est qu'une place
+    renvoi: str = ""                        # « Représenté par** : » renvoie à « ** Prénom, nom et fonction. », qui porte les mêmes étoiles
 
 
 def _lignes(corps) -> Iterator[_Ligne]:
@@ -305,7 +307,7 @@ def _de_la_rangee(tr) -> Iterator[_Ligne]:
         cases = [_demandees(_ecrit(tc))] if rang + 1 < len(cellules) and vides[rang + 1] else [()]
         if cases[0]:
             place = next(cellules[rang + 1].iter(_P))
-            yield _Ligne(cr.cle_de(_ecrit(tc)), [_Champ(cases[0], place, 0, len(_vue(place)[0]))])
+            yield _Ligne(cr.cle_de(_ecrit(tc)), [_Champ(cases[0], place, 0, len(_vue(place)[0]))], renvoi=m[1] if (m := _RENVOI.search(_ecrit(tc))) else "")
         else:
             yield from _lignes(tc)
 
@@ -348,7 +350,7 @@ def _du_paragraphe(p) -> Iterator[_Ligne]:
         if bout.strip():
             seuls = _POINTS.fullmatch(bout.strip())
             depart = debut + len(bout) - len(bout.lstrip())
-            yield _Ligne(cr.cle_de(bout), list(_du_bout(p, bout, debut)), (p, depart, depart + len(bout.strip())) if seuls else None)
+            yield _Ligne(cr.cle_de(bout), list(_du_bout(p, bout, debut)), (p, depart, depart + len(bout.strip())) if seuls else None, m[1] if (m := _NOTE.match(bout)) else "")
         debut += len(bout) + 1
 
 
@@ -401,10 +403,20 @@ def _remplir(lignes: list[_Ligne], identite: Mapping[str, str], attestation: boo
     return ecrits, demandes
 
 
+def _selon_les_notes(lignes: list[_Ligne]) -> None:
+    """Ce que la note de bas de formulaire demande en plus : la fonction du signataire."""
+    notes = {l.renvoi: l.cle for l in lignes if l.renvoi and not l.champs}
+    for ligne in lignes:
+        for rang, champ in enumerate(ligne.champs if ligne.renvoi else ()):
+            if champ.cles == ("signataire",) and re.search(r"\b(?:fonctions?|qualites?)\b", notes.get(ligne.renvoi, "")):
+                ligne.champs[rang] = replace(champ, cles=("signataire", "qualite"))
+
+
 _Ecritures = list[tuple[int, _Champ, list[tuple[str, str]]]]                 # le rang de la ligne, sa place, et (clé, valeur) à y écrire
 
 
 def _a_ecrire(lignes: list[_Ligne], identite: Mapping[str, str], attestation: bool) -> tuple[_Ecritures, set[str], set[str]]:
+    _selon_les_notes(lignes)
     rubriques = _hors_de_sa_rubrique(lignes, identite.get("personne_physique"))
     fermees = _a_l_autre_statut(lignes, identite.get("personne_physique")) if rubriques is None else set()
     a_d_autres = _annexes_du_groupement(lignes) | (rubriques or set())

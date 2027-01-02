@@ -71,6 +71,9 @@ SS4 = re.compile(r"sous[\s_-]*sections?[\s_-]*(?:3\s*(?:et/ou|et|ou|/|,)\s*)?4(?
 _SANS_TYPE = {"aipr": _AIPR, "catec": _CATEC}         # « Autre » dans « Mon entreprise » : son libellé les nomme
 _FORMATION = re.compile(r"\bforme[es]?\b|formation|certifi|qualifi|habilit|competence|attestation")
 # « aucun déchet amianté sans certificat d'acceptation préalable » : ce papier suit le déchet, pas la personne
+# « Le candidat joindra les certifications SS3 et attestations de compétences SS4 » : le mot « amiante » n'y est pas, la sous-section suffit.
+_PROUVEE = r"\b(?:certifi\w+|attestations?|formations?|competences?|habilit\w+|qualifications?)\b"
+_SOUS_SECTION_SEULE = re.compile(rf"{_PROUVEE}[^.;:]{{0,60}}?(?<![a-z])ss[\s_-]?[34](?!\.?\d)|(?<![a-z])ss[\s_-]?[34](?!\.?\d)[^.;:]{{0,20}}?{_PROUVEE}")
 _DECHETS = re.compile(r"(?:certificats?|attestations?)\s+(?:de\s+|d')?(?:acceptation|prise en charge|destruction|elimination|traitement|enfouissement)\w*")
 _HAUTEUR = re.compile(r"trava(?:il|ux)\s+(?:en|a)\s+hauteur")
 _QUALIBAT = re.compile(r"qualibat\s*:?([^.;:\n]{0,60})")
@@ -102,7 +105,7 @@ def habilitations_citees(texte: str) -> dict[str, set[str]]:
         trouve["catec"] = set()
     if _ELEC.search(t):
         trouve["habilitation_electrique"] = set()
-    if "amiante" in (t := _DECHETS.sub(" ", t)):
+    if "amiante" in (t := _DECHETS.sub(" ", t)) or _SOUS_SECTION_SEULE.search(t):
         if SS3.search(t):
             trouve["amiante_ss3"] = set()
         if SS4.search(t):

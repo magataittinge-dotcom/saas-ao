@@ -40,6 +40,25 @@ def _seed(db, org_id, pid):
     db.commit()
 
 
+def test_la_piece_d_un_marche_subsequent_n_est_pas_demandee_aujourd_hui(client, db_session, test_org):
+    from models.project import ProjectDocument
+    from services.checklist_builder import generate_checklist_from_db
+
+    db_session.add(Project(id="proj-ms", organization_id=test_org.id, name="X", deadline=date.today()))
+    db_session.add(ProjectDocument(id="rc-ms", project_id="proj-ms", type="rc", file_name="RC.pdf", file_url="/uploads/RC.pdf", extracted_text="Règlement"))
+    def exigence(texte, passage, document, type_, nom):
+        db_session.add(ComplianceItem(project_id="proj-ms", exigence_text=texte, category="planning", priority="obligatoire", status="non_couvert", lot="_commun",
+                                      source_document=document, source_excerpt=passage, piece={"type": type_, "nom": nom, "quand": "depot", "si": None}))
+    exigence("Joindre un planning prévisionnel à l'offre", "La remise des offres est accompagnée d’un planning, selon les dates fixées dans les marchés subséquents", "CCTP.pdf", "planning", "Planning")
+    exigence("Remettre un plan de retrait", "à chaque commande", "CCTP.pdf", "autre", "Plan de retrait")
+    exigence("Remettre le BPU de l'accord-cadre et de ses marchés subséquents", "BPU applicable aux marchés subséquents", "RC.pdf", "bpu", "BPU")
+    exigence("Remettre une note de méthode", "Une note de méthode est jointe à l'offre", "CCTP.pdf", "autre", "Note de méthode")
+    db_session.commit()
+    generate_checklist_from_db(db_session, "proj-ms", test_org.id)
+    lignes = db_session.query(ChecklistItem).filter(ChecklistItem.project_id == "proj-ms").all()
+    assert sorted(l.details for l in lignes) == ["Bordereau des prix unitaires (BPU)", "Note de méthode"]
+
+
 def test_builder_aggregates_scopes_and_dedups(client, db_session, test_org):
     from services.checklist_builder import generate_checklist_from_db
 
