@@ -247,3 +247,52 @@ def test_ce_que_le_reglement_dit_la_suivante_ne_le_change_pas():
     subsequents = _piece("L'accord-cadre donne lieu à des marchés subséquents. Maximum de 70 000 € HT.", "ccap", "Autre.pdf")
     lu, source = forme_marche.du_dossier([reglement, subsequents, contrat])
     assert (lu["duree"], lu["sans_minimum"], lu["minimum"], lu["maximum"], source["document"]) == ("48 mois", True, None, "90 000 € HT", "RC.pdf")
+
+
+ACCORD = "L'accord-cadre avec minimum et maximum s'exécute par l'émission de bons de commande. Il est conclu pour une durée de 4 ans."
+PAR_LOT = ("Le montant total des prestations est défini comme suit :\nPour le lot n°01 - Quartiers nord\nPériode\tMinimum HT\tMaximum HT\n"
+           "1\t1 000,00 €\t30 000,00 €\n2\t1 000,00 €\t40 000,00 €\nTotal\t2 000,00 €\t70 000,00 €\nPour le lot n°02 – Quartiers sud\n"
+           "Période\tMinimum HT\tMaximum HT\n1\t500,00 €\t55 000,50 €\nTotal\t500,00 €\t55 000,50 €\n6 - Durée\n")
+
+
+def _au_lot(pieces, lot):
+    return forme_marche.du_lot({"value": forme_marche.du_dossier(pieces)[0]}, lot)["value"]
+
+
+def test_les_montants_que_seul_l_acte_d_engagement_chiffre():
+    acte = _piece(PAR_LOT, "acte_engagement_template", "AE.docx")
+    pieces = [_piece(ACCORD, "ccap", "CCAP.pdf"), acte]
+    assert _au_lot(pieces, "lot1") == {"forme": "bons_de_commande", "duree": "4 ans", "reconductible": False, "sans_minimum": False, "montants_acte": True,
+                                       "minimum": "2 000 € HT", "maximum": "70 000 € HT", "maximum_du_lot": True}
+    assert (_au_lot(pieces, "lot2")["minimum"], _au_lot(pieces, "lot2")["maximum"]) == ("500 € HT", "55 000,50 € HT")
+    assert not {"maximum", "maximums", "minimums"} & _au_lot(pieces, "lot3").keys()
+    assert forme_marche.du_dossier(pieces)[1]["document"] == "CCAP.pdf"                      # la durée, elle, est au CCAP
+    chiffre = _piece(ACCORD + " Le montant maximum est de 90 000 € HT.", "ccap", "CCAP.pdf")
+    assert _au_lot([chiffre, acte], "lot1")["maximum"] == "90 000 € HT"                       # il l'écrit déjà : l'acte ne le change pas
+    assert forme_marche.du_dossier([acte]) == (None, None)                                   # à lui seul, il ne dit pas la forme
+    un_par_lot = [_piece(f"Période | Minimum HT | Maximum HT\n1 | 1 000,00 € | {n}0 000,00 €\n", "acte_engagement_template", f"AE {n}.docx") for n in (1, 2)]
+    assert "maximum" not in forme_marche.du_dossier([_piece(ACCORD, "ccap"), *un_par_lot])[0]      # lequel vaut pour le lot ouvert ?
+    assert forme_marche.du_dossier([_piece(ACCORD, "ccap"), un_par_lot[0], un_par_lot[0]])[0]["maximum"] == "10 000 € HT"
+
+
+@pytest.mark.parametrize("tableau, attendu", [
+    ("Période Minimum HT Maximum HT\n1 1 000,00 € 30 000,00 €\nTotal 1 000,00 € 30 000,00 €", {"minimum": "1 000 € HT", "maximum": "30 000 € HT", "sans_minimum": False}),
+    ("Période | Minimum HT | Maximum HT\n1 | 0,00 € | 30 000,00 €", {"minimum": None, "maximum": "30 000 € HT", "sans_minimum": True}),
+    ("Lot(s) | Minimum TTC | Maximum TTC\n01 | 1 000,00 € | 30 000,00 €\n02 | 2 000,00 € | 60 000,00 €",
+     {"minimums": {"lot1": "1 000 € TTC", "lot2": "2 000 € TTC"}, "maximums": {"lot1": "30 000 € TTC", "lot2": "60 000 € TTC"}, "minimum": None}),
+    ("Lot | Minimum HT | Maximum HT\n01 | 1 000,00 € | 30 000,00 €\nTotal | 1 000,00 € | 30 000,00 €", {"maximums": {"lot1": "30 000 € HT"}}),
+])
+def test_deux_colonnes_un_minimum_et_un_maximum(tableau, attendu):
+    lu = _lu(f"{ACCORD}\n{tableau}\n")
+    assert {cle: lu.get(cle) for cle in attendu} == attendu and "montants_acte" not in lu
+
+
+@pytest.mark.parametrize("tableau", [
+    "Période | Minimum HT | Maximum HT\n1 | 1 000,00 € | 30 000,00 €\n2 | 1 000,00 € | 40 000,00 €\n",                                  # sans total
+    "Période | Minimum HT | Maximum HT\n1 | 1 000,00 € | 30 000,00 €\nPériode | Minimum HT | Maximum HT\n1 | 1 000,00 € | 40 000,00 €\n",   # lequel ?
+    "Période | Minimum HT | Maximum HT\n1 | 1 000,00 € | 30 000,00 €\nPour le lot 2 :\nPériode | Minimum HT | Maximum HT\n1 | 5 000 € | 7 000 €\n",
+    "Période | Minimum HT | Maximum HT\nà compléter\n",
+])
+def test_deux_colonnes_au_moindre_doute_rien(tableau):
+    lu = _lu(f"{ACCORD}\n{tableau}")
+    assert not lu.keys() & {"maximum", "maximums", "minimums"} and lu["minimum"] is None

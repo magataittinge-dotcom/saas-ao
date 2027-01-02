@@ -15,6 +15,8 @@ export interface FormeMarche {
   minimum?: string | null
   maximum?: string | null
   maximum_du_lot?: boolean
+  /** Les montants viennent de l’acte d’engagement, la source donne la durée. */
+  montants_acte?: boolean
   /** Combien de tranches optionnelles. */
   optionnelles?: number | null
 }
@@ -60,8 +62,9 @@ export function formeMarche(champ: ChampFormeMarche | null | undefined): { valeu
   const commandes = retenues + (f.forme === 'bons_de_commande'
     ? `Les travaux se commandent un par un${retenues ? ', à l’une ou à l’autre' : ''}`
     : `Chaque besoin donne lieu à un contrat de plus, ${retenues ? 'en général après une nouvelle mise en concurrence entre elles' : 'parfois après une nouvelle mise en concurrence'}`)
+  const suite = f.montants_acte ? ' Montants écrits dans l’acte d’engagement.' : ''
   return {
     valeur: espacesFr([NOMS[f.forme], duree(f)].filter(Boolean).join(' : ') + (montants ? `, ${montants}` : '')),
-    precision: f.sans_minimum ? `${commandes}\u00a0: aucun montant n’est garanti.` : `${commandes}.`, source: champ.source,
+    precision: (f.sans_minimum ? `${commandes}\u00a0: aucun montant n’est garanti.` : `${commandes}.`) + suite, source: champ.source,
   }
 }

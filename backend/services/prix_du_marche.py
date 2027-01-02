@@ -33,6 +33,10 @@ _REVISION_OU_ACTUALISATION = re.compile(r"\b(?:r[ée]vis|(actualis))\w+", re.I)
 _PENALITE = re.compile(r"\bp[ée]nalit[ée]s?\b", re.I)
 # « … / BT10 (o)) Tous » : la colonne suivante du tableau (« Prix concernés »), pas la formule.
 _COLONNE_SUIVANTE = re.compile(r"(?<=[)\]])\s+[^\W\d_]{2,}[^()\[\]=+×*/]*$")
+# « … (BT42 (n) / BT42 (o)) G1-01-07 » : la même colonne, qui nomme les prix par leur numéro au bordereau.
+_NUMEROS_DE_PRIX = re.compile(r"(?<=[)\]])(?:[\s,;]+[A-Z]{1,3}\d{0,3}(?:[-.]\d{1,3}){1,4}[a-z]?)+$")
+_LES_AUTRES_PRIX = re.compile(r"(?<=[)\]])\s+tous\s+les\s+autres\s+prix\b", re.I)
+_INDEX = re.compile(r"\b(?:BT|TP|EV|FSD|ING)[^\S\n]?\d{1,2}[a-z]?(?![A-Za-z0-9])")
 # « P = P0 × (In / I0), où P est le prix révisé, I0 la valeur de l'index du mois zéro et In » : la légende, coupée à la longueur d'une formule.
 _LEGENDE = re.compile(r"[\s,;]+(?:où|avec|dans\s+l\w+)\s.*$", re.I)
 # « 02 - 913 26 97 Cn = … », « Lot 3 : P = … » : la rangée d'un lot, dans un tableau qui donne à chacun sa formule.
@@ -51,6 +55,7 @@ class Prix(NamedTuple):
     exclus: frozenset[str]                      # « non révisables ni actualisables »
     source: dict
     formule: Optional[str]
+    autres_index: tuple[str, ...] = ()          # ceux que le contrat réserve à certains prix : la formule vaut alors pour tous les autres
 
 
 def du_dossier(pieces: Collection, lot: str = "") -> Optional[Prix]:
@@ -60,7 +65,7 @@ def du_dossier(pieces: Collection, lot: str = "") -> Optional[Prix]:
         if dits:
             regime = next(r for r in (REVISABLE, ACTUALISABLE, FERME) if r in dits)
             return Prix(frozenset(dits), frozenset(exclus - dits.keys()), source_du_passage(piece, texte, *dits.get(FERME, dits[regime])),
-                        None if regime == FERME else _formule(texte, lot))
+                        *((None,) if regime == FERME else _formule(texte, lot)))
     return None
 
 
@@ -99,15 +104,20 @@ def _debut_de_phrase(norme: str, fin: int) -> str:
     return avant[max((f.end() for f in _FIN_DE_PHRASE.finditer(avant)), default=0):]
 
 
-def _formule(texte: str, lot: str) -> Optional[str]:
+def _formule(texte: str, lot: str) -> tuple[Optional[str], tuple[str, ...]]:
     """La formule telle que le contrat l'écrit : les index (BT01, TP01) y gardent leurs majuscules. D'un tableau qui en donne une à chaque lot,
-    celle du lot ouvert ; aucune si l'on ne sait pas laquelle, plutôt que celle d'un autre."""
+    celle du lot ouvert ; aucune si l'on ne sait pas laquelle, plutôt que celle d'un autre. Avec elle, les index que le contrat réserve à
+    certains prix, quand elle vaut pour « tous les autres prix »."""
     formules = [m for m in _FORMULE.finditer(texte) if _CALCUL.search(m[0]) and not _d_une_penalite(texte, m)]
     par_lot: dict[str, str] = {}
+    du_numero: dict[str, list[re.Match]] = {}
     for m in formules:
         if rangee := _RANGEE.search(texte, max(0, m.start() - 80), m.start()):
             for numero in lots_cites(f"lot {rangee[1]}"):
                 par_lot.setdefault(numero, _seule(_entiere(texte, m)))
+                du_numero.setdefault(numero, []).append(m)
+    if par_prix := _selon_le_prix(texte, du_numero.get(lot.removeprefix("lot"), []) if len(du_numero) > 1 else formules):
+        return par_prix
     if len(rangees := _par_rangee(texte, formules)) > len(par_lot):
         par_lot = {numero: _seule(_entiere(texte, m)) for numero, m in rangees.items()}
     # Celui de la formule suivante ne se prend pas pour celui d'avant : d'un tableau à l'autre, la première ou la dernière reste sans lot.
@@ -115,9 +125,19 @@ def _formule(texte: str, lot: str) -> Optional[str]:
     if len(suivis) > len(par_lot):
         par_lot = suivis
     if len(par_lot) > 1:
-        return par_lot.get(lot.removeprefix("lot"))
+        return par_lot.get(lot.removeprefix("lot")), ()
     # Un contrat ferme pour l'un, révisable pour l'autre, écrit les deux : l'actualisation ne joue qu'une fois, la révision chaque année.
-    return _seule(_entiere(texte, next((m for m in formules if not _pour_actualiser(texte, m.start())), formules[0]))) if formules else None
+    return _seule(_entiere(texte, next((m for m in formules if not _pour_actualiser(texte, m.start())), formules[0]))) if formules else None, ()
+
+
+def _selon_le_prix(texte: str, formules: list[re.Match]) -> Optional[tuple[str, tuple[str, ...]]]:
+    """Un tableau « Formules | Prix concernés » : la formule de « tous les autres prix », et les index des autres rangées."""
+    generale = next((m for m in formules if _LES_AUTRES_PRIX.search(m[0])), None)
+    if generale is None:
+        return None
+    siens = {"".join(i.split()) for i in _INDEX.findall(generale[0])}
+    autres = dict.fromkeys("".join(i.split()) for m in formules for i in _INDEX.findall(_entiere(texte, m)))
+    return _seule(generale[0]), tuple(i for i in autres if i not in siens)
 
 
 def _par_rangee(texte: str, formules: list[re.Match]) -> dict[str, re.Match]:
@@ -164,4 +184,4 @@ def _pour_actualiser(texte: str, position: int) -> bool:
 
 
 def _seule(formule: str) -> str:
-    return _COLONNE_SUIVANTE.sub("", _LEGENDE.sub("", " ".join(formule.split()))).rstrip(" .;,")
+    return _NUMEROS_DE_PRIX.sub("", _COLONNE_SUIVANTE.sub("", _LEGENDE.sub("", " ".join(formule.split())))).rstrip(" .;,")
