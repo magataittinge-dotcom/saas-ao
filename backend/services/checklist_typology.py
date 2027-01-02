@@ -733,15 +733,21 @@ def _reunir_les_devis(plan: ChecklistPlan) -> None:
             plan.lines.remove(ligne)
 
 
+# « La liste des fabricants et matériaux retenus » au règlement, « les marques, types et caractéristiques des matériaux proposés » au cahier
+_MARQUES = re.compile(r"(?:(?:la |une )?liste (?:des? )?)?(?:marques?|fabricants?|fournisseurs?)\b.{0,60}\b(?:materi(?:el|au)|produit|equipement|fourniture)")
+
+
 def _laisser_au_memoire(plan: ChecklistPlan, exigences) -> None:
     """« Le mémoire technique comprenant : … la note environnementale », puis « critère jugé sur la note environnementale » : elle est dans le
-    mémoire, et n'est pas une pièce de plus."""
+    mémoire, et n'est pas une pièce de plus. La liste des marques des matériaux non plus, quel que soit le nom que lui donne chaque pièce."""
     dedans = {_nom_seul(piece["nom"]) for e in exigences if isinstance(piece := getattr(e, "piece", None), dict) and piece.get("nom")
               and demandees.CODES.get(piece.get("type")) == _MEMOIRE}
     memoires = {l.scope: l for l in plan.lines if l.canonical_type == _MEMOIRE}
+    marques = any(_MARQUES.match(_norm(nom)) for nom in dedans)
     for ligne in list(plan.lines) if dedans else ():
         memoire = memoires.get(None) or memoires.get(ligne.scope)
-        if memoire and ligne.canonical_type in ("autre", EXTRAIT) and ligne.quand == demandees.DEPOT and _nom_seul(ligne.label) in dedans:
+        if memoire and ligne.canonical_type in ("autre", EXTRAIT) and ligne.quand == demandees.DEPOT and (
+                _nom_seul(ligne.label) in dedans or marques and _MARQUES.match(_norm(ligne.label))):
             plan.lines.remove(ligne)
             memoire.merged_count += ligne.merged_count
 
