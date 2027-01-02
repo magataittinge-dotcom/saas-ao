@@ -1008,3 +1008,31 @@ def test_sans_titres_de_colonnes_les_prix_verifies_par_le_calcul_disent_les_colo
 def test_sans_titres_de_colonnes_au_moindre_doute_rien_n_est_verifie(controle, lignes):
     rapport = controle(lignes)
     assert rapport["nb_lignes"] == 0 and "ne reconnaît pas les lignes à chiffrer" in rapport["notes"][0]
+
+
+# ─── Deux colonnes de quantités, celle de l'acheteur et celle de l'entreprise ─
+
+DEUX_QUANTITES = ["N°Art.", "Désignation des ouvrages", "U", "Quantité (Adp)", "Quantité\n(Entps.)", "P.U.", "Total HT"]
+
+
+def _deux_quantites(entreprise, montant):
+    return [DEUX_QUANTITES, ["1.1", "Clôture de chantier", "Fft", 1, entreprise, 200, montant], ["1.2", "Tri des déchets", "m³", 160, entreprise, 10, montant],
+            ["1.3", "P.M. Mise à disposition des échafaudages du lot 1", "Fft", 1, entreprise, None, 0],
+            ["1.4", "Pour mémoire : branchement par la commune", "Fft", 1, None, None, None]]
+
+
+def test_la_quantite_de_l_entreprise_restee_vide_se_dit(controle):
+    """Vu sur un vrai tableau : les montants multiplient le prix par la colonne « Quantité (Entps.) ». Les prix seuls y donnaient une offre à
+    0 €, et Synorix ne disait que « sans montant »."""
+    rapport = controle(_deux_quantites(None, 0))
+    assert rapport["warnings"] == ["2 lignes avec un prix unitaire et sans montant : ligne 2 (Clôture de chantier), ligne 3 (Tri des déchets)",
+                                   "1 colonne à remplir par l'entreprise : « Quantité (Entps.) »"]
+    assert _comptes(rapport) == (4, 4, 0)                               # « P.M. » : pour mémoire, aucun prix n'y est attendu
+    assert controle(_deux_quantites(1, 200))["warnings"] == []          # remplie : rien à dire
+
+
+def test_une_seule_colonne_de_quantites_ne_dit_rien_de_plus(controle):
+    lignes = [[c for k, c in enumerate(ligne) if k != 4] for ligne in _deux_quantites(None, 0)]
+    assert [w.split(" : ")[0] for w in controle(lignes)["warnings"]] == ["2 lignes avec un prix unitaire et sans montant"]
+    assert controle([ENTETE, ["1", "PM 80 en acier galvanisé", "U", 2, None, None], ["2", "Seuil", "U", 1, 50, 50]])["warnings"] == [
+        "1 ligne sans prix : ligne 2 (PM 80 en acier galvanisé)"]      # sans points, ce peut être une référence
