@@ -22,7 +22,7 @@ from datetime import date
 from typing import List, Optional
 
 from services.accords import mot
-from services.equipe_dossier import CERTIFICATS_A_CODES, SS3, SS4, codes_non_ecrits, habilitations_citees, nom_du_certificat
+from services.equipe_dossier import CERTIFICATS_A_CODES, SS3, SS4, codes_non_ecrits, habilitations_citees, intitule_du_certificat, nom_du_certificat
 from services.heure_paris import aujourdhui
 from services.mots_cles import motif
 from services.pieces_demandees import AU_CHOIX, CAPACITES_TIERS, GROUPEMENT, SOUS_TRAITANCE
@@ -56,6 +56,7 @@ _AMIANTE = ("amiante_ss3", "amiante_ss4")
 # Les autres que nomme une pièce demandée : « Qualification OPQIBI 1901 », « Certificat Qualipaysage ». « Certificats de qualification
 # professionnelle » n'en nomme aucune.
 _NOM_PROPRE = re.compile(r"\b(?!BTP\b|DCE\b|CCTP\b|CCAP\b|DC\d)[A-Z][A-Z0-9]{2,}\b|\bQuali(?!fi|t|dad)\w{3,}|\bQualit['’]\w+")
+_GRANDS_MOTS = re.compile(r"[a-z]{4,}")
 
 _CA_REQ_RE = re.compile(r"\bchiffres?\s+d\W{0,2}affaires")
 _CA_MINIMUM_RE = re.compile(r"\bminim(?:um|al)|\bau moins egal|\bsuperieur|\bseuil\b|\bplancher\b|\bfois le (?:montant|marche)")
@@ -181,6 +182,9 @@ def _eval_qualifications(compliance_items, vault_docs, declares: Optional[dict] 
         quals = [qual for qual, mots in _QUAL_KEYWORDS.items() if mots.search(text)]
         if not quals and piece.get("type") == "qualification" and (propres := _NOM_PROPRE.findall(nom)):
             quals, a_lire[nom] = [nom], list(map(_norm, propres))
+        # « Certificat Aménagements paysagers - confirmé ou équivalent » : ni sigle ni marque, mais un intitulé
+        if not quals and piece.get("type") == "qualification" and (lu := intitule_du_certificat(nom)):
+            quals, a_lire[lu] = [lu], _GRANDS_MOTS.findall(_norm(lu))
         if not quals and piece.get("type") == "qualification":
             sans_nom = sans_nom or req
         for qual in quals:
@@ -220,7 +224,11 @@ def _eval_qualifications(compliance_items, vault_docs, declares: Optional[dict] 
         if qual in _AMIANTE:            # le coffre-fort range toutes les attestations d'amiante sous un même type : leur nom dit laquelle
             ss3, ss4 = (bool(_QUAL_KEYWORDS[q].search(ecrit)) for q in _AMIANTE)
             return ss3 if qual == "amiante_ss3" else doc.type == qual and (ss4 or not ss3)
-        return doc.type == qual or qual in a_lire and all(mot in ecrit for mot in a_lire[qual])
+        if doc.type == qual:
+            return True
+        # « Entretien d'aménagements paysagers confirmé » n'est pas « Aménagements paysagers confirmé » : le plus précis des deux l'emporte
+        dits = [set(a_lire[q]) for q in required if q in a_lire and all(mot in ecrit for mot in a_lire[q])]
+        return qual in a_lire and set(a_lire[qual]) in dits and not any(set(a_lire[qual]) < autre for autre in dits)
 
     missing, replaceable, warning_quals, code_a_voir, ok_quals = [], [], [], [], []
     for qual, nom in noms.items():

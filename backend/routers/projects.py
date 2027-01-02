@@ -36,7 +36,7 @@ from services.pieces_lues import depuis_l_analyse
 from services.plan_dossier import plan_enregistre
 from services.pieces_recues import pieces_recues
 from services.document_tagger import assign_document_lots, est_commune, lots_de_la_piece
-from services import activite_ao, allotissement, ancres_projet, archive_convertie, extraction_processus, lecture_pieces, lots_consultes, piece_ecourtee, pieces_numerisees, pieces_numerotees, pipeline_tracker, points_eclaircir, titre_de_piece, type_de_piece
+from services import activite_ao, allotissement, ancres_projet, archive_convertie, extraction_processus, lecture_pieces, lots_au_plus, lots_consultes, piece_ecourtee, pieces_numerisees, pieces_numerotees, pipeline_tracker, points_eclaircir, titre_de_piece, type_de_piece
 from services.ai import appels
 from services import stockage, upload_validation
 from services.checklist_builder import lacher_les_pieces, lignes_du_dossier, suivre_le_dossier
@@ -2068,6 +2068,8 @@ def _run_lot_detection_background(project_id: str, docs_data: list, uploads_root
             ecartes = {**ecartes, "non_alloti": {"selon": dites[0].piece, "lots_selon": dites[1].piece}}
         if ailleurs := lots_consultes.marquer(du_marche, lots or []):
             ecartes = {**ecartes, "autre_consultation": ailleurs}
+        if limite := lots_au_plus.lots_au_plus(du_marche, sum(not lot.get("hors_consultation") for lot in lots or [])):
+            ecartes = {**ecartes, "lots_au_plus": limite}
 
         _ranger_lots(project_id, docs_data, lots_detectes=lots or [], lots_announced=announced, lots_ecartes=ecartes)
 

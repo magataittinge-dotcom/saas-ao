@@ -115,6 +115,37 @@ def test_un_formulaire_d_une_autre_entreprise_est_a_relire(client, db_session, t
     assert ligne["a_relire"] is True
 
 
+QUESTIONNAIRE = ("MIEUX VOUS CONNAITRE\nA joindre dans l'offre du candidat\nCitez au moins une mesure mise en place au sein de l'équipe\n"
+                 "Mesure n°1\nMesure n°2\nAvez-vous obtenu un label ?\nOUI* NON *")
+
+
+def _motif(texte, trame=QUESTIONNAIRE, connu=False):
+    return controle_formulaire_rempli(texte, raison_sociale="Synorix Test BTP", siret=None, trame=trame, connu=connu)
+
+
+def test_un_questionnaire_sans_place_pour_le_nom_ne_l_attend_pas():
+    """Vu : trois mesures à citer et un label, nulle part le nom de l'entreprise ; rempli, il restait « À relire » faute de ce nom."""
+    rempli = QUESTIONNAIRE.replace("Mesure n°1", "Mesure n°1 : référent nommé, annonces d'emploi relues")
+    assert _motif(rempli) is None
+    for place in ("Raison sociale", "Nom du candidat", "Entreprise : ", "Cachet et signature", "N° SIRET"):
+        assert "ni votre raison sociale" in _motif(f"{rempli}\n{place}", f"{QUESTIONNAIRE}\n{place}"), place
+    assert "ni votre raison sociale" in _motif(rempli, connu=True)          # un DC2 dont les cases sont des images
+    assert "ni votre raison sociale" in _motif(rempli, trame="")            # un modèle qui ne se lit pas ne dit rien
+
+
+def test_le_modele_depose_tel_quel_se_dit():
+    for connu in (True, False):
+        assert _motif(f"  {QUESTIONNAIRE}\n\n", connu=connu) == "Ce fichier est encore le modèle de l’acheteur, rien n’y est écrit : remplissez-le, puis déposez-le de nouveau."
+
+
+def test_le_modele_vierge_depose_sur_sa_ligne_est_a_remplir(client, db_session, test_org, uploads):
+    url = _ligne(db_session, test_org.id)
+    db_session.get(ProjectDocument, "p-b7-tpl").extracted_text = "DC1 : lettre de candidature\nA - Acheteur\nD - Candidat"
+    db_session.commit()
+    vierge = _deposer(client, url, pdf_texte(["DC1 : lettre de candidature\nA - Acheteur\nD - Candidat"])).json()
+    assert vierge["a_relire"] is True and "encore le modèle" in vierge["motif"]
+
+
 def test_un_scan_sans_texte_est_a_relire_au_depot(client, db_session, test_org, uploads):
     url = _ligne(db_session, test_org.id)
     r = _deposer(client, url, pdf_texte(["", ""]), nom="DC1_scan.pdf")

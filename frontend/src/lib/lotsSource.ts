@@ -31,6 +31,8 @@ export interface LotsEcartes {
   non_alloti?: { selon: string; lots_selon: string }
   /** La phrase du règlement qui n'attribue ici qu'une partie des lots de l'opération (`hors_consultation` marque les autres). */
   autre_consultation?: { phrase: string }
+  /** Combien de lots au plus une même entreprise peut demander, ou se voir attribuer (backend/services/lots_au_plus.py). */
+  lots_au_plus?: { presenter: number | null; attribuer: number | null; phrase: string }
 }
 
 /** Ceux que cette consultation attribue. Le règlement liste souvent toute l'opération : les lots déjà attribués, ou d'une autre consultation. */
@@ -40,6 +42,18 @@ export const lotsConsultes = <L extends Pick<LotOption, 'hors_consultation'>>(lo
 export const phraseAutreConsultation = (e: Partial<LotsEcartes> | null | undefined): string => {
   const phrase = e?.autre_consultation?.phrase.trim()
   return phrase ? `Le règlement écrit\u00a0: «\u00a0${espacesFr(phrase)}\u00a0»` : 'Le règlement ne les attribue pas dans cette consultation.'
+}
+
+/** La limite du règlement, à connaître avant de choisir : ce qu'elle empêche, puis les mots de l'acheteur. */
+export function limiteDeLots(e: Partial<LotsEcartes> | null | undefined): { titre: string; texte: string } | null {
+  const dite = e?.lots_au_plus
+  if (!dite) return null
+  const { presenter, attribuer, phrase } = dite
+  const lots = (n: number): string => `${n} ${n > 1 ? 'lots' : 'lot'}`
+  return {
+    titre: presenter ? `Vous pouvez répondre à ${lots(presenter)} au plus` : `L’acheteur attribue ${lots(attribuer!)} au plus à une même entreprise`,
+    texte: `Le règlement écrit\u00a0: «\u00a0${espacesFr(phrase)}\u00a0»`,
+  }
 }
 
 /** Ce que les pièces se disputent sur les lots, à lire avant d'en choisir un. */

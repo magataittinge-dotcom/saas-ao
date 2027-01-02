@@ -15,6 +15,11 @@ export interface FormeMarche {
   minimum?: string | null
   maximum?: string | null
   maximum_du_lot?: boolean
+  /** Les montants viennent de l’acte d’engagement, la source donne la durée. */
+  montants_acte?: boolean
+  /** Le rabais que l’acheteur impose selon le montant de la commande, et la pièce qui l’écrit. */
+  rabais?: readonly { de: string; a: string | null; taux: string }[]
+  rabais_piece?: string | null
   /** Combien de tranches optionnelles. */
   optionnelles?: number | null
 }
@@ -40,6 +45,16 @@ function duree(f: FormeMarche): string {
   return `${f.duree}${fois}${f.reconductible && f.duree_totale ? ` (${f.duree_totale} au plus)` : ''}`
 }
 
+const PIECES = { rc: 'règlement', ccap: 'cahier des clauses administratives', acte_engagement_template: 'acte d’engagement' } as Record<string, string>
+
+/** « Rabais imposé selon le montant de la commande : 5 % de 50 000,01 € à 100 000 € HT (acte d’engagement). » */
+function rabais(f: FormeMarche): string {
+  if (!f.rabais?.length) return ''
+  const taux = f.rabais.map((r) => (r.a ? `${r.taux} de ${r.de} à ${r.a}` : `${r.taux} au-delà de ${r.de}`)).join(', ')
+  const piece = PIECES[f.rabais_piece ?? '']
+  return ` Rabais imposé selon le montant de la commande\u00a0: ${taux}${piece ? ` (${piece})` : ''}.`
+}
+
 /** Ce que l'écran en dit ; rien pour un marché ordinaire. Des faits du contrat, aucun avis sur eux. */
 export function formeMarche(champ: ChampFormeMarche | null | undefined): { valeur: string; precision: string; source: SourceFait | null } | null {
   const f = champ?.value
@@ -60,8 +75,9 @@ export function formeMarche(champ: ChampFormeMarche | null | undefined): { valeu
   const commandes = retenues + (f.forme === 'bons_de_commande'
     ? `Les travaux se commandent un par un${retenues ? ', à l’une ou à l’autre' : ''}`
     : `Chaque besoin donne lieu à un contrat de plus, ${retenues ? 'en général après une nouvelle mise en concurrence entre elles' : 'parfois après une nouvelle mise en concurrence'}`)
+  const suite = f.montants_acte ? ' Montants écrits dans l’acte d’engagement.' : ''
   return {
     valeur: espacesFr([NOMS[f.forme], duree(f)].filter(Boolean).join(' : ') + (montants ? `, ${montants}` : '')),
-    precision: f.sans_minimum ? `${commandes}\u00a0: aucun montant n’est garanti.` : `${commandes}.`, source: champ.source,
+    precision: (f.sans_minimum ? `${commandes}\u00a0: aucun montant n’est garanti.` : `${commandes}.`) + suite + espacesFr(rabais(f)), source: champ.source,
   }
 }

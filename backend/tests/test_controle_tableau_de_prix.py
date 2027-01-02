@@ -389,6 +389,24 @@ def test_les_quantites_laissees_a_zero_par_l_acheteur_sont_a_etablir(controle):
     assert (rapport["warnings"], _comptes(rapport)) == (["1 ligne sans prix : ligne 4 (Évacuation)"], (3, 2, 1))
 
 
+def test_des_centaines_de_quantites_a_zero_et_une_oubliee_laissent_verifier_chaque_prix(controle):
+    """Vu : l'accord-cadre d'une ville, 367 quantités à zéro et un « 2 » oublié. Une seule ligne était vérifiée, son montant passait pour le total de
+    l'offre, et un prix unitaire non écrit ne se disait pas."""
+    def rapport(zeros, ecrites=1, oubli=None):
+        prix = [None if k == oubli else 10.0 + k for k in range(zeros + ecrites)]
+        lignes = [[f"A{k}", f"Ouvrage {k}", "u", 2 if k < ecrites else 0, p, (p or 0) * 2 if k < ecrites else 0] for k, p in enumerate(prix)]
+        return controle([ENTETE, *lignes, [None, "Montant H.T.", None, None, None, sum(ligne[5] for ligne in lignes)]])
+
+    tout = rapport(60)
+    assert (tout["warnings"], _comptes(tout), tout["total_ht"]) == ([], (61, 61, 0), None)
+    assert tout["notes"] == [
+        "Presque toutes les quantités de ce tableau sont à zéro : Synorix vérifie que chaque prix unitaire est écrit, et n'en retient pas le total"]
+    assert rapport(60, oubli=40)["warnings"] == ["1 ligne sans prix : ligne 42 (Ouvrage 40)"]
+    assert rapport(60, ecrites=0)["total_ht"] is None and _comptes(rapport(60, ecrites=0)) == (60, 60, 0)
+    melange = rapport(60, ecrites=2)                            # trente zéros pour une quantité : ils disent encore « rien à chiffrer »
+    assert (_comptes(melange), melange["total_ht"], melange["notes"]) == ((2, 2, 0), 42.0, [])
+
+
 def test_un_zero_parmi_des_quantites_n_est_pas_a_chiffrer(controle):
     rapport = controle([ENTETE, ["1", "Fouilles", "m³", 12, 10, 120], ["2", "Blindage", "m²", 0, None, 0], ["3", "Remblai", "m³", 0, None, 0]])
     assert (rapport["warnings"], _comptes(rapport)) == ([], (1, 1, 0))

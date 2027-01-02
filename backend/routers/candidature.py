@@ -411,7 +411,7 @@ async def _recevoir_rempli(request: Request, project_id: str, file: UploadFile, 
 
     def ranger() -> Optional[ChecklistItemResponse]:    # dans un fil : lecture du fichier, puis verrou de la liste
         autre_format = _autre_format(db, project_id, ligne_id, safe_name)
-        trame = _du_modele(db, project_id, ligne_id, ProjectDocument.extracted_text) if type_ == montant_offre.ACTE else None
+        trame = _du_modele(db, project_id, ligne_id, ProjectDocument.extracted_text) if type_ not in TYPES_GRILLES_DE_PRIX else None
         modele = _du_modele(db, project_id, ligne_id, ProjectDocument.file_url)
         marche = formulaires_remplis.marche_de(db, project_id) if type_ in (*autre_marche.DC, montant_offre.ACTE) else None
         rendre_connexion(db)                            # la lecture peut durer : la connexion ne l'attend pas

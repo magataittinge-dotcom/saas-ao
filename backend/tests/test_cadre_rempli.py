@@ -8,6 +8,7 @@ from docx.enum.text import WD_BREAK
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Pt, RGBColor, Twips
+from PIL import Image
 
 from services import cadre_acheteur
 from services import cadre_rempli as cr
@@ -17,7 +18,8 @@ from services.libreoffice_isole import convertir_en_pdf, soffice_available
 from services.parties_annoncees import listes_du_memoire
 from services.pdf_lecture import dessins
 from tests.cadre_fabrique import (
-    ADRESSE, CANDIDAT, EFFECTIF, HUMAINS, LOT, MATERIEL, METHODE, NOM, PLACE, SIRET, TECHNIQUE, cadre, cadre_par_critere, contenu, lu, memoire_pour,
+    ADRESSE, CADRE_A_CHAMPS, CANDIDAT, EFFECTIF, HUMAINS, INVITE, LOT, MATERIEL, METHODE, NOM, PLACE, SIRET, TECHNIQUE, cadre, cadre_par_critere, contenu,
+    en_champs_word, lu, memoire_pour,
 )
 
 LIBELLES = {HUMAINS: "Moyens humains et matériels", METHODE: "Méthodologie d'exécution"}
@@ -101,6 +103,21 @@ def test_chaque_partie_a_sa_place_quand_le_cadre_en_laisse_une_a_chacune():
                               "2. Méthodologie d'exécution", [("",)])))
     equipe, materiel, methode = [ligne[0] for ligne in lignes if isinstance(ligne, list)]
     assert equipe.strip() == EFFECTIF and materiel.strip() == MATERIEL and methode.startswith("Nous suivons")
+
+
+def test_la_reponse_prend_la_place_du_champ_de_word_sous_son_libelle():
+    """L'invite s'en va, le titre du critère suivant et l'engagement à signer restent sous la réponse qui les précède."""
+    fichier = cadre(*CADRE_A_CHAMPS, preparer=en_champs_word)
+    (liste,) = listes_du_memoire([{"texte": texte_docx(fichier), "source": {}, "cadre": True}])
+    rendu = remplir(fichier, memoire_pour(liste), libelles={p["id"]: p["libelle"] for p in liste["parties"]})
+    lignes = [ligne for ligne in texte_docx(rendu).split("\n") if ligne]
+    debut = lignes.index("VALEUR TECHNIQUE")
+    assert lignes[debut - 1] == "Notre engagement."
+    assert not any("Notre engagement" in "".join(t.text for t in champ.iter(qn("w:t"))) for champ in Document(io.BytesIO(rendu)).element.body.iter(qn("w:sdt")))
+    assert INVITE not in lignes and [x for x in lignes[debut:] if not x.startswith("Réponse à")] == [x for x in CADRE_A_CHAMPS[4:] if x != INVITE]
+    for libelle, reponse in (("Organisation, planning :", "Organisation, planning"), ("Arrosage :", "Arrosage"), ("Air :", "Air"), ("Sols et eaux :", "Sols et eaux"),
+                             ("DÉCHETS DU CHANTIER", "Déchets du chantier")):
+        assert lignes[lignes.index(libelle) + 1] == f"Réponse à {reponse}."
 
 
 def test_une_partie_que_le_cadre_n_a_pas_suit_la_precedente_avec_son_titre():
@@ -310,12 +327,14 @@ def test_les_puces_ecrites_dans_la_case_du_titre_n_ont_qu_une_reponse():
     assert "1.1 Équipe dédiée" in "\n".join(lignes[equipe]) and "1.2 Matériel du chantier" in "\n".join(lignes[equipe])
 
 
-def test_la_puce_vide_qui_finissait_la_liste_de_l_acheteur_ne_reste_pas_sous_la_reponse():
+@pytest.mark.parametrize("nouvelle_page", [False, True])        # vrai : le mémoire ne s'exportait plus, la puce partie se retirait deux fois
+def test_la_puce_vide_qui_finissait_la_liste_de_l_acheteur_ne_reste_pas_sous_la_reponse(nouvelle_page):
     puce = f'<w:p {nsdecls("w")}><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>%s</w:p>'
     doc = Document(io.BytesIO(cadre("1. Moyens humains et matériels", "2. Méthodologie d'exécution")))
     un = next(p for p in doc.paragraphs if p.text.startswith("1."))._p
     for texte in ("", "<w:r><w:t>Propositions</w:t></w:r>", "<w:r><w:t>Encadrement</w:t></w:r>"):           # posées à l'envers
         un.addnext(parse_xml(puce % texte))
+    doc.paragraphs[-1].paragraph_format.page_break_before = nouvelle_page
     sortie = io.BytesIO()
     doc.save(sortie)
     ecrit = Document(io.BytesIO(remplir(sortie.getvalue())))
@@ -324,7 +343,47 @@ def test_la_puce_vide_qui_finissait_la_liste_de_l_acheteur_ne_reste_pas_sous_la_
     assert [p.text for p in ecrit.paragraphs if p._p.pPr is not None and p._p.pPr.numPr is not None and not p.text.strip()] == []
 
 
+def test_un_grand_titre_lie_aux_proprietes_du_fichier_reste_celui_de_l_acheteur():
+    """Ville : deux grands titres étaient dans les champs « Titre » et « Objet » ; les nôtres s'écrivaient à leur place, en-têtes compris."""
+    lien = f'<w:dataBinding {nsdecls("w")} w:xpath="/ns1:coreProperties[1]/ns0:%s[1]" w:storeItemID="{{6C3C8BC8-F283-45AE-878A-BAB7291924A1}}"/>'
+    page = f'<w:dataBinding {nsdecls("w")} w:xpath="/ns0:CoverPageProperties[1]/ns0:Abstract[1]" w:storeItemID="{{55AF091B-3C7A-41E3-B477-F2FDAA23CFDA}}"/>'
+
+    def lier(doc):
+        en_champs_word(doc)
+        (titre,) = [x for x in doc.element.body.iter(qn("w:sdt")) if "ENVIRONNEMENTALE" in "".join(t.text for t in x.iter(qn("w:t")))]
+        en_tete = doc.sections[0].header
+        en_tete.paragraphs[0].text = "VALEUR ENVIRONNEMENTALE"
+        for ou, ou_lie in ((titre, "subject"), (en_tete._element, "title")):
+            if ou is not titre:
+                champ = parse_xml(f'<w:sdt {nsdecls("w")}><w:sdtPr/><w:sdtContent/></w:sdt>')
+                p = ou[0]
+                p.addprevious(champ)
+                champ[1].append(p)
+                ou = champ
+            ou.find(qn("w:sdtPr")).append(parse_xml(lien % ou_lie))
+        doc.element.body.find(f".//{qn('w:sdtPr')}").append(parse_xml(page))
+    fichier = cadre(*CADRE_A_CHAMPS, preparer=lier)
+    (liste,) = listes_du_memoire([{"texte": texte_docx(fichier), "source": {}, "cadre": True}])
+    ecrit = Document(io.BytesIO(remplir(fichier, memoire_pour(liste), libelles={p["id"]: p["libelle"] for p in liste["parties"]})))
+    restes = [x.get(qn("w:xpath")) for ou in (ecrit.element, ecrit.sections[0].header._element) for x in ou.iter(qn("w:dataBinding"))]
+    assert restes == ["/ns0:CoverPageProperties[1]/ns0:Abstract[1]"] and ecrit.core_properties.author == NOM
+
+
 # ── Se nommer ─────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("consigne, dit", [
+    ("Insérer le nom de l'Entreprise", NOM), ("Indiquer ici la raison sociale du candidat", NOM),
+    ("Insérer le nom de la personne à joindre", "Insérer le nom de la personne à joindre")])
+def test_la_consigne_qui_attend_le_nom_sur_la_couverture_lui_laisse_la_place(consigne, dit):
+    def en_champ(doc):
+        doc.paragraphs[1].runs[0].text = INVITE
+        en_champs_word(doc)
+        next(t for t in doc.element.body.iter(qn("w:t")) if t.text == INVITE).text = consigne
+    ecrit = Document(io.BytesIO(remplir(cadre("CADRE DE MÉMOIRE", "x", UN, [("",)], DEUX, [("",)], preparer=en_champ))))
+    textes = ["".join(t.text for t in p.iter(qn("w:t"))) for p in ecrit.element.body.iter(qn("w:p"))]
+    assert dit in textes and any(t.startswith("Candidat") for t in textes) == (dit != NOM)
+    assert (next(ecrit.element.body.iter(qn("w:showingPlcHdr")), None) is None) == (dit == NOM)
+
 
 @pytest.mark.parametrize("libelle, dit", [
     ("REPRESENTANT", True), ("Représentant légal", True), ("Nom du représentant", True), ("Nom et qualité du représentant de l'entreprise", True),
@@ -736,6 +795,16 @@ def test_aucune_ligne_vide_ne_precede_un_chapitre_qui_commence_sa_page():
         return textes[textes.index(DEUX) - 1]
 
     assert (avant(), avant(en_haut=(METHODE,))) == ("", MATERIEL)
+
+
+def test_l_image_au_dessus_d_un_titre_reste_avec_lui():
+    """Vu : une petite image à côté de chaque thème, posée dans le paragraphe d'avant ; elle finissait seule en bas de la page précédente."""
+    image = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(image, "PNG")
+    for dessine in (True, False):
+        lus = _paragraphes(UN, INVITE, "", DEUX, preparer=lambda doc: dessine and doc.paragraphs[2].add_run().add_picture(io.BytesIO(image.getvalue())))
+        avant = lus[next(n for n, p in enumerate(lus) if p.text == DEUX) - 1]
+        assert bool(avant.paragraph_format.keep_with_next) is dessine
 
 
 def test_un_titre_reste_avec_sa_reponse_et_loin_de_celle_d_avant():

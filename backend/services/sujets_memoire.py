@@ -50,10 +50,12 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
     # « la sécurité des ouvriers » ne demande pas de présenter les ouvriers
     _sujet(r"^(?!.*\b(?:securite|hygiene|sante|protection|prevention|risques?)\b).*?"
            r"\b(equipes?|personnels?|salaries|ouvriers|compagnons|intervenants)\b", "partie_c.effectifs", _EQUIPE),
-    _sujet(r"\bmateriels?\b|\bmaterielles\b|\bengins?\b|\boutillages?\b|\bechafaudages?\b|\bequipements?\b(?! de protection)|"
+    _sujet(r"\bmateriels?\b|\bmaterielles\b|\bengins?\b|\boutillages?\b|\bechafaudages?\b|(?<!fournitures )(?<!fournitures, )(?<!fournitures et )\bequipements?\b(?! de protection)|"
            rf"\bmoyens (?:techniques|logistiques|d'execution)\b|{_MOYENS}", "partie_c.materiels", jumelles="partie_a.materiel",
            proches="partie_a.vehicules partie_a.fournisseurs"),
-    _sujet(r"\bvehicules?\b|\bflotte\b", "partie_a.vehicules"),
+    # « Stationnement véhicules », « circulation des véhicules » : la tenue du chantier, pas la flotte de l'entreprise
+    _sujet("".join(rf"(?<!\b{mot} {de})" for mot in ("stationnement", "circulation", "acces") for de in ("", "de ", "des ", "d'un ")) + r"\bvehicules?\b|\bflotte\b",
+           "partie_a.vehicules"),
     _sujet(r"\bmethodolog|\bmethodes?\b|\bmodes? operatoires?\b|\bprocedes?\b(?! (?:a (?:faible|moindre) impact|respectueux))|\bmise en oeuvre\b|\bderoulement\b|"
            r"^(?:l')?execution des (?:travaux|ouvrages|prestations)(?! dans le respect)|^(?:la |notre |votre )?demarche(?= propos| reten| d'exec|$)",
            "partie_c.methodologie", proches="partie_b.demarrage"),
@@ -84,7 +86,8 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
     _sujet(rf"\bqualite\b(?!{_NOTEE})(?!{_DU_CANDIDAT})(?! (?:environnementale|ecologique)\b)(?! d(?:es|e|u) (?:materiaux|materiels?|produits?|fournitures?))|\bauto-?controles?\b|\bcontroles?\b|\bs?o?paq\b|\bessais\b",
            "partie_b.qualite_ouvrages", proches="partie_a.engagement_qualitatif"),
     _sujet(r"\bcertifications?\b|\blabels?\b|\bqualibat\b|\brge\b", "partie_a.engagement_qualitatif"),
-    _sujet(r"\breferences?\b(?! d(?:es|e|u)\b(?! (?:chantiers?|travaux|realisations?|l'entreprise|complexite|nature|taille|meme|importance|candidats?|soumissionnaires?|clients?)))|\bexperiences?\b(?! (?:du|des|de l'))"
+    # « Références, caractéristiques et qualité des fournitures » : celles des produits
+    _sujet(r"\breferences?\b(?!,? (?:et |ou )?caracteristiques?\b)(?! d(?:es|e|u)\b(?! (?:chantiers?|travaux|realisations?|l'entreprise|complexite|nature|taille|meme|importance|candidats?|soumissionnaires?|clients?)))|\bexperiences?\b(?! (?:du|des|de l'))"
            rf"(?!(?: \w+)?(?: sur| par| au travers de)?(?: les?| des)? cv\b)|\bexperiences?(?={_DU_CANDIDAT})|"
            r"\b(?:attestations?|certificats?) d(?:es?|e) (?:clients?|(?:bonne |parfaite )execution|capacites?|satisfaction)\b|"
            r"\bchantiers? (?:similaires?|comparables?|equivalents?)|\brealisations? (?:similaires?|comparables?|recentes?)|"

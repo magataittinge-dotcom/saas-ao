@@ -43,7 +43,8 @@ from services.colonnes_cadre import entier as _entier
 from services.docx_greffe import Greffe
 from services.garde_archives import MO, controler_cadre
 from services.listes_texte import (
-    INTITULE_MAX, a_remplir, en_capitales, est_une_note, fond, intitule_de_groupe, places_a_remplir, reperes as reperes_de, titre_et_consigne,
+    INTITULE_MAX, a_remplir, en_capitales, est_une_note, fond, intitule_de_groupe, invite_a_ecrire, places_a_remplir, reperes as reperes_de,
+    titre_et_consigne,
 )
 from services.marque_ia import marquer_word
 from services.memoire_criteres import _racines_precises
@@ -113,7 +114,7 @@ class _Ligne:
     @property
     def muette(self) -> bool:
         """Rien à y lire ; un saut de page, peut-être, avant lequel la réponse s'écrit."""
-        return self.vierge and next(self.el.iter(*_MONTRE), None) is None
+        return self.vierge and not _montre(self.el)
 
 
 @dataclass
@@ -153,6 +154,7 @@ def remplir(cadre: bytes, contenu: dict[str, Any], *, libelles: dict[str, str], 
         _ecrire(greffe, place, map_image, map_caption)
     _resserrer(lignes, reperes, {id(p.el) for p in places})
     _tenir_sur_sa_page(lignes, reperes, en_haut)
+    _detacher_des_proprietes(cible)
     _oublier_les_proprietes(cible)
     exporteur.poser_proprietes(cible, titre, lot, org_name)
     marquer_word(cible)
@@ -232,9 +234,18 @@ def _vierge(el) -> bool:
     return _rien(_sans_places(_texte(el)))
 
 
+def _montre(el) -> bool:
+    """Un dessin, une case à cocher, un champ ; pas celui de Word qui n'a que son invite."""
+    return any(x.tag != qn("w:sdt") or not invite_a_ecrire(_texte(x)) for x in el.iter(*_MONTRE))
+
+
+def _dessine(p) -> bool:
+    return next(p.iter(qn("w:drawing"), qn("w:pict")), None) is not None and not saut_de_page(p)
+
+
 def _porte(el) -> bool:
     """Un paragraphe sans texte qu'il faut garder : ce qu'il montre, un saut, une fin de section."""
-    return next(el.iter(*_MONTRE, _SECT), None) is not None or any(b.get(qn("w:type")) in ("page", "column") for b in el.iter(qn("w:br")))
+    return _montre(el) or next(el.iter(_SECT), None) is not None or any(b.get(qn("w:type")) in ("page", "column") for b in el.iter(qn("w:br")))
 
 
 def _corps(conteneur) -> Iterator:
@@ -334,7 +345,8 @@ def _au_dessus_de_l_encadre(lignes: list[_Ligne], i: int, cle: str, autres: Coll
 
 def _grouper(lignes: list[_Ligne], chapitres: list[int]) -> None:
     """« I/ Valeur technique », « II/ Démarche environnementale », chacun juste au-dessus du titre de son premier chapitre, et nulle part
-    ailleurs dans le cadre : la réponse du chapitre d'avant s'arrête au-dessus du second."""
+    ailleurs dans le cadre : la réponse du chapitre d'avant s'arrête au-dessus du second. De même « VALEUR TECHNIQUE » dans un cadre à champs de
+    Word (`parties_annoncees._libelles_a_repondre`)."""
     def signes(i: int) -> dict[str, int]:
         return {r.genre: r.rang for r in reperes_de(_texte(lignes[i].el))[0] if r.rang and r.genre[0] in "IA"} if lignes[i].tableau is None else {}
 
@@ -342,6 +354,10 @@ def _grouper(lignes: list[_Ligne], chapitres: list[int]) -> None:
         ligne.groupe = False
     dessus = [next((k for k in range(i - 1, -1, -1) if not lignes[k].vide), None) for i in chapitres]
     vus = {k: signes(k) for k in dict.fromkeys(dessus) if k is not None}
+    if any(ligne.tableau is None and invite_a_ecrire(_texte(ligne.el)) for ligne in lignes):
+        for k in vus:
+            dit = _texte(lignes[k].el).strip()
+            lignes[k].groupe = lignes[k].tableau is None and len(dit) <= INTITULE_MAX and en_capitales(dit) and not dit.endswith(":")
     for genre in {g for s in vus.values() for g in s}:
         siens = [k for k in vus if genre in vus[k]]
         partout = [k for k in range(min(siens), max(siens) + 1) if genre in signes(k)]
@@ -640,13 +656,16 @@ def _petite_case(ligne: _Ligne) -> Any:
 
 
 def _pointilles(corps: list[_Ligne]) -> int | None:
-    """La première des lignes de « …………… » où l'acheteur fait écrire à la main ; le texte qui les suit reste dessous."""
+    """La première des lignes de « …………… » où l'acheteur fait écrire à la main, ou le champ où Word invite à entrer du texte ; ce qui les
+    suit reste dessous."""
     debut = points = 0
     for k, ligne in enumerate(corps):
         texte = _texte(ligne.el) if ligne.tableau is None and ligne.muette else None
         if texte is None:
             debut, points = k + 1, 0
             continue
+        if invite_a_ecrire(texte):
+            return debut
         points += 3 * texte.count("…") + 2 * texte.count("_") + texte.count(".")
         if points >= _POINTILLES:
             return debut
@@ -731,6 +750,9 @@ CHAMPS = (("nom", re.compile(r"(?:nom |raison sociale |denomination |identite )?
 # « Identification du candidat », puis « Nom : » : celui de l'entreprise, et non d'une personne
 _IDENTITE = re.compile(r"(?:\w+ )?(?:identification|identite|coordonnees|presentation) (?:du |de l |de la )?(?:candidat|entreprise|societe|soumissionnaire)$")
 _NOM_SEUL = ("nom", re.compile(r"nom$"))
+# « Insérer le nom de l'Entreprise », en grand sur la couverture : la consigne laisse sa place au nom
+_NOM_A_INSERER = re.compile(r"(?:a )?(?:inserer|indiquer|saisir|renseigner|inscrire|mentionner|preciser) (?:ici )?(?:le |la |votre )?(?:nom|raison sociale|denomination)(?: sociale)?"
+                            r" (?:du |de l |de la |de votre )(?:candidat|entreprise|societe|soumissionnaire)(?: candidate?| soumissionnaire)?(?: ici)?$")
 
 
 def champs_du_lot(lot: str | None) -> dict[str, str]:
@@ -755,6 +777,11 @@ def _se_nommer(lignes: list[_Ligne], debut: int, candidat: Sequence[tuple[str, s
         dessus = " ".join(filter(None, ligne.cles)) or dessus
         if i >= debut and ecrit not in en_tete:
             continue
+        if valeurs.get("nom") and ligne.tableau is None and _NOM_A_INSERER.match(cle_de(ecrit)):
+            _remplacer(ligne.el, 0, len(ecrit), valeurs["nom"])
+            _n_est_plus_une_invite(ligne.el)
+            nomme = True
+            continue
         cles = (*ligne.cles, *(ligne.debuts if places_a_remplir(ecrit) else ()))        # « Entreprise : [À compléter] (en capitales) »
         for champ, motif in (_NOM_SEUL, *CHAMPS) if _IDENTITE.match(au_dessus) else CHAMPS:
             valeur = valeurs.get(champ)
@@ -766,6 +793,13 @@ def _se_nommer(lignes: list[_Ligne], debut: int, candidat: Sequence[tuple[str, s
                 if champ == "nom" and ligne.tableau is None:
                     _dire_ou(lignes[i + 1:debut], valeurs)
     return nomme
+
+
+def _n_est_plus_une_invite(p) -> None:
+    """Word effacerait le nom au premier clic s'il le prenait encore pour l'invite de son champ."""
+    for champ in chain(p.iterancestors(qn("w:sdt")), p.iter(qn("w:sdt"))):
+        for el in champ.findall(f"{qn('w:sdtPr')}/{qn('w:showingPlcHdr')}"):
+            el.getparent().remove(el)
 
 
 def _dire_ou(suivantes: list[_Ligne], valeurs: Mapping[str, str]) -> None:
@@ -965,8 +999,20 @@ def _a_la_largeur(blocs: Iterable, largeur: float) -> Iterator:
 def _places_dessous(el) -> list:
     """« [À compléter par l'entreprise] », seul sous le titre ou la consigne : la réponse le remplace. La puce vide qui finissait la liste de
     l'acheteur s'en va aussi : elle se lirait seule, sous la réponse."""
-    return [p for p in takewhile(lambda suivant: suivant.tag == _P and _vierge(suivant), el.itersiblings())
-            if not _rien(_texte(p)) or p.find(f"{qn('w:pPr')}/{qn('w:numPr')}") is not None and not _texte(p).strip() and not _porte(p)]
+    return [p for p in takewhile(_vide_ou_champ, el.itersiblings())
+            if p.tag == qn("w:sdt") or not _rien(_texte(p)) or p.find(f"{qn('w:pPr')}/{qn('w:numPr')}") is not None and not _texte(p).strip() and not _porte(p)]
+
+
+def _vide_ou_champ(el) -> bool:
+    """Un paragraphe où rien n'est écrit, ou le champ de Word qui n'a que son invite."""
+    return el.tag == _P and _vierge(el) or el.tag == qn("w:sdt") and invite_a_ecrire(_texte(el))
+
+
+def _hors_du_champ(el, bord: int) -> Any:
+    """Un titre seul dans son champ de Word : la réponse s'écrit devant (`bord` 0) ou après (-1) le champ, pas dedans."""
+    while el.getparent().tag == qn("w:sdtContent") and el.getparent()[bord] is el:
+        el = el.getparent().getparent()
+    return el
 
 
 def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption: str | None) -> None:
@@ -982,13 +1028,13 @@ def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption:
             if ecrits[0].tag != _P:
                 ecrits.insert(0, OxmlElement("w:p"))
             ecrits[0].get_or_add_pPr().pageBreakBefore_val = True
-        place.el.addprevious(ecrits[0])
+        _hors_du_champ(place.el, 0).addprevious(ecrits[0])
         for avant, el in zip(ecrits, ecrits[1:]):
             avant.addnext(el)
         ecrits[-1].addnext(OxmlElement("w:p"))                  # sans elle, le premier titre de l'acheteur touchait le préambule
         return
     if place.genre == "apres":
-        apres = place.el
+        apres = _hors_du_champ(place.el, -1)
         if place.petite is not None:
             _ajouter_au_paragraphe(place.petite.find(_P), CI_DESSOUS)
             if ecrits[0].tag == _P and ecrits[0].get_or_add_pPr().spacing_before is None:
@@ -1008,7 +1054,7 @@ def _ecrire(greffe: Greffe, place: _Place, map_image: bytes | None, map_caption:
     cellule = place.el
     if place.genre == "rangee":
         cellule = _nouvelle_rangee(place.el)
-    for p in [p for p in cellule if p.tag == _P]:
+    for p in [p for p in cellule if p.tag == _P or _vide_ou_champ(p)]:
         cellule.remove(p)
     cellule.extend(ecrits)
     _sans_en_tete_repete(cellule)
@@ -1036,6 +1082,8 @@ def sans_pointilles(p) -> None:
 def touche_la_suite(el) -> bool:
     """Le titre suivant de l'acheteur vient sans une ligne vide après l'endroit où l'on écrit."""
     suivant = [el, *_places_dessous(el)][-1].getnext()
+    if suivant is not None and suivant.tag == qn("w:sdt"):       # « PERFORMANCES ENVIRONNEMENTALES », dans un champ de Word
+        suivant = next(_corps([suivant]), None)
     return suivant is not None and suivant.tag == _P and not _rien(_texte(suivant)) and not saut_de_page(suivant)
 
 
@@ -1084,6 +1132,14 @@ def _sans_en_tete_repete(cellule) -> None:
     rangées d'après au bas de la page (`tests/test_tableaux_dans_le_pdf.py`)."""
     for en_tete in list(cellule.iter(qn("w:tblHeader"))):
         en_tete.getparent().remove(en_tete)
+
+
+def _detacher_des_proprietes(doc) -> None:
+    """Un grand titre de l'acheteur écrit dans le champ « Titre » ou « Objet » du fichier : Word y remettrait les nôtres (vu : « PERFORMANCES
+    ENVIRONNEMENTALES » devenu « Lot 01 », sur sa page et dans l'en-tête des suivantes)."""
+    for partie in (doc.part, *(rel.target_part for rel in doc.part.rels.values() if rel.reltype in (RT.HEADER, RT.FOOTER))):
+        for lien in [x for x in partie.element.iter(qn("w:dataBinding")) if "coreProperties" in (x.get(qn("w:xpath")) or "")]:
+            lien.getparent().remove(lien)
 
 
 def _oublier_les_proprietes(doc) -> None:
@@ -1153,9 +1209,13 @@ def _a_resserrer(lignes: list[_Ligne], reperes: list[Repere]) -> list[_Ligne]:
 
 def _avec_leur_reponse(lignes: list[_Ligne], reperes: list[Repere], ecrites: set[int]) -> list[_Ligne]:
     """Chaque titre et ses consignes, jusqu'à celle qui précède la réponse : ils restent sur la page de celle-ci. Une question dans sa rangée
-    (`cadre_questions`) tient à celle d'après ; pas la première d'un tableau, que LibreOffice ne couperait plus."""
+    (`cadre_questions`) tient à celle d'après ; pas la première d'un tableau, que LibreOffice ne couperait plus. L'image que l'acheteur met
+    juste au-dessus de son titre reste avec lui : elle finissait seule en bas de la page d'avant."""
     solidaires = []
     for i, _, _ in reperes:
+        au_dessus = lignes[i - 1] if i else None
+        if au_dessus is not None and lignes[i].tableau is au_dessus.tableau is None and au_dessus.vierge and _dessine(au_dessus.el):
+            solidaires.append(au_dessus)
         for ligne in takewhile(lambda ligne: ligne.tableau is None, lignes[i:i + _CONSIGNES]):
             solidaires.append(ligne)
             if id(ligne.el) in ecrites:
@@ -1169,6 +1229,7 @@ def _avec_leur_reponse(lignes: list[_Ligne], reperes: list[Repere], ecrites: set
 def _vides_de_trop(lignes: list[_Ligne], serrees: list[_Ligne], ecrites: set[int]) -> list:
     """Les lignes vides à retirer : une au plus entre deux textes ; dans une cellule, aucune au début ni à la fin ; aucune en fin de document,
     où la réponse la pousserait sur une feuille de plus."""
+    lignes, serrees = ([x for x in ici if x.el.getparent() is not None] for ici in (lignes, serrees))       # « [À compléter] » est déjà parti
     retirees, suite = [], []
     for ligne in [*serrees, _Ligne(None, tableau=serrees)]:
         if ligne.tableau is None:
@@ -1181,7 +1242,7 @@ def _vides_de_trop(lignes: list[_Ligne], serrees: list[_Ligne], ecrites: set[int
                 retirees += _en_trop([p for p in tc if p.tag == _P], garder_un=True)
     # poussée seule sur la page suivante, une ligne vide y laisserait une feuille blanche avant celle qui tourne
     seules = [avant.el for avant, ligne in pairwise(serrees) if ligne.tableau is avant.tableau is None and saut_de_page(ligne.el) == "avant"]
-    if serrees[-1] is lignes[-1]:
+    if serrees and serrees[-1] is lignes[-1]:
         seules += [ligne.el for ligne, avant in takewhile(lambda deux: deux[0].tableau is deux[1].tableau is None and deux[0].vide,
                                                           pairwise(reversed(serrees)))]
     return retirees + [p for p in seules if _rien(_texte(p)) and not _porte(p) and not any(p is deja for deja in retirees)]

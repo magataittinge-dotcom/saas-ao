@@ -371,3 +371,44 @@ def test_la_caution_que_l_acheteur_doit_accepter(clause, sur_accord):
     dite = _dite(f"Une retenue de garantie de 5 % est appliquée. {clause}", "retenue_garantie")["explication"]
     assert dite.endswith("ou par une caution si l'acheteur l'accepte.") is sur_accord
     assert ("remplaçable par une caution bancaire" in dite) is not sur_accord
+
+
+def test_l_avance_d_un_accord_cadre_se_calcule_sur_son_minimum():
+    """« lorsque le montant minimum de l'accord-cadre est supérieur à 50 000 € » : avec un minimum de 1 000 €, aucune avance à attendre."""
+    from services.tresorerie import build_tresorerie
+    clause = ("L'accord-cadre à bons de commande est conclu pour une durée de 4 ans. Une avance est accordée en une seule fois au titulaire, lorsque le montant "
+              "minimum de l'accord-cadre\nest supérieur à 50.000 € HT, sauf indication contraire dans l'acte d'engagement. Le montant de l'avance est fixé à 5,00 % du montant "
+              "minimum si la durée est inférieure ou égale à douze mois ; si cette durée est supérieure à douze mois, l'avance est égale à 5,00 % d'une somme égale à "
+              "douze fois le montant minimum divisé par cette durée exprimée en mois.")
+    acte = _Doc("AE.docx", "acte_engagement_template", "Pour le lot n°01 - Nord\nPériode\tMinimum HT\tMaximum HT\n1\t1 000,00 €\t70 000,00 €\n")
+    ligne = _by_id(build_tresorerie({}, [_Doc("CCAP.pdf", "ccap", clause), acte], "lot1"), "avance")
+    assert ligne["valeur"] == "5 % du montant minimum de l'accord-cadre"
+    assert ("Prévue si ce montant minimum dépasse 50\u00a0000\u00a0€ HT. Ici, il est de 1 000 € HT. Au-delà de douze mois de contrat, elle se calcule sur "
+            "douze mois seulement.") in ligne["explication"]
+    sans_acte = _dite(clause, "avance")["explication"]
+    assert "Prévue si ce montant minimum dépasse" in sans_acte and "Ici," not in sans_acte
+    ordinaire = _dite("Une avance de 5 % est accordée lorsque le montant initial du marché est supérieur à 50 000 € HT. Une retenue est prévue si la durée "
+                      "dépasse douze mois.", "avance")
+    assert ordinaire["valeur"] == "5 % du montant du marché" and "douze mois" not in ordinaire["explication"]
+
+
+PAR_PRIX = ("Les prix sont révisés par application des formules suivantes :\nLots Formules Prix concernés\n"
+            "01 Cn = 15.0% + 85.0% (BT42 (n) / BT42 (o)) A1-01-07\nA1-01-08\n01 Cn = 15.0% + 85.0% (EV4 (n) / EV4 (o)) B1-01-01\n"
+            "01 Cn = 15.0% + 85.0% (EV3 (n) / EV3 (o)) Tous les autres prix\n02 Cn = 15.0% + 85.0% (BT42 (n) / BT42 (o)) A1-01-07\n"
+            "02 Cn = 15.0% + 85.0% (TP08 (n) / TP08 (o)) Tous les autres prix\n")
+
+
+def test_des_index_selon_le_prix_la_formule_est_celle_de_tous_les_autres():
+    """La première rangée, celle de quelques prix de serrurerie, passait pour la formule du marché."""
+    from services.tresorerie import build_tresorerie
+    def du_lot(lot, texte=PAR_PRIX):
+        return _by_id(build_tresorerie({}, [_Doc("CCAP.pdf", "ccap", texte)], lot), "revision_prix")
+    un, deux = du_lot("lot1"), du_lot("lot2")
+    assert un["formule"] == "Cn = 15.0% + 85.0% (EV3 (n) / EV3 (o))" and deux["formule"] == "Cn = 15.0% + 85.0% (TP08 (n) / TP08 (o))"
+    assert "Certains prix suivent d’autres index (BT42, EV4) : la clause dit lesquels. La formule ci-dessous vaut pour tous les autres." in un["explication"]
+    assert "Certains prix suivent un autre index (BT42) :" in deux["explication"]
+    sans_lot = du_lot("", "Les prix sont révisés.\nCn = 15.0% + 85.0% (TP01 (n) / TP01 (o)) 1.1.2\nCn = 15.0% + 85.0% (TP08 (n) / TP08 (o)) Tous les autres prix\n")
+    assert sans_lot["formule"] == "Cn = 15.0% + 85.0% (TP08 (n) / TP08 (o))" and "(TP01)" in sans_lot["explication"]
+    # sans « tous les autres prix », la première, sans les numéros de la colonne suivante
+    seule = du_lot("", "Les prix sont révisés.\nCn = 15.0% + 85.0% (TP01 (n) / TP01 (o)) A1-01-07, A1-01-08\n")
+    assert seule["formule"] == "Cn = 15.0% + 85.0% (TP01 (n) / TP01 (o))" and "Certains prix" not in seule["explication"]

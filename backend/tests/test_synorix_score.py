@@ -276,3 +276,36 @@ def test_endpoint_synorix_score(client, db_session, test_org):
     assert {c["id"] for c in body["composantes"]} == {
         "ca", "qualifications", "delai", "penalites",
     }
+
+
+def _certificat(nom, texte="Fournir le certificat de qualification ou un équivalent."):
+    demande = _Req(texte)
+    demande.piece = {"type": "qualification", "nom": nom, "quand": "depot", "si": None}
+    return demande
+
+
+PAYSAGES = [_certificat("Certificat Aménagements paysagers - confirmé ou équivalent"), _certificat("Certificat « Entretien d'aménagements paysagers confirmé », ou un équivalent")]
+
+
+def test_un_certificat_sans_marque_est_nomme_par_son_intitule():
+    """Le règlement demandait deux certificats de paysagiste et un Qualibat : l'écran ne parlait que du Qualibat."""
+    dit = _comp(_build(reqs=[*PAYSAGES, QUALIBAT_REQ], vault=[_VaultDoc("qualibat", "valid")]), "qualifications")
+    assert "Aménagements paysagers - confirmé, Entretien d'aménagements paysagers confirmé. Pas encore dans votre coffre-fort." in dit["explication"]
+    ferme = _comp(_build(reqs=[_certificat("Certification Soudage sur site","Le candidat produit sa certification.")], vault=[_VaultDoc("urssaf")]), "qualifications")
+    assert ferme["statut"] == "ko" and ferme["explication"] == "Qualification exigée, pas encore dans votre coffre-fort : Soudage sur site."
+
+
+def test_le_certificat_d_entretien_n_est_pas_celui_de_creation():
+    entretien, creation = (_VaultDoc("autre", file_name=f"{nom} confirmé 2027.pdf") for nom in ("Entretien d'aménagements paysagers", "Aménagements paysagers"))
+    def dit(*coffre):
+        return _comp(_build(reqs=PAYSAGES, vault=coffre), "qualifications")["explication"]
+    assert dit(entretien).startswith("Qualification demandée, ou un équivalent") and ": Aménagements paysagers - confirmé." in dit(entretien)
+    assert "Entretien d'aménagements paysagers confirmé" in dit(creation) and "Aménagements paysagers - confirmé" not in dit(creation)
+    assert dit(creation, entretien).startswith("Toutes les qualifications demandées sont dans votre coffre-fort")
+
+
+@pytest.mark.parametrize("nom", ["Certificats de qualification professionnelle", "Certificats et qualifications demandés à l'article 9", "Qualifications du sous-traitant",
+                                 "Certification ou qualification professionnelle en lien avec le marché", "Certificats de qualification professionnelle ou équivalent"])
+def test_un_certificat_sans_intitule_ne_nomme_rien(nom):
+    dit = _comp(_build(reqs=[_certificat(nom)], vault=[_VaultDoc("urssaf")]), "qualifications")
+    assert dit["explication"] == "Le dossier demande vos certificats de qualification, sans en nommer un en particulier."

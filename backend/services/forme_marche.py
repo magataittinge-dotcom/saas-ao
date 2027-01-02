@@ -9,7 +9,7 @@ from collections.abc import Iterable, Iterator
 from itertools import islice
 from typing import Optional
 
-from models.project import types_portant
+from models.project import TYPE_AE, types_portant
 from services.accords import accord
 from services.listes_texte import Texte, en_capitales, ligne_de_sommaire
 from services.rc_article import phrase_entiere
@@ -72,6 +72,12 @@ _MAXIMUM = re.compile(rf"\b(?:montants?\s+maxim\w+|maximum)\b(?:(?!\bminim|\b(?:
 # « Montant minimum HT sur 3 ans | Montant maximum HT sur 3 ans ⏎ 50 000.00 € | 500 000,00 € » : deux en-têtes, puis leurs deux cases
 _EN_TABLEAU = re.compile(rf"\bmontants?\s+minim\w+\b(?P<sur_mini>[^.;:€]{{0,50}}?)\bmontants?\s+maxim\w+\b(?P<sur_maxi>[^.;:€]{{0,50}}?)\s"
                          rf"(?P<mini>{_CHIFFRES})\s*€[^\S\n]*(?:h\.?t\.?)?[\s|]*(?P<maxi>{_CHIFFRES})\s*€")
+# « Pour le lot n°01 – Quartiers nord ⏎ Période | Minimum HT | Maximum HT ⏎ 1 | 1 000,00 € | 90 000,00 € ⏎ Total | 1 000,00 € | 90 000,00 € »,
+# ou un seul tableau, « Lot(s) | Minimum HT | Maximum HT », une rangée par lot
+_SOMME = rf"(?:{_CHIFFRES}|\d{{1,3}}(?:[,.]\d{{2}})?)"
+_RANGEE_DE_MONTANTS = re.compile(rf"[\s|]*\b(?P<nom>\d{{1,2}}|total)[\s|]+(?P<mini>{_SOMME})\s*€[\s|]+(?P<maxi>{_SOMME})\s*€")
+_TETE_DE_MONTANTS = re.compile(r"\b(?:periodes?|(?P<lots>lots?)(?:\(s\))?)[\s|]+minimum\s*(?P<taxe>h\.?t|ttc)?\.?[\s|]+maximum\s*(?:h\.?t|ttc)?\.?[\s|]*\n")
+_LOT_AU_DESSUS = re.compile(r"(?:^|\n)\W{0,4}(?:pour\s+le\s+)?lot\s*(?:n\s?[°o]?\s*)?0*(?P<lot>\d{1,3})\b[^\n]{0,200}\n\W*$")
 _PERIODE = re.compile(r"\bsur\s+(?P<n>\d{1,2})\s+(?P<unite>ans?|mois)\b")
 _PAR_AN = re.compile(r"\b(?:annuels?|par\s+an|par\s+periode)\b")
 _MAXIMUM_PAR_LOT = re.compile(r"\bmaxim\w+\b[^.;€]{0,80}?\blots?\b")
@@ -95,6 +101,16 @@ _NUMEROS = r"(?P<lots>\d{1,2}(?!\d|[a-z])(?:\s*(?:,|;|&|\bet\b)\s*\d{1,2}(?!\d|[
 _LES_LOTS = rf"lots?\s*\(?\s*(?:n\s?[°o]?s?\s*)?{_NUMEROS}"
 _TRANCHE_DU_LOT = re.compile(rf"\btranche\s+(?:optionnelle|conditionnelle)\s+(?:n\s?[°o]?\s*)?(?P<n>\d{{1,2}})\b(?:[\s|:–—-]{{1,6}}{_LES_LOTS})?")
 _TRANCHES_SUR_DES_LOTS = re.compile(rf"\btranches?\s+(?:optionnelle|conditionnelle)s?\s+(?:sur|pour)\s+(?:les?\s+)?(?:\d{{1,2}}\s+)?{_LES_LOTS}")
+
+
+# « Opérations comprises entre 50 000.01€ HT et 100 000.00€ HT : un rabais de 5% », « une remise de 3 % pour toute commande supérieure à 20 000 € »
+_TAUX = r"\b(?:rabais|remise|ristourne|reduction)\b[^.;\n%€]{0,40}?(?P<taux>\d{1,2}(?:[,.]\d{1,2})?)\s*%"
+_TAXE = r"(?:\s*(?P<taxe>h\.?t|ttc|t\.t\.c)\b)?"
+_DE_A = (rf"\bentre\s+(?P<de>{_CHIFFRES})\s*(?:€|euros?)?(?:\s*(?:h\.?t|ttc)\b)?\.?\s+et\s+(?P<a>{_CHIFFRES})\s*(?:€|euros?){_TAXE}",
+         rf"\b(?:superieure?s?\s+(?:ou\s+egale?s?\s+)?a|au[\s-]dela\s+de|a\s+partir\s+de)\s+(?P<de>{_CHIFFRES})\s*(?:€|euros?){_TAXE}")
+_RABAIS = tuple(re.compile(motif) for bornes in _DE_A for motif in (rf"{bornes}[^.;\n%€]{{0,40}}{_TAUX}", rf"{_TAUX}[^.;\n%€]{{0,80}}{bornes}"))
+_UNE_COMMANDE = re.compile(r"\b(?:commandes?|devis|operations?|bons?)\b")
+_AU_CHOIX = re.compile(r"\b(?:propos\w+|consent\w+|peut|pourra|eventuel\w*|souhait\w+)\b")          # l'entreprise l'offre, l'acheteur ne l'impose pas
 
 
 def _chiffre(m: re.Match, nom: str = "n") -> Optional[int]:
@@ -166,6 +182,30 @@ def _duree_et_reconductions(t: Texte) -> tuple[dict, Optional[re.Match]]:
     return {}, None
 
 
+def _en_colonnes(t: Texte) -> dict:
+    """Le minimum et le maximum écrits en deux colonnes, pour toute la durée : la ligne « Total » des périodes, ou la seule période. Un tableau
+    par lot, sous le nom du lot, ou une rangée par lot ; un seul tableau sans lot : les montants du marché. Au moindre doute, rien."""
+    lus: dict[str, tuple[str, str]] = {}
+    for tete in islice(_TETE_DE_MONTANTS.finditer(t.plie), _PASSAGES):
+        rangees, fin = [], tete.end()
+        while m := _RANGEE_DE_MONTANTS.match(t.plie, fin):
+            rangees.append(m)
+            fin = m.end()
+        total = next((r for r in rangees if r["nom"] == "total"), rangees[0] if len(rangees) == 1 else None)
+        lot = _LOT_AU_DESSUS.search(t.plie, max(0, tete.start() - _LIGNE_MAX), tete.start())
+        siens = ({f"lot{int(r['nom'])}": r for r in rangees if r["nom"] != "total"} if tete["lots"]
+                 else {f"lot{int(lot['lot'])}" if lot else "": total})
+        if None in siens.values() or not siens or siens.keys() & lus.keys():
+            return {}
+        taxe = {"h": " HT", "t": " TTC"}.get((tete["taxe"] or " ")[0], "")
+        lus |= {cle: (_en_euros(r["mini"]) + taxe, _en_euros(r["maxi"]) + taxe) for cle, r in siens.items()}
+    minimums = {cle: mini for cle, (mini, _) in lus.items() if not mini.startswith("0 €")}
+    montants = {"sans_minimum": bool(lus) and not minimums, "minimum": minimums.get("")}
+    if "" in lus:
+        return {**montants, "maximum": lus[""][1]} if len(lus) == 1 else {}
+    return {**montants, "minimums": minimums, "maximums": {cle: maxi for cle, (_, maxi) in lus.items()}} if lus else {}
+
+
 def _maximums(t: Texte) -> dict:
     """Le maximum de chaque lot, ou celui du marché."""
     for m in islice(_MAXIMUM_PAR_LOT.finditer(t.plie), _PASSAGES):
@@ -194,8 +234,15 @@ def _accord_cadre(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
     for forme, motif in _FORMES:
         if m := next(_dites(t, motif), None):
             duree, ou = _duree_et_reconductions(t)
-            return {"forme": forme, **duree, **_maximums(t), **_titulaires(t), **_minimum(t)}, ou or m
+            return {"forme": forme, **duree, **_titulaires(t), **_montants(t)}, ou or m
     return None, None
+
+
+def _montants(t: Texte) -> dict:
+    """Le minimum et le maximum. Sous deux en-têtes de colonnes, la première somme qui suit « Maximum HT » est un minimum : le tableau ou rien."""
+    if _TETE_DE_MONTANTS.search(t.plie):
+        return {"sans_minimum": False, "minimum": None, **_en_colonnes(t)}
+    return {**_maximums(t), **_minimum(t)}
 
 
 def _minimum(t: Texte) -> dict:
@@ -203,6 +250,35 @@ def _minimum(t: Texte) -> dict:
         return {"sans_minimum": True, "minimum": None}
     tableau, phrase = _EN_TABLEAU.search(t.plie), _MINIMUM.search(t.plie)
     return {"sans_minimum": False, "minimum": _du_tableau(tableau, "mini") if tableau else _par_an(t, phrase) if phrase else None}
+
+
+def _rabais(t: Texte) -> list[dict]:
+    """Le rabais que l'acheteur impose selon le montant de la commande. Deux taux pour le même montant : rien."""
+    lus: dict[tuple, str] = {}
+    for motif in _RABAIS:
+        for m in motif.finditer(t.plie):
+            debut = t.plie.rfind("\n", max(0, m.start() - _LIGNE_MAX), m.start()) + 1
+            ligne = t.plie[debut:m.end()]
+            if not _UNE_COMMANDE.search(ligne) or _AU_CHOIX.search(ligne) or _NIE.search(t.plie[debut:m.start()]):
+                continue
+            bornes = m.groupdict()
+            taxe = {"h": " HT", "t": " TTC"}.get((m["taxe"] or " ")[0], "")
+            de, a = _en_euros(m["de"]), _en_euros(bornes["a"]) + taxe if bornes.get("a") else None
+            taux = m["taux"].replace(".", ",") + " %"
+            if lus.setdefault((de if a else de + taxe, a), taux) != taux:
+                return []
+    return [{"de": de, "a": a, "taux": taux} for (de, a), taux in lus.items()]
+
+
+def _rabais_du_dossier(pieces: Iterable) -> dict:
+    """Le premier, du règlement, du CCAP puis de l'acte d'engagement, qui en impose un ; un acte par lot : les mêmes dans chacun."""
+    for type_ in ("rc", "ccap", TYPE_AE):
+        types = types_portant(type_) if type_ != TYPE_AE else (TYPE_AE,)
+        lus = [_rabais(Texte(texte)) for piece in pieces if (getattr(piece, "type", "") or "") in types and (texte := getattr(piece, "extracted_text", None))]
+        lus = [lu for lu in lus if lu] if type_ != TYPE_AE else lus
+        if lus and lus[0] and all(lu == lus[0] for lu in lus):
+            return {"rabais": lus[0], "rabais_piece": type_}
+    return {}
 
 
 def _par_lot(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
@@ -223,7 +299,8 @@ def _par_lot(t: Texte) -> tuple[Optional[dict], Optional[re.Match]]:
 def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
     """(ce que le règlement, à défaut le CCAP, dit de la forme du marché, où il le dit) ; (None, None) pour un marché ordinaire.
 
-    Un formulaire national écrit « marché ou accord-cadre » pour tout le monde : l'acte d'engagement n'est pas lu."""
+    Un formulaire national écrit « marché ou accord-cadre » pour tout le monde : l'acte d'engagement ne dit pas la forme, seulement les
+    montants d'un accord-cadre que les deux autres annoncent sans les chiffrer."""
     ordinaire, accord_cadre, source = False, None, None
     for type_ in ("rc", "ccap"):
         for piece in pieces:
@@ -248,6 +325,15 @@ def du_dossier(pieces: Iterable) -> tuple[Optional[dict], Optional[dict]]:
                 return lu, _source(piece, t, ou)
             if lu:
                 accord_cadre, source = lu, _source(piece, t, ou)
+    if accord_cadre:
+        actes = [lu for piece in pieces if getattr(piece, "type", "") == TYPE_AE and getattr(piece, "extracted_text", None)
+                 and (lu := _en_colonnes(Texte(piece.extracted_text)))]
+        if actes and all(lu == actes[0] for lu in actes):              # un acte par lot, chacun son maximum : lequel vaut pour le lot ouvert ?
+            avant = dict(accord_cadre)
+            _completer(accord_cadre, {"sans_minimum": False, "minimum": None, **actes[0]})
+            if accord_cadre != avant:
+                accord_cadre["montants_acte"] = True                   # la source dit où lire la durée ; eux sont ailleurs
+        accord_cadre |= _rabais_du_dossier(pieces)
     return accord_cadre, source
 
 
@@ -262,9 +348,9 @@ def _completer(accord_cadre: dict, autre: dict) -> bool:
     """Ce que la première pièce ne dit pas, la suivante le dit ; vrai quand c'est là qu'il faut aller lire (la durée, à défaut les montants)."""
     sans_duree = not accord_cadre.get("duree")
     sans_maximum = not accord_cadre.keys() & {"maximum", "maximums"}
-    sans_minimum = not (accord_cadre["sans_minimum"] or accord_cadre["minimum"])
+    sans_minimum = not (accord_cadre["sans_minimum"] or accord_cadre["minimum"] or accord_cadre.get("minimums"))
     groupes = [(sans_duree, ("duree", "reconductible", "reconductions", "duree_totale")), (sans_maximum, ("maximum", "maximums")),
-               (sans_minimum, ("sans_minimum", "minimum")), (not accord_cadre.get("plusieurs"), ("plusieurs", "titulaires"))]
+               (sans_minimum, ("sans_minimum", "minimum", "minimums")), (not accord_cadre.get("plusieurs"), ("plusieurs", "titulaires"))]
     pris: dict = {}
     for manque, cles in groupes:
         dit = {cle: autre[cle] for cle in cles if cle in autre}          # un groupe se prend entier : qui lit la durée lit aussi ses reconductions
@@ -306,7 +392,7 @@ def pour_la_redaction(pieces: Iterable, lot: Optional[str] = None) -> str:
 
 
 def du_lot(champ: Optional[dict], lot: Optional[str]) -> Optional[dict]:
-    """Le même fait, avec le seul maximum du lot ouvert, ou ses seules tranches : rien pour un lot qui n'en a pas."""
+    """Le même fait, avec les seuls montants du lot ouvert, ou ses seules tranches : rien pour un lot qui n'en a pas."""
     valeur = (champ or {}).get("value")
     if valeur and (par_lot := valeur.get("par_lot")):
         reste = {k: v for k, v in valeur.items() if k != "par_lot"}
@@ -316,6 +402,7 @@ def du_lot(champ: Optional[dict], lot: Optional[str]) -> Optional[dict]:
         return {**champ, "value": {**reste, "optionnelles": par_lot[cle]}} if cle in par_lot else {**champ, "value": None, "source": None}
     if not valeur or "maximums" not in valeur:
         return champ
-    reste = {k: v for k, v in valeur.items() if k != "maximums"}
-    maximum = valeur["maximums"].get(lot or "")
-    return {**champ, "value": {**reste, **({"maximum": maximum, "maximum_du_lot": True} if maximum else {})}}
+    reste = {k: v for k, v in valeur.items() if k not in ("maximums", "minimums")}
+    maximum, minimum = valeur["maximums"].get(lot or ""), (valeur.get("minimums") or {}).get(lot or "")
+    return {**champ, "value": {**reste, **({"minimum": minimum} if minimum else {}),
+                               **({"maximum": maximum, "maximum_du_lot": True} if maximum else {})}}

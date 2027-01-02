@@ -1,7 +1,7 @@
 import { useState, useRef, type ReactNode } from 'react'
 import { choixParDefaut, basculerLot, lotAOuvrir, peutLancer, TOUS } from '@/lib/choixLots'
 import { delaiRelecture, etatDesLots, lotsAAfficher, rechercheFinie, type ReponseRouteLots } from '@/lib/etatLots'
-import { etiquettesSourceLot, lotsConsultes, phraseAutreConsultation, phraseLotsEcartes, phraseNonAlloti } from '@/lib/lotsSource'
+import { etiquettesSourceLot, limiteDeLots, lotsConsultes, phraseAutreConsultation, phraseLotsEcartes, phraseNonAlloti } from '@/lib/lotsSource'
 import { Link } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check as CheckIcon, CircleHelp, Pencil, Plus, X } from 'lucide-react'
@@ -498,6 +498,7 @@ export default function StepLotSelection({ project }: Props) {
   const ditDesLots = etatLots?.etat === 'trouves' ? etatLots.ecartes : null
   const ecartes = phraseLotsEcartes(ditDesLots)
   const nonAlloti = phraseNonAlloti(ditDesLots)
+  const limite = limiteDeLots(ditDesLots)
   // Le compte, en une ligne sous le titre de la liste (plus de cases « Lots détectés 13 / Lots choisis 1 » avec une jauge).
   const compte = `${consultes.length} ${consultes.length > 1 ? 'lots' : 'lot'} ${horsConsultation.length > 0 ? 'dans cette consultation' : `${consultes.length > 1 ? 'repérés' : 'repéré'} dans le dossier de l’acheteur`} · ${nbChoisis === 0 ? 'cochez au moins un lot pour lancer l’analyse' : nbChoisis > 1 ? `${nbChoisis} choisis` : '1 choisi'}`
 
@@ -551,6 +552,7 @@ export default function StepLotSelection({ project }: Props) {
         {/* R9 — les lots cités dans le dossier mais non proposés : le nombre et la raison, sans nom de lot. */}
         {ecartes && <p data-lots-ecartes className="text-sm text-fg-2">{ecartes}</p>}
 
+        {limite && <Message titre={limite.titre}>{limite.texte}</Message>}
         {nonAlloti && <Message ton="attention" titre="Les pièces ne s’accordent pas sur les lots">{nonAlloti}</Message>}
 
         {errorLots.length > 0 && (

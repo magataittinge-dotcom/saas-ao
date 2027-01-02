@@ -160,6 +160,8 @@ Visite du site / Sans objet / Conditions d'envoi / La transmission électronique
 Visite de site : néant
 Visite de site : non prévue
 Visite(s) sur site : aucune
+Négociation Avec / Visite sur site Sans / 1 - Objet de la consultation
+VISITE SUR SITE | SANS | OBJET
 Il n'est pas prévu de visite de site.
 Il ne sera pas organisé de visite des lieux.
 La visite du site n'est pas prévue pour cette consultation.

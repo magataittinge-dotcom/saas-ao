@@ -102,6 +102,10 @@ def _gardees(plan):
     ("Exécution des travaux dans le respect de l'environnement", ["partie_c.mesures_environnementales"]),
     ("Procédés d'exécution", ["partie_c.methodologie"]), ("Exécution des travaux", ["partie_c.methodologie"]),
     ("Garantie des fournitures", ["partie_a.fournisseurs"]), ("Garantie de parfait achèvement", ["partie_c.gpa"]),
+    # le chantier, pas la flotte ; les produits, pas les chantiers passés ni les engins
+    ("Stationnement véhicules", []), ("Circulation des véhicules", []), ("Matériel et véhicules", ["partie_c.materiels", "partie_a.vehicules"]),
+    ("Références, caractéristiques et provenance des plantations, fournitures, équipement", ["partie_a.fournisseurs"]),
+    ("Références et matériel", ["partie_a.references", "partie_c.materiels"]),
 ])
 def test_de_quoi_parle_une_rubrique(titre, cles):
     assert [s.principale for s in sujets(titre)] == cles
@@ -905,6 +909,16 @@ def test_un_cadre_decoupe_comme_la_grille_de_notation_sert_chaque_critere_par_so
             for i, (ch, titre) in enumerate((ch, t) for ch, liste in parties.items() for t in liste)]
     r = pm.rattacher_criteres(plan, _notes(*noms.values()))
     assert {p["cle"]: [c["nom"] for c in r["par_partie"][p["cle"]]] for p in plan} == {p["cle"]: [noms[p["chapitre"]["id"]]] for p in plan}
+
+
+def test_un_chapitre_du_nom_du_sous_critere_le_sert_en_entier_meme_en_un_seul_mot():
+    (cadre,) = listes_du_memoire([{"texte": "1. Entretien\n- Organisation, planning\n- Moyens humains et matériel\n2. Gestion des déchets\n", "cadre": True,
+                                   "source": {"type": "cadre", "id": "c", "document": "Cadre.docx", "page": None}}])
+    criteres = [{"nom": "Valeur technique", "poids": 40, "sous_criteres": [{"nom": "Entretien", "poids": 5}, {"nom": "Gestion des déchets", "poids": 5}]}]
+    plan = pc.proposer(criteres, [cadre])
+    par_partie = pm.rattacher_criteres(plan, criteres, cadre["parties"])["par_partie"]
+    assert [(p["titre"], par_partie[p["cle"]][0]["nom"]) for p in plan if not p.get("retiree")] == [
+        ("Entretien", "Entretien"), ("Organisation, planning", "Entretien"), ("Moyens humains et matériel", "Entretien"), ("Gestion des déchets", "Gestion des déchets")]
 
 
 def test_un_critere_a_plusieurs_sujets_ne_tient_pas_dans_le_chapitre_d_un_seul():

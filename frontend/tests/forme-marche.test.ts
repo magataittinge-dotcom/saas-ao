@@ -24,11 +24,22 @@ test('ce que le dossier ne dit pas ne s’affiche pas', () => {
     'Accord-cadre à bons de commande\u00a0: 12 mois, reconductible')
   assert.equal(dite({ forme: 'bons_de_commande', duree: '48 mois', reconductible: false, duree_totale: null, minimum: '20 000 € HT' })?.valeur,
     'Accord-cadre à bons de commande\u00a0: 48 mois, minimum de 20 000\u00a0€ HT')
+  const acte = dite({ forme: 'bons_de_commande', duree: '4 ans', sans_minimum: false, minimum: '1 000 € HT', maximum: '70 000 € HT', maximum_du_lot: true, montants_acte: true })
+  assert.equal(acte?.valeur, 'Accord-cadre à bons de commande\u00a0: 4 ans, minimum de 1 000\u00a0€ HT, maximum de 70 000\u00a0€ HT pour ce lot')
+  assert.equal(acte?.precision, 'Les travaux se commandent un par un. Montants écrits dans l’acte d’engagement.')
   assert.equal(dite({ forme: 'tranches', optionnelles: 3 })?.valeur, 'Une tranche ferme et 3 tranches optionnelles')
   assert.equal(dite({ forme: 'tranches', optionnelles: 1 })?.valeur, 'Une tranche ferme et 1 tranche optionnelle')
   assert.equal(formeMarche({ value: null, source: null }), null)
   assert.equal(formeMarche(undefined), null)
   assert.equal(formeMarche({ value: { forme: 'inconnue' } as unknown as FormeMarche, source }), null)
+})
+
+test('le rabais imposé selon le montant de la commande se dit, avec la pièce qui l’écrit', () => {
+  const rabais = [{ de: '50 000,01 €', a: '100 000 € HT', taux: '5 %' }, { de: '100 000 € HT', a: null, taux: '10 %' }]
+  const n = '\u00a0'
+  assert.equal(dite({ forme: 'bons_de_commande', rabais, rabais_piece: 'acte_engagement_template' })?.precision,
+    `Les travaux se commandent un par un. Rabais imposé selon le montant de la commande${n}: 5${n}% de 50 000,01${n}€ à 100 000${n}€ HT, 10${n}% au-delà de 100 000${n}€ HT (acte d’engagement).`)
+  assert.equal(dite({ forme: 'bons_de_commande', rabais: [], rabais_piece: null })?.precision, 'Les travaux se commandent un par un.')
 })
 
 test('un accord-cadre à plusieurs entreprises le dit, avec leur nombre quand il est écrit', () => {

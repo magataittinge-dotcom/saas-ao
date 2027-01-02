@@ -15,7 +15,7 @@ import re
 from typing import List, Optional
 
 from models.project import TYPE_AE
-from services import additifs, penalites, prix_du_marche
+from services import additifs, forme_marche, penalites, prix_du_marche
 from services.critical_fields import _find_in_docs  # helper de sourcing partagé
 from services.critical_fields import source_du_passage, textes_normalises
 from services.penalites import pourcentage
@@ -55,6 +55,10 @@ _CAUTION_SUR_ACCORD = re.compile(r"\bcaution\b[^.]{0,80}\b(?:soumise?|subordonne
                                  r"\b(?:sous reserve de l.accord|si les deux parties en sont d.accord|avec l.accord|apres accord)\b[^.]{0,80}\bcaution\b")
 # Pas « demande de garantie possible (si supérieure à 15 000 € TTC) » : ce seuil-là est celui de la garantie.
 _AU_DESSUS = re.compile(r"\bavance\b(?:(?!\bgarantie\b)[^.]){0,300}?\bsuperieure? a (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)(?! ?t\.? ?t\.? ?c\b)([^.]{0,120}?\b(?:superieure? a|plus de) (?:deux|0?2) mois)?")
+# « lorsque le montant minimum de l'accord-cadre est supérieur à 50 000 € HT » : ni le montant du marché, ni celui des commandes.
+_SUR_LE_MINIMUM = re.compile(r"\bavance\b[^.]{0,300}?\bmontant minimum (?:de l.accord.cadre|du marche)\b")
+# « l'avance est égale à 5 % d'une somme égale à douze fois le montant […] divisé par cette durée exprimée en mois »
+_SUR_DOUZE_MOIS = re.compile(r"\b(?:douze|12) fois (?:le|ce) montant[^.;]{0,120}?\bdivisee? par (?:cette|la|sa) duree\b")
 _GARANTIE_AVANCE = re.compile(r"\bavance\b[^.]{0,240}?\bgarantie a premiere demande|\bgarantie a premiere demande[^.]{0,90}?\bavance\b")
 # « Si le montant de l'avance est supérieur à 100 000 € TTC, il est appliqué une garantie à première demande ou une caution » : en dessous, rien.
 _SEUIL = r"\b(?:superieure?s? a|exced\w+|depass\w+) (\d{2,3}) ?000(?:,00)? ?(?:€|euros?)(?: (h\.? ?t|t\.? ?t\.? ?c)\b)?"
@@ -111,8 +115,9 @@ def _ou_une_caution(texte: str, m: re.Match) -> str:
     return " ou une caution" if _OU_CAUTION.search(texte, max(0, m.start() - 80), m.end() + 40) else ""
 
 
-def _conditions_de_l_avance(textes: list[str]) -> str:
-    """Ce que le contrat demande pour la verser : un montant et une durée au-dessus desquels elle est due, une garantie de la banque."""
+def _conditions_de_l_avance(textes: list[str], minimum: Optional[str]) -> str:
+    """Ce que le contrat demande pour la verser : un montant et une durée au-dessus desquels elle est due, une garantie de la banque.
+    `minimum` : celui de l'accord-cadre, quand c'est lui qui ouvre droit à l'avance (« » s'il n'est pas chiffré)."""
     dit = ""
     grands = [(texte, m) for texte in textes for m in _GARANTIE_GRAND_MARCHE.finditer(texte)]
     garanties = [(texte, m) for texte in textes for m in _GARANTIE_AU_DESSUS.finditer(texte)
@@ -122,8 +127,13 @@ def _conditions_de_l_avance(textes: list[str]) -> str:
                    if not any(t is texte and m.start(1) == g.start(1) for t, g in (*garanties, *grands))), None):
         texte, m = lu
         pme = _SEUIL_PME.search(texte, m.start(), m.end() + 400)
-        dit += (f" Prévue au-dessus de {m[1]}\u00a0000\u00a0€ HT" + (" et de deux mois de travaux" if m[2] else "")
+        au_dessus = "Prévue au-dessus de" if minimum is None else "Prévue si ce montant minimum dépasse"
+        dit += (f" {au_dessus} {m[1]}\u00a0000\u00a0€ HT" + (" et de deux mois de travaux" if m[2] else "")
                 + (f", dès {pme[1]}\u00a0000\u00a0€ HT pour une PME." if pme and pme[1] != m[1] else "."))
+        if minimum:
+            dit += f" Ici, il est de {minimum}."
+    if any(map(_SUR_DOUZE_MOIS.search, textes)):
+        dit += " Au-delà de douze mois de contrat, elle se calcule sur douze mois seulement."
     if seuils := garanties or grands:
         texte, m = seuils[0]
         de_quoi = (f"Au-dessus de {m[1]}\u00a0000\u00a0€", " d'avance") if garanties else (f"Pour un marché de plus de {m[1]}\u00a0000\u00a0€", "")
@@ -165,6 +175,9 @@ def _dire_le_prix(prix: prix_du_marche.Prix, contrat: list[str]) -> tuple[str, s
         explication += " La révision ne se fait pas seule : c'est à vous de la demander."
     if prix_du_marche.REVISABLE in prix.regimes and (m := next(filter(None, map(_HAUSSE_LIMITEE.search, contrat)), None)):
         explication += f" Le contrat limite la hausse à {m[1] or m[2]} %."
+    if prix.autres_index:
+        explication += (f" Certains prix suivent {'un autre index' if len(prix.autres_index) == 1 else 'd’autres index'} "
+                        f"({', '.join(prix.autres_index)}) : la clause dit lesquels. La formule ci-dessous vaut pour tous les autres.")
     return valeur, explication
 
 
@@ -199,11 +212,15 @@ def build_tresorerie(infos_marche: Optional[dict], docs: List, lot: Optional[str
     if m and (avance_pct is None or pme and pourcentage(avance_pct) == pourcentage(pme)):
         avance_pct = m.group(1)
     if avance_pct is not None or pme or any(map(_AU_DESSUS.search, contrat)):
+        minimum = None
+        if any(map(_SUR_LE_MINIMUM.search, contrat)):
+            forme = forme_marche.du_lot({"value": forme_marche.du_dossier(docs)[0]}, lot)["value"] or {}
+            minimum = forme.get("minimum") or ""
         lignes.append(_ligne(
             "avance", "Avance",
-            _dire_le_taux(avance_pct, "du montant du marché", pme),
+            _dire_le_taux(avance_pct, "du montant du marché" if minimum is None else "du montant minimum de l'accord-cadre", pme),
             "Somme versée au démarrage, avant tout travail facturé — elle se "
-            "rembourse ensuite sur vos situations." + _conditions_de_l_avance(contrat),
+            "rembourse ensuite sur vos situations." + _conditions_de_l_avance(contrat, minimum),
             additifs.source(infos, "conditions_paiement.avance_pct") or source or _find_in_docs(docs, re.compile(r"\bavance\b[^.]{0,200}?\bsuperieure?\s+a"), ("ccap", "rc", TYPE_AE))[1],
         ))
 

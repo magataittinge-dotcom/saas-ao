@@ -39,7 +39,7 @@ from typing import Optional
 from services import mots_cles, notes_remises
 from services import pieces_demandees as demandees
 from services.cahiers_acheteur import CAHIER, a_signer, types_demandes
-from services.equipe_dossier import HABILITATIONS, PERSONNELLES, PROFESSIONNELLE, habilitations_citees
+from services.equipe_dossier import HABILITATIONS, PERSONNELLES, PROFESSIONNELLE, habilitations_citees, intitule_du_certificat
 from services.notes_remises import EXTRAIT
 from services.signature_demandee import a_rendre_signee, extrait_exige_signature
 from services.texte_libre import abreger
@@ -331,19 +331,22 @@ def classer(exigence) -> Classification:
         type_ = _PLANNING                               # « Transmission du planning d'exécution signé » : pour le signer, il lui faut son fichier
     if type_ == _QUALIFICATION and (personne := _habilitation(piece.get("nom"))):
         type_ = personne if personne in PIECES else "autre"     # un certificat par personne, à joindre à part de ceux de l'entreprise
+    certificat = type_ == _QUALIFICATION
+    if certificat and intitule_du_certificat(piece.get("nom")):
+        type_ = "autre"                                 # « Aménagements paysagers - confirmé » : sa ligne, la Qualibat du coffre-fort n'y répond pas
     groupe, libelle = PIECES.get(type_, ("fournir", ""))
-    if not libelle or type_ == _QUALIFICATION:
+    if not libelle or certificat:
         nom = piece.get("nom") or libelle or abreger(texte, demandees.NOM_MAX)
-        if type_ == _QUALIFICATION:
+        if certificat:
             nom = _COPIE.sub("", nom) or nom            # « Copie de la carte professionnelle », et « Carte professionnelle » ailleurs
         nom = _EN_TOUTES_LETTRES.get(re.sub(r"^(?i:le|un) |\.", "", nom), nom)
         libelle = nom[:1].upper() + nom[1:]
-        if type_ == _QUALIFICATION and moment["si"] == demandees.AU_CHOIX and getattr(exigence, "priority", None) == "obligatoire":
+        if certificat and moment["si"] == demandees.AU_CHOIX and getattr(exigence, "priority", None) == "obligatoire":
             moment["si"] = None                         # « Qualibat 2181 ou équivalent, par tout moyen » : le certificat est au choix, pas la preuve
             libelle += "" if "equivalen" in _norm(libelle) else ", ou équivalent"
-        if type_ == "autre" and types_demandes(nom) is not None:
+        if type_ == "autre" and not certificat and types_demandes(nom) is not None:
             groupe, type_ = "completer", CAHIER         # son fichier est dans le dossier (services/pieces_par_lot.py)
-        elif type_ == "autre" and moment["quand"] != demandees.ATTRIBUTION and moment["si"] in (None, demandees.AU_CHOIX) \
+        elif type_ == "autre" and not certificat and moment["quand"] != demandees.ATTRIBUTION and moment["si"] in (None, demandees.AU_CHOIX) \
                 and getattr(exigence, "category", None) != "candidature" and notes_remises.cles_de(nom):
             groupe, type_ = "synorix", EXTRAIT          # le mémoire le dit : il en donne le fichier
     elif type_ == "chiffre_affaires" and _DES_BILANS.search(_norm(piece.get("nom"))):
