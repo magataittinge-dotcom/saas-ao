@@ -63,7 +63,7 @@ test('R8 : les sources d’un lot sont dites en phrases, sans doublon, jamais e
 })
 
 // R9 — « 13 lots détectés » : une ligne sobre dit combien d'autres lots cités ne sont pas proposés, et pourquoi.
-import { phraseLotsEcartes, phraseNonAlloti } from '@/lib/lotsSource'
+import { limiteDeLots, phraseLotsEcartes, phraseNonAlloti } from '@/lib/lotsSource'
 
 test('R9 : la ligne donne le nombre et la raison, jamais un nom de lot', () => {
   assert.equal(phraseLotsEcartes({ hors_liste: 3, sans_intitule: 0 }), '3 autres lots cités dans le dossier ne figurent pas dans la liste du règlement : ils ne sont pas proposés.')
@@ -71,6 +71,14 @@ test('R9 : la ligne donne le nombre et la raison, jamais un nom de lot', () => 
   assert.equal(phraseLotsEcartes({ hors_liste: 0, sans_intitule: 2 }), '2 autres lots cités sans intitulé ne sont pas proposés.')
   assert.match(phraseLotsEcartes({ hors_liste: 2, sans_intitule: 1 })!, /^2 autres lots .* 1 autre lot cité sans intitulé/)
   for (const rien of [null, undefined, {}, { hors_liste: 0, sans_intitule: 0 }]) assert.equal(phraseLotsEcartes(rien), null)
+})
+
+test('le nombre de lots au plus se dit avant de choisir, avec les mots de l’acheteur', () => {
+  const phrase = 'Un même candidat pourra se voir attribuer un nombre maximal de 2 lots.'
+  assert.deepEqual(limiteDeLots({ lots_au_plus: { presenter: null, attribuer: 2, phrase } }), {
+    titre: 'L’acheteur attribue 2 lots au plus à une même entreprise', texte: `Le règlement écrit\u00a0: «\u00a0${phrase}\u00a0»` })
+  assert.equal(limiteDeLots({ lots_au_plus: { presenter: 1, attribuer: 2, phrase } })?.titre, 'Vous pouvez répondre à 1 lot au plus')
+  for (const rien of [null, undefined, {}]) assert.equal(limiteDeLots(rien), null)
 })
 
 test('des pièces qui ne s’accordent pas sur les lots : chacune est nommée, et la question est annoncée', () => {
