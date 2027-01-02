@@ -56,6 +56,17 @@ _POUR_A = _racines("entreprise presentation reference certification historique s
 _POUR_B = _racines("demarrage interlocuteur planning delai securite dechet environnement qualite controle reception")
 
 
+_ARTICLE = re.compile(r"(?:les?|la|l['’])\s*(?=\w{4})", re.I)
+_COMPREHENSION = re.compile(r"(?:bonne )?(?:compréhension|connaissance|perception|appréhension|appropriation|analyse)\b.{0,20}\b"
+                            r"(?:projet|opération|chantier|contexte|enjeux|besoins?|site|contraintes|marché|travaux|dossier)\b", re.I)
+
+
+def _sans_article(libelle: str) -> str:
+    """« La compréhension du projet », dans la phrase de l'acheteur : « Compréhension du projet », en titre."""
+    titre = libelle[m.end():] if (m := _ARTICLE.match(libelle)) else libelle
+    return titre[:1].upper() + titre[1:]
+
+
 def _partie_d_une_attendue(racines: frozenset[str]) -> str:
     """Où ranger une partie nouvelle : B si elle parle d'organisation / suivi / sécurité / déchets, A si elle parle de
     l'entreprise, sinon C (méthodologie)."""
@@ -84,7 +95,9 @@ def proposer(criteres: Any, attendues: list[dict]) -> list[dict]:
             annoncees |= traitees         # déjà traitée : le plan l'indique par la source, sans partie en double
             continue
         partie = _partie_d_une_attendue(_racines_precises(att["libelle"]))
-        plan.append(_partie(f"{partie}.ajout_{suivant}", att["libelle"][:MAX_TITRE], att["id"]))
+        ajout = _partie(f"{partie}.ajout_{suivant}", _sans_article(att["libelle"])[:MAX_TITRE], att["id"])
+        # Ce que l'entreprise a compris du chantier se lit avant sa méthode, pas à la dernière page.
+        plan.insert(next(rang for rang, p in enumerate(plan) if p["partie"] == partie) if _COMPREHENSION.match(ajout["titre"]) else len(plan), ajout)
         suivant += 1
     rattachement = rattacher_criteres(plan, criteres)
     servies = set(rattachement["par_partie"])

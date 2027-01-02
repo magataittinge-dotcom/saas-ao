@@ -325,3 +325,12 @@ def test_une_demande_que_dit_deja_le_chapitre_n_est_pas_redite_par_sa_partie():
     assert _dits(plan, [lue, ailleurs]) == {"partie_b.dechets": [ailleurs["libelle"]]}
     autre_sujet = _demande("b", "La sécurité du chantier", "exigence")
     assert _dits(plan, [lue, autre_sujet]) == {"partie_b.securite": [autre_sujet["libelle"]]}
+
+
+def test_la_comprehension_du_projet_ouvre_sa_partie():
+    """Le CCTP la demande en premier ; ajoutée au bout du plan, elle se lisait à la vingtième page, après le planning."""
+    att = [{"id": f"att_{i}", "libelle": libelle, "numero": "", "source": {"type": "champ", "document": "CCTP.pdf", "page": None, "extrait": "…"}} for i, libelle in enumerate(
+        ["La compréhension du projet et des contraintes d’exécution", "Les gammes retenues pour l’horlogerie", "Analyse des offres de prêt"])]
+    titres = [p["titre"] for p in pm.proposer(CRITERES, att) if p["partie"] == "partie_c" and not p["retiree"]]
+    assert titres[0] == "Compréhension du projet et des contraintes d’exécution"                   # sans l'article de la phrase
+    assert titres[-2:] == ["Gammes retenues pour l’horlogerie", "Analyse des offres de prêt"]      # les autres, au bout, dans l'ordre de l'acheteur
