@@ -60,10 +60,12 @@ from services.page_annexe import attestation_de_visite
 from services.pieces_demandees import AUTRE_CONDITION, DEPOT, OU_DEVIS
 from services.pieces_par_lot import PROPRE_AU_MARCHE, TRAMES, VISITE, avec_l_attestation_de_visite, avec_les_cadres, decliner
 from services.pieces_recues import pieces_recues
+from services.sans_accents import sans_accents
 from services.signature_demandee import normaliser, peut_se_signer, suite_signee
 from services.texte_libre import abreger
 from services.vault_classifier import remplacees
 from services.version_de_piece import recentes_d_abord
+from services.visite import A_VENIR
 
 logger = logging.getLogger(__name__)
 
@@ -429,6 +431,12 @@ def lacher_les_pieces(db: Session, project_id: str, ids: set[str]) -> bool:
     return bool(lignes)
 
 
+def _d_un_contrat_a_venir(exigence: ComplianceItem, reglements: list[str]) -> bool:
+    """« Joindre à l'offre un planning, dans le respect des dates fixées dans les marchés subséquents » : la pièce d'une consultation à venir
+    entre les titulaires, pas de celle-ci. Le règlement, lui, parle de l'offre à remettre aujourd'hui."""
+    return exigence.source_document not in reglements and any(A_VENIR.search(sans_accents(dit or "")) for dit in (exigence.exigence_text, exigence.source_excerpt))
+
+
 def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_absente: bool = False) -> int:
     """(Re)génère la checklist typée du projet. Retourne le nb de lignes. ``si_absente`` (première lecture) : une liste
     écrite pendant l'attente du verrou est gardée, avec les identifiants que l'autre écran a déjà reçus."""
@@ -458,9 +466,10 @@ def generate_checklist_from_db(db: Session, project_id: str, org_id: str, *, si_
     cadres_lus = pieces_recues(db, project_id, ProjectDocument.file_name, ProjectDocument.related_lots, ProjectDocument.extracted_text).filter(
         ProjectDocument.type == CADRE).order_by(ProjectDocument.id).all()
     a_joindre = annexes_du_cadre.exigences_du_cadre(cadres_lus, lots, perimetre["lots_du_rc"])
+    reglements = [nom for (nom,) in pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc"))).with_entities(ProjectDocument.file_name)]
+    rows = [r for r in rows if not _d_un_contrat_a_venir(r, reglements)]
     plan = plan_checklist([*_selon_les_heures(_par_lot_vise(rows, lots, lots_detectes), lots, analyses), *a_joindre], declaration_a_remplir=donne_sa_declaration(propres),
                           candidature_a_remplir=donne_sa_candidature(propres))
-    reglements = [nom for (nom,) in pieces_recues(db, project_id).filter(ProjectDocument.type.in_(types_portant("rc"))).with_entities(ProjectDocument.file_name)]
     lignes = decliner(plan.lines, {**trames, CAHIER: _cahiers_de_l_acheteur(db, project_id)}, **perimetre, reglements=reglements)
     lignes = _avec_les_annexes_de_l_acte(db, project_id, lignes)
     cadres = _pieces_du_type(db, project_id, CADRE)

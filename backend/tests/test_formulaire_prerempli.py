@@ -150,6 +150,14 @@ ATTRI1 = (
     [("Nom, prénom et qualité du signataire (*)", "Lieu et date de signature", "Signature"), ("", "", "")],
     "C2 - Les membres du groupement désignent le mandataire suivant :",
     [("Nom, prénom et qualité du signataire (*)", "Lieu et date de signature", "Signature"), ("", "", "")])
+def test_la_note_du_formulaire_demande_aussi_la_fonction():
+    tableau = [["RAISON SOCIALE :", ""], ["SIRET* :", ""], ["REPRESENTÉ PAR** :", ""]]
+    notes = ("* Ou n° de TVA intracommunautaire", "** Prénom, nom et fonction.")
+    assert _lignes("IDENTIFICATION DU TITULAIRE", tableau, *notes)[3] == "REPRESENTÉ PAR** : | Camille Martin, Gérante"
+    for autres in (("* Prénom, nom et fonction.", "** Ou son mandataire."), ("Prénom, nom et fonction.",), ("** Prénom et nom.",)):
+        assert _lignes("IDENTIFICATION DU TITULAIRE", tableau, *autres)[3] == "REPRESENTÉ PAR** : | Camille Martin"
+
+
 IDENTITE = ("12 rue des Tilleuls 56100 Lorient\nAdresse électronique : contact@dupont.example\nTéléphone : 02 97 00 00 00\n"
             "SIRET : 123 456 782 00012")
 

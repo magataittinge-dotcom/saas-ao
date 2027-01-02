@@ -192,6 +192,8 @@ def test_jamais_la_piece_d_une_autre_entreprise(client, db_session, test_org, up
 @pytest.mark.parametrize("demande, fichier, jointe", [
     ("Certificats de qualification professionnelle", "qualibat.pdf", True),
     ("Certificat QUALIBAT 2181 ou équivalent", "qualibat.pdf", True),
+    ("Certifications SS3", "qualibat.pdf", False),                           # Finistère : l'écran Décider la disait demandée, la liste la disait jointe
+    ("Certifications SS3", "Certificat amiante sous-section 3.pdf", True),
     ("Habilitations AIPR et CATEC", "qualibat.pdf", False),                  # Le Relecq-Kerhuon
     ("Certificats de qualification FNTP ou équivalents", "qualibat.pdf", False),
     ("Certificats de qualification FNTP ou équivalents", "FNTP 5121.pdf", True),
