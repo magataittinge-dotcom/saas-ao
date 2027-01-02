@@ -310,12 +310,14 @@ def test_les_puces_ecrites_dans_la_case_du_titre_n_ont_qu_une_reponse():
     assert "1.1 Équipe dédiée" in "\n".join(lignes[equipe]) and "1.2 Matériel du chantier" in "\n".join(lignes[equipe])
 
 
-def test_la_puce_vide_qui_finissait_la_liste_de_l_acheteur_ne_reste_pas_sous_la_reponse():
+@pytest.mark.parametrize("nouvelle_page", [False, True])        # vrai : le mémoire ne s'exportait plus, la puce partie se retirait deux fois
+def test_la_puce_vide_qui_finissait_la_liste_de_l_acheteur_ne_reste_pas_sous_la_reponse(nouvelle_page):
     puce = f'<w:p {nsdecls("w")}><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>%s</w:p>'
     doc = Document(io.BytesIO(cadre("1. Moyens humains et matériels", "2. Méthodologie d'exécution")))
     un = next(p for p in doc.paragraphs if p.text.startswith("1."))._p
     for texte in ("", "<w:r><w:t>Propositions</w:t></w:r>", "<w:r><w:t>Encadrement</w:t></w:r>"):           # posées à l'envers
         un.addnext(parse_xml(puce % texte))
+    doc.paragraphs[-1].paragraph_format.page_break_before = nouvelle_page
     sortie = io.BytesIO()
     doc.save(sortie)
     ecrit = Document(io.BytesIO(remplir(sortie.getvalue())))

@@ -1169,6 +1169,7 @@ def _avec_leur_reponse(lignes: list[_Ligne], reperes: list[Repere], ecrites: set
 def _vides_de_trop(lignes: list[_Ligne], serrees: list[_Ligne], ecrites: set[int]) -> list:
     """Les lignes vides à retirer : une au plus entre deux textes ; dans une cellule, aucune au début ni à la fin ; aucune en fin de document,
     où la réponse la pousserait sur une feuille de plus."""
+    lignes, serrees = ([x for x in ici if x.el.getparent() is not None] for ici in (lignes, serrees))       # « [À compléter] » est déjà parti
     retirees, suite = [], []
     for ligne in [*serrees, _Ligne(None, tableau=serrees)]:
         if ligne.tableau is None:
@@ -1181,7 +1182,7 @@ def _vides_de_trop(lignes: list[_Ligne], serrees: list[_Ligne], ecrites: set[int
                 retirees += _en_trop([p for p in tc if p.tag == _P], garder_un=True)
     # poussée seule sur la page suivante, une ligne vide y laisserait une feuille blanche avant celle qui tourne
     seules = [avant.el for avant, ligne in pairwise(serrees) if ligne.tableau is avant.tableau is None and saut_de_page(ligne.el) == "avant"]
-    if serrees[-1] is lignes[-1]:
+    if serrees and serrees[-1] is lignes[-1]:
         seules += [ligne.el for ligne, avant in takewhile(lambda deux: deux[0].tableau is deux[1].tableau is None and deux[0].vide,
                                                           pairwise(reversed(serrees)))]
     return retirees + [p for p in seules if _rien(_texte(p)) and not _porte(p) and not any(p is deja for deja in retirees)]
