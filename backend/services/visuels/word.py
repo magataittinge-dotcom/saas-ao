@@ -172,4 +172,6 @@ def ajouter_tableau(doc, tab: dict, legende: str | None = None):
         r.font.size = Pt(9)
         r.font.italic = True
         r.font.color.rgb = RGBColor(0x6B, 0x72, 0x80)
+    else:
+        doc.add_paragraph().paragraph_format.space_after = Pt(2)     # la respiration de `docx_exporter` sous ses tableaux
     return table

@@ -114,7 +114,7 @@ LONG_TITRE = "### Contrôles, réception et levée des réserves sur chaque faç
     ("implantation", "Un mot.\n\n" * 12 + "- un\n" * 9, 1),                  # la carte et sa légende tiennent tout juste…
     ("implantation", "Un mot.\n\n" * 13 + "- un\n" * 5 + UN_TITRE, 2),       # … ou plus, à un point près
     ("references", "Un mot.\n\n" * 5 + "- un\n" * 11 + UN_TITRE, 1),         # de même pour le tableau des références
-    ("references", "Un mot.\n\n" * 9 + "- un\n" * 9, 2),
+    ("references", "Un mot.\n\n" * 9 + "- un\n" * 10, 2),
     ("effectifs", LONG_TITRE * 12, 2),                                       # en gras, ce titre passe à la ligne
     ("effectifs", "Un mot.\n\n" * 32 + "- un\n" * 45, 2),                    # la dernière ligne de la première page y reste…
     ("effectifs", "Un mot.\n\n" * 31 + "Nos engagements :\n\n" + "- un\n" * 45, 3),     # … sauf si elle annonce la liste
