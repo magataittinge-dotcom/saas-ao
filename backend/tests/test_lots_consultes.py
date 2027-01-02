@@ -28,6 +28,8 @@ def _dits(texte, detectes=TOUS):
     ("RELANCE LOTS 6 et 11", {"6", "11"}),
     ("Objet : relance du lot 8 - 15 logements", {"8"}),
     ("Relance des lots infructueux 1 et 3", {"1", "3"}),
+    ("Le lot 1 CURAGE ne fait donc pas partie de la présente consultation.", set(TOUS) - {"1"}),
+    ("Les lots 1 et 12 ne sont pas concernés par cette consultation.", set(TOUS) - {"1", "12"}),
 ])
 def test_les_lots_de_cette_consultation(phrase, lots):
     assert _dits(f"1.1 Allotissement\n{TABLE}\n1.2 Étendue\n{phrase}\n") == lots
@@ -42,6 +44,8 @@ def test_les_lots_de_cette_consultation(phrase, lots):
     f"{TABLE}\nLa présente consultation concerne des travaux de peinture (lot 11) et de sols.",    # rien ne dit « seulement »
     f"{TABLE}\nLa présente consultation concerne uniquement des travaux de rénovation.",
     "La relance du chauffage est faite par le lot 4.",
+    f"{TABLE}\nLes percements du lot 3 ne font pas partie de la présente consultation.",
+    f"{TABLE}\nLe lot 15 ne fait pas partie de la présente consultation.",
 ])
 def test_dans_le_doute_tous_les_lots_restent(texte):
     assert _dits(texte) is None
@@ -69,6 +73,7 @@ def test_les_autres_lots_sont_marques_jamais_retires():
     ("Lot 1 — Démolition (marché déjà attribué)", True),
     ("Lot 2 — Espaces verts – hors marché", True),
     ("Lot 3 — Mobilier [non concerné par la présente consultation]", True),
+    ("Lot 1 — CURAGE – ne fait pas partie de la présente consultation", True),
     ("Lot 4 — Gros œuvre hors d'eau hors d'air", False),
     ("Lot 5 — Ravalement (hors marchés subséquents)", False),
     ("Lot 6 — Marché de maintenance (hors pièces)", False),
@@ -119,3 +124,10 @@ def test_mes_ao_sait_aussi_quels_lots_sont_proposes(client, db_session, test_org
     db_session.commit()
     [ao] = [p for p in client.get("/api/projects").json() if p["id"] == "p-liste"]
     assert ao["lots_detectes"] == [{"id": "lot1", "nom": "Lot 1"}, {"id": "lot2", "nom": "Lot 2", "hors_consultation": True}]
+
+
+def test_une_rangee_de_croix_n_est_pas_un_lot():
+    """« … propres à chaque lot X X X » d'un tableau des limites de prestations devenait le lot 24 ; « Lot X : » est un blanc à remplir."""
+    from services.lot_detector import _detect_lots_from_rc_text
+    lus = _detect_lots_from_rc_text("Règlement de la consultation\nLot A : Voirie\nLot B : Peinture\nCH-03 Repli propre à chaque lot X X X X X\nLot X : désignation", "rc")
+    assert [(l.id, l.nom) for l in lus] == [("lot1", "Lot A — Voirie"), ("lot2", "Lot B — Peinture")]
