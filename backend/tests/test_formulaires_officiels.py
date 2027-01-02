@@ -225,7 +225,7 @@ def test_le_dc1_et_le_dc2_du_ministere_se_telechargent_pour_cet_appel_d_offres(c
 
 def test_le_lot_ouvert_donne_son_numero_et_son_intitule():
     def lot(nom):
-        marche = formulaires_preremplis._marche(Project(selected_lot_name=nom))
+        marche = formulaires_preremplis.marche_de(Project(selected_lot_name=nom))
         return marche["lot"], marche["nom_du_lot"]
     assert lot("Lot 04 — Menuiserie - Serrurerie") == ("04", "Menuiserie - Serrurerie")
     assert lot("Lot n° 2a : Fluides") == ("2a", "Fluides")

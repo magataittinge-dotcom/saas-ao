@@ -36,6 +36,11 @@ export async function telechargerTableauVierge(projet: string, ligne: string, se
   enregistrerFichier(await api.get<Blob>(`/projects/${projet}/checklist/${ligne}/tableau-vierge`, { responseType: 'blob', timeout: 90_000 }), secours)
 }
 
+/** L'attestation d'acceptation du dossier, que l'acheteur demande sans en donner le modèle : une page au nom de l'entreprise. */
+export async function telechargerAttestation(projet: string, ligne: string, secours: string): Promise<void> {
+  enregistrerFichier(await api.get<Blob>(`/projects/${projet}/checklist/${ligne}/attestation`, { responseType: 'blob' }), secours)
+}
+
 /** Un formulaire Word de l'acheteur, l'identité de l'entreprise déjà écrite. Un ancien Word passe par LibreOffice : quelques secondes. */
 export async function telechargerFormulaire(projet: string, trame: string, secours: string): Promise<void> {
   enregistrerFichier(await api.get<Blob>(`/projects/${projet}/formulaires/${trame}`, { responseType: 'blob', timeout: 90_000 }), secours)

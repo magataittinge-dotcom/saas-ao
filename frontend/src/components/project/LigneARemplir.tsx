@@ -19,7 +19,7 @@ import { enumerer } from '@/lib/depotDossier'
 import { lienChamp } from '@/lib/entreprise/champsFiche'
 import { espacesFr } from '@/lib/espacesFr'
 import { passageLu } from '@/lib/passageLu'
-import { ouvrirPiece, seLitDansUnOnglet, telechargerCadre, telechargerFormulaire, telechargerModele, telechargerPiece, telechargerTableauVierge } from '@/lib/fichierPiece'
+import { ouvrirPiece, seLitDansUnOnglet, telechargerAttestation, telechargerCadre, telechargerFormulaire, telechargerModele, telechargerPiece, telechargerTableauVierge } from '@/lib/fichierPiece'
 import { estAjoutee, estCahier, nomARemplir, nomLot } from '@/lib/nomsPieces'
 import { libelleSource } from '@/lib/resumeAO'
 import { noteDepot, statutPiece, type StatutPiece } from '@/lib/statutPiece'
@@ -79,6 +79,7 @@ function provenance(item: ChecklistItem, prerempli: boolean, tableauFourni?: str
   if (item.template_project_doc_id) return prerempli ? 'Modèle de l’acheteur, prérempli par Synorix' : 'Modèle de l’acheteur à compléter'
   if (item.modele_annexe) return `En annexe de «\u00a0${item.modele_annexe}\u00a0», à compléter`
   if (tableauFourni) return `Ce tableau n’est pas dans le dossier, qui contient «\u00a0${tableauFourni}\u00a0»\u00a0: demandez à l’acheteur lequel remettre.`
+  if (item.attestation_preparee) return 'Préparée par Synorix, à votre nom\u00a0: relisez-la, datez-la et signez-la'
   if (item.modele_acheteur) return 'Modèle de l’acheteur, à lui demander s’il n’est pas dans le dossier'
   if (FORMULAIRES_OFFICIELS.has(item.document_type_required)) return `Modèle officiel (ministère de l’Économie)${prerempli ? ', prérempli par Synorix' : ''}`
   if (item.phase === 'attribution') return 'Document de l’acheteur, remis à l’entreprise retenue'
@@ -200,6 +201,12 @@ export default function LigneARemplir({ item, echeance, onOpenSource, tableauFou
                 onClick={() => { void faire('trame', () => telechargerTableauVierge(item.project_id, item.id, nom), 'Le téléchargement n’a pas abouti.') }}>
                 <Download aria-hidden size={14} strokeWidth={1.5} />
                 Télécharger un tableau à remplir
+              </Bouton>
+            ) : item.attestation_preparee ? (
+              <Bouton variante="lien" disabled={enCours !== null} enCours={enCours === 'trame'} libelleEnCours="Téléchargement…" aria-label={`Télécharger l’attestation\u00a0: ${piece}`}
+                onClick={() => { void faire('trame', () => telechargerAttestation(item.project_id, item.id, nom), 'Le téléchargement n’a pas abouti.') }}>
+                <Download aria-hidden size={14} strokeWidth={1.5} />
+                Télécharger l’attestation
               </Bouton>
             ) : !item.modele_acheteur && FORMULAIRES_OFFICIELS.has(item.document_type_required) ? (
               <Bouton asChild variante="lien"><a href={PAGE_OFFICIELLE} target="_blank" rel="noreferrer" aria-label="Formulaire officiel, sur economie.gouv.fr (nouvel onglet)"><ExternalLink size={14} strokeWidth={1.5} aria-hidden />Formulaire officiel</a></Bouton>

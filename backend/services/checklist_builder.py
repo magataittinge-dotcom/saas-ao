@@ -45,7 +45,7 @@ from services.ai.checklist_matcher import (
     lire_phase,
     signature_requise,
 )
-from services import annexes_acte, annexes_du_cadre, cadre_tableur, insertion_sociale, prestations_supplementaires, variantes_permises
+from services import annexes_acte, annexes_du_cadre, attestation_acceptation, cadre_tableur, insertion_sociale, prestations_supplementaires, variantes_permises
 from services.cahiers_acheteur import CADRE, CAHIER, PREMIER_ARTICLE, TYPES, ccap_vaut_acte_au_reglement, vaut_acte
 from services.checklist_typology import ACTE_DE_LA_VARIANTE, ACTE_DES_PSE, AJOUTEES, PIECES, ChecklistLine, plan_checklist
 from services.critical_fields import champs_ranges
@@ -623,11 +623,13 @@ def _sans_modele(ligne) -> bool:
 
 
 def _avec_les_annexes_du_reglement(db: Session, project_id: str, lignes: list) -> list:
-    """« Cadre de réponse en annexe du RC à compléter » : la pièce se remplit, au lieu de se chercher au coffre-fort."""
+    """« Cadre de réponse en annexe du RC à compléter » : la pièce se remplit, au lieu de se chercher au coffre-fort. L'attestation
+    d'acceptation du dossier aussi : Synorix en prépare la page (`services/attestation_acceptation.py`)."""
     if not any(map(_sans_modele, lignes)):
         return lignes
     textes = [p.extracted_text for p in _reglements(db, project_id)]
-    return [replace(l, group="completer") if _sans_modele(l) and any(pages_en_annexe(l.label, t) for t in textes) else l for l in lignes]
+    return [replace(l, group="completer") if _sans_modele(l) and (attestation_acceptation.demandee(l.label) or any(pages_en_annexe(l.label, t) for t in textes))
+            else l for l in lignes]
 
 
 def formulaire_en_annexe(db: Session, project_id: str, nom: str) -> Optional[tuple[ProjectDocument, range]]:

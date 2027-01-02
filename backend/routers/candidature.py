@@ -10,6 +10,7 @@ Candidature checklist endpoints.
 * POST   /{project_id}/checklist                              — add a piece the dossier does not ask for
 * DELETE /{project_id}/checklist/{item_id}                    — remove such a piece
 * GET    /{project_id}/checklist/{item_id}/modele             — the blank form the buyer put in an annex of its rules
+* GET    /{project_id}/checklist/{item_id}/attestation        — the statement accepting the buyer's documents, in the company's name
 * GET    /{project_id}/formulaires/{doc_id}                   — a buyer's Word form, the company's identity already written
 * GET    /{project_id}/formulaires/{doc_id}/apercu            — what is written in it, what « Mon entreprise » does not say yet
 * POST   /{project_id}/checklist/{item_id}/fiche              — make the « Mon entreprise » sheet that answers it, and link it
@@ -25,7 +26,7 @@ from fastapi import (
     APIRouter, Depends, File, HTTPException, Request, Response, UploadFile,
 )
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from database import get_db, rendre_connexion
 from models.checklist_item import ChecklistItem
@@ -36,7 +37,7 @@ from models.user import User
 from routers.auth import get_auth_user
 from schemas.compliance import ChecklistItemResponse, FormulairePrerempli, TableauPropose, TotauxAVerifier
 from services import (
-    autre_marche, cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_preremplis, formulaires_remplis, image_en_pdf, montant_offre,
+    attestation_acceptation, autre_marche, cadre_acheteur, fiches_jointes, fiches_rendu, format_des_prix, formulaires_preremplis, formulaires_remplis, image_en_pdf, montant_offre,
     pieces_ajoutees, prestations_supplementaires, stockage, tableau_vierge, tableau_vierge_excel,
 )
 from services.ai.dtu_autorises import lot_cible
@@ -273,6 +274,23 @@ def telecharger_le_tableau_vierge(request: Request, project_id: str, item_id: st
     octets = tableau_vierge_excel.classeur(t.titre, marche=t.marche, lot=t.lot, entreprise=t.entreprise, lignes=t.lignes, options=t.options)
     nom = nom_depose(f"{t.titre}.xlsx")
     return Response(octets, media_type=TYPE_XLSX, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nom, safe='')}"})
+
+
+@router.get("/{project_id}/checklist/{item_id}/attestation")
+@limiter.limit("30/minute")
+def telecharger_l_attestation(request: Request, project_id: str, item_id: str, user: User = Depends(get_auth_user), db: Session = Depends(get_db)):
+    """L'attestation d'acceptation du dossier, au nom de l'entreprise, avec les pièces de l'acheteur que la demande nomme."""
+    projet = _get_project_or_404(project_id, user.organization_id, db)
+    item = _get_checklist_item_or_404(item_id, project_id, db)
+    if item.document_type_required != "autre" or item.template_project_doc_id or not attestation_acceptation.demandee(item.details):
+        raise HTTPException(status_code=404, detail="Cette pièce n’a pas de modèle préparé. Rechargez la page.")
+    pieces = pieces_recues(db, project_id).filter(ProjectDocument.type.in_(attestation_acceptation.TYPES)).order_by(ProjectDocument.type, ProjectDocument.file_name)
+    siennes = get_documents_for_lot(pieces.options(load_only(ProjectDocument.type, ProjectDocument.file_name, ProjectDocument.related_lots)).all(),
+                                    item.lot or projet.selected_lot, ids_des_lots(projet), avec_info=True)
+    octets = attestation_acceptation.document(item.details, item.source_in_rc, formulaires_preremplis.identite(db, user.organization_id),
+                                              formulaires_preremplis.marche_de(projet), [(p.type, p.file_name) for p in siennes])
+    nom = nom_depose(f"{abreger(item.details, 120)}.docx")
+    return Response(octets, media_type=_DOCX, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nom, safe='')}"})
 
 
 @router.get("/{project_id}/formulaires/{doc_id}")

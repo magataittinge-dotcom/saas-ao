@@ -173,6 +173,14 @@ class ChecklistItemResponse(BaseModel):
 
     @computed_field
     @property
+    def attestation_preparee(self) -> bool:
+        """L'acheteur demande d'attester qu'on accepte son dossier, sans donner de modèle : Synorix en prépare la page."""
+        from services.attestation_acceptation import demandee
+        return (self.document_group, self.document_type_required) == ("completer", "autre") and not (
+            self.template_project_doc_id or self.modele_annexe) and demandee(self.details)
+
+    @computed_field
+    @property
     def modele_acheteur(self) -> bool:
         """Le règlement impose le modèle de l'acheteur : le formulaire national ne se propose pas à sa place."""
         return self.source_kind == "dce_template" and modele_de_l_acheteur(self.source_in_rc) and not (self.details or "").endswith(OU_DEVIS)

@@ -500,6 +500,8 @@ export interface ChecklistItem {
   obligation?: 'obligatoire' | 'si_concerne' | 'facultatif'
   /** Le règlement impose le modèle de l'acheteur, pas le formulaire national (serveur). */
   modele_acheteur?: boolean
+  /** L'attestation d'acceptation du dossier, demandée sans modèle : Synorix en prépare la page (GET /checklist/{id}/attestation) */
+  attestation_preparee?: boolean
   /** Lecture du RC (serveur) : remise au dépôt ou par l'attributaire. */
   phase?: 'depot' | 'attribution'
   lot?: string | null
