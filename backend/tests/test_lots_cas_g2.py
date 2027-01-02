@@ -183,6 +183,22 @@ def test_cas32_ferme_de_charpente_n_est_pas_une_tranche(tmp_path):
     assert all(not x.get("tranches") for x in LD.detect_lots_from_excel(str(chemin)))
 
 
+@pytest.mark.parametrize("reglement, lots", [
+    ("■ Allotissement et structure de la consultation :\nLa consultation n’est pas décomposée en lots pour les motifs suivants : impossible d'identifier des prestations distinctes.", []),
+    ("Le marché est alloti. En cas de groupement, la consultation n'est pas décomposée en lots techniques.", ["lot1"]),      # il dit les deux
+    ("Les offres sont remises en euros.", ["lot1"])])
+def test_l_onglet_d_un_marche_sans_lots_n_en_fait_pas_un(tmp_path, reglement, lots):
+    """Un département : « La consultation n'est pas décomposée en lots », et un DQE aux onglets « Lot 01 GC. T.F. » et « Lot 01 GC. T.O.1 »."""
+    classeur = openpyxl.Workbook()
+    for feuille, tranche in ((classeur.active, "T.F."), (classeur.create_sheet(), "T.O.1")):
+        feuille.title, feuille["A1"], feuille["A3"] = f"Lot 01 GC. {tranche}", "Détail estimatif - TRANCHE FERME", "DESIGNATION DES OUVRAGES"
+    (tmp_path / "dce").mkdir()
+    classeur.save(tmp_path / "dce" / "DQE.xlsx")
+    docs = [SimpleNamespace(id="1", file_name="RC.pdf", file_url="/uploads/dce/RC.pdf", type="rc", related_lots=None, extracted_text=reglement),
+            SimpleNamespace(id="2", file_name="DQE.xlsx", file_url="/uploads/dce/DQE.xlsx", type="dqe_template", related_lots=None, extracted_text="")]
+    assert [d["id"] for d in LD.LotDetector().detect(docs, tmp_path)] == lots
+
+
 # ─── Bugs prioritaires (sprint Ozcan) ────────────────────────────────────────
 
 def test_signature_a_paris_le_n_est_pas_le_lot_a():

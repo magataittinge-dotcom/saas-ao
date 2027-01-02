@@ -105,6 +105,12 @@ test('« À vérifier avant de vous engager » : chaque point avec sa source,
   assert.deepEqual(negociation({ regime: 'reservee', avec: null, sans_elle: false }), ['Négociation', 'L’acheteur se réserve la possibilité de négocier.', undefined])
   for (const avec of [null, 'les candidats'])
     assert.deepEqual(negociation({ regime: 'exclue', avec, sans_elle: false }), ['Négociation', 'Le règlement n’en prévoit pas.', undefined])
+  const tranche = (quand: string | null, sans_indemnite: boolean, plusieurs = false) =>
+    pointsAVerifier({ tranches_optionnelles: { value: { quand, sans_indemnite, plusieurs }, source: null } }, {}, []).map((p) => [p.libelle, p.valeur, p.precision])[0]
+  assert.deepEqual(tranche('dans un délai de 24 mois maximum à l’issue de la tranche ferme', true),
+    ['Tranche optionnelle', 'Décidée par l’acheteur dans un délai de 24 mois maximum à l’issue de la tranche ferme.', 'Aucune indemnité si l’acheteur ne la retient pas.'])
+  assert.deepEqual(tranche('durant le délai d’exécution des travaux', false, true), ['Tranches optionnelles', 'Décidées par l’acheteur durant le délai d’exécution des travaux.', undefined])
+  assert.deepEqual(tranche(null, true, true), ['Tranches optionnelles', 'Aucune indemnité si l’acheteur ne les retient pas.', undefined])
   assert.equal(par.visite.valeur, 'Obligatoire, le jeudi 5 novembre 2026')
   const [limitee] = pointsAVerifier({ visite_site: { value: { statut: 'facultative', date: null, limites: [
     { quoi: 'demande', delai: '8 jours calendaires', jours: 8 }, { quoi: 'visite', date: '2027-01-15' }] }, source: null } }, {}, [])

@@ -270,7 +270,9 @@ _POUR_UN_TIERS = {
 _RAISON_CONSIGNE = "Consigne ou engagement (pas une pièce à remettre)"
 # Un règlement peut ne nommer une pièce que par son sigle : la ligne dit aussi ce qu'il abrège.
 _EN_TOUTES_LETTRES = {"SOSED": "Schéma d’organisation et de suivi de l’élimination des déchets (SOSED)",
-                      "SOGED": "Schéma d’organisation et de gestion des déchets (SOGED)"}
+                      "SOGED": "Schéma d’organisation et de gestion des déchets (SOGED)",
+                      "SOPAQ": "Schéma organisationnel du plan d’assurance qualité (SOPAQ)",
+                      "SOPRE": "Schéma organisationnel du plan de respect de l’environnement (SOPRE)"}
 
 _NOMBRES = {"deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "dix": 10}
 _PERIODE = re.compile(rf"\b(\d{{1,2}}|{'|'.join(_NOMBRES)}) ?(?:\( ?\d{{1,2}} ?\) )?derni\w+ (?:annees|ans|exercices)\b"

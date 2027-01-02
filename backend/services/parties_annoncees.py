@@ -304,6 +304,14 @@ class _Annonce(NamedTuple):
 
 
 _MAX_EN_SUSPENS = 130
+# « Le titulaire indiquera les zones de dépôt des déblais dans son mémoire technique », puis « ■ Ordres de service : » : la phrase a dit ce qu'elle
+# demande, et les puces d'après sont les articles suivants du contrat.
+_DEMANDE_DITE = re.compile(r"\b(?:indiqu|precis|decri|detaill|present|expos|justifi|mentionn|fourni|determin|don)\w* (?:les? |la |l'|des? |du |une? |ses |son |sa |leurs? )"
+                           r"(?!.*\b(?:suivante?s?|ci[- ]dessous|ci[- ]apres)\b)\S.* dans (?:son|sa|le|la|leur|un|une|l')$")
+# « Mémoire technique contenant les éléments fixés à l'article 4 » : la liste est là-bas, et ce qui suit est la rangée d'après du tableau.
+_LISTE_AILLEURS = re.compile(r"\W*(?:tous )?(?:les|des) (?:elements|informations|points|rubriques|renseignements|precisions|chapitres|items) (?:\w+ ){0,2}?"
+                             r"(?:fixe|prevu|demande|mentionne|liste|defini|decrit|enumere|indique|cite|vise|exige|requi|detaille|precise)\w* "
+                             r"(?:a l'(?:article|annexe)|aux articles|au paragraphe|au point)\b")
 _NOTAMMENT = re.compile(r"\b(?:notamment|entre autres?|en particulier)\b")
 
 
@@ -352,7 +360,7 @@ def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
             if pleine and not pleine.reperes and suivantes[0].brut:
                 continue                                                      # la phrase continue à la ligne
             soeurs = pleine and {r.genre for r in pleine.reperes} & {r.genre for r in parent}
-            if pleine and pleine.reperes and not soeurs and phrases == 0 and verdict(fin) is not None:
+            if pleine and pleine.reperes and not soeurs and phrases == 0 and not _DEMANDE_DITE.search(avant) and verdict(fin) is not None:
                 if dessous := _annonce_dessous(t, pleine):
                     yield dessous
                 yield _Annonce(phrase, pleine.debut, False, parent)           # « CONTENU DU MÉMOIRE TECHNIQUE », sans deux-points
@@ -379,7 +387,7 @@ def _annonces_de(t: Texte, a: int, b: int) -> Iterator[_Annonce]:
         if verdict(fin):                                                      # « … devra comporter les moyens humains, le planning »
             verbe = list(_CONTENU.finditer(t.plie, debut, fin))               # ou « détaillera dans un mémoire environnemental, sa démarche, … »
             liste = verbe[-1].end() if verbe else b + 1 if phrases == 0 and t.brut[b] == "," else b
-            if _DETERMINE.match(t.plie, liste):
+            if _DETERMINE.match(t.plie, liste) and not _LISTE_AILLEURS.match(t.plie, liste):
                 yield _Annonce(phrase if phrases == 0 else debut, liste, False, fin=fin, partielle=True,
                                jointes=_a_joindre(avant, t.plie[debut:liste], phrases > 0))
         if phrases == 0 and _du_chantier(avant, dite_jusqu_a(fin)):

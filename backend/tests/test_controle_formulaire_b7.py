@@ -115,6 +115,27 @@ def test_un_formulaire_d_une_autre_entreprise_est_a_relire(client, db_session, t
     assert ligne["a_relire"] is True
 
 
+def test_un_bordereau_word_complete_se_compare_a_celui_de_l_acheteur(client, db_session, test_org, uploads):
+    url = _ligne(db_session, test_org.id)
+    prix = [f"Prix {n}. Ce prix rémunère au mètre cube la fourniture et la pose de l'ouvrage numéro {n}." for n in range(1, 9)]
+    prix += ["Le responsable qualité sera rattaché à la direction de la qualité"]
+    modele, ligne = db_session.get(ProjectDocument, "p-b7-tpl"), db_session.get(ChecklistItem, "p-b7-l")
+    modele.type = ligne.document_type_required = "bpu_template"
+    modele.extracted_text = "\n".join(prix)
+    db_session.commit()
+
+    def depose(lignes):
+        document, sortie = docx.Document(), io.BytesIO()
+        for texte in lignes:
+            document.add_paragraph(texte)
+        document.save(sortie)
+        corps = _deposer(client, url, sortie.getvalue(), "BPU.docx").json()
+        return corps["status"], corps["motif"]
+
+    assert depose([*prix, "Le mètre cube : 120,00 € HT"]) == ("present", None)
+    assert depose(prix)[0] == "warning" and "encore le modèle de l’acheteur" in depose(prix)[1]
+
+
 QUESTIONNAIRE = ("MIEUX VOUS CONNAITRE\nA joindre dans l'offre du candidat\nCitez au moins une mesure mise en place au sein de l'équipe\n"
                  "Mesure n°1\nMesure n°2\nAvez-vous obtenu un label ?\nOUI* NON *")
 

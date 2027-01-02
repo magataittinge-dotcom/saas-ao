@@ -76,12 +76,12 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
     _sujet(rf"\bsecurite\b|\bpp?sps\b|{_PREVENIR}|\bhygiene\b|\bsante\b|\brisques?\b", "partie_b.securite",
            jumelles="partie_c.hygiene_securite"),
     # « valorisation des CEE » : les certificats d'économies d'énergie se vendent, les déchets se trient
-    _sujet(r"\bdechets?\b|\btri\b|\bso[gs]ed\b|\brecyclage\b|\bvalorisation\b(?! (?:des? |de (?:ses|vos|leurs) )?(?:cee|certificats?|primes?)\b)|\breemploi\b|\bbsd\b"
+    _sujet(r"\bdechets?\b|\btri\b|\bso(?:[gs]|gr)ed\b|\brecyclage\b|\bvalorisation\b(?! (?:des? |de (?:ses|vos|leurs) )?(?:cee|certificats?|primes?)\b)|\breemploi\b|\bbsd\b"
            r"|\bproprete\b|\bbonne tenue\b|\bnettoyages?\b",
            "partie_b.dechets"),
     _sujet(r"\bnuisances?\b|\bbruits?\b|\bpoussieres?\b|\briverains?\b", "partie_b.environnement", jumelles="partie_c.mesures_environnementales"),
     _sujet(r"\benvironnement\w*|\becologi\w+|\bdeveloppement durable\b|\bcarbone\b|\bhqe\b|\benerg\w+|\beco-|\bpollutions?\b|\bfaune\b|\bgaz a effet\b|\bemissions?\b(?! (?:sonores?|de (?:bruits?|poussieres?)))|"
-           r"\bflore\b|\bbiodiversite\b", "partie_c.mesures_environnementales",
+           r"\bflore\b|\bbiodiversite\b|\bsop(?:r|a)e\b", "partie_c.mesures_environnementales",
            jumelles="partie_b.environnement", proches="partie_b.dechets"),
     _sujet(rf"\bqualite\b(?!{_NOTEE})(?!{_DU_CANDIDAT})(?! (?:environnementale|ecologique)\b)(?! d(?:es|e|u) (?:materiaux|materiels?|produits?|fournitures?))|\bauto-?controles?\b|\bcontroles?\b|\bs?o?paq\b|\bessais\b",
            "partie_b.qualite_ouvrages", proches="partie_a.engagement_qualitatif"),
@@ -92,7 +92,7 @@ _SUJETS = (    _sujet(r"\borganigramme|\bhierarchi", "partie_a.organigramme", pr
            r"\b(?:attestations?|certificats?) d(?:es?|e) (?:clients?|(?:bonne |parfaite )execution|capacites?|satisfaction)\b|"
            r"\bchantiers? (?:similaires?|comparables?|equivalents?)|\brealisations? (?:similaires?|comparables?|recentes?)|"
            r"\bliste d(?:e|es|') (?:chantiers|travaux|realisations|references)", "partie_a.references"),
-    _sujet(r"\bfournisseurs?\b|\bfabricants?\b|(?<!livraison des )\b(?:fournitures?|materiaux|produits?)\b|\bfiches? techniques?\b|\bprovenances?\b|"
+    _sujet(r"\bfournisseurs?\b|\bfabricants?\b|(?<!livraison des )(?<!recyclage des )(?<!recyclage de )(?<!reemploi des )(?<!reemploi de )(?<!valorisation des )(?<!evacuation des )\b(?:fournitures?|materiaux|produits?)\b|\bfiches? techniques?\b|\bprovenances?\b|"
            r"\bapprovisionnements?\b|(?<! et des )(?<! ou des )\bsous-? ?trait\w+", "partie_a.fournisseurs"),
     _sujet(r"\bparfait achevement\b|\bgpa\b|\bgaranties?\b(?! (?:des? |sur les |du )(?:fournitures?|materiaux|fabricants?)\b)|\bservice apres[- ]vente\b|\bsav\b|\blevees? d(?:es|e) reserves\b|\bmaintenance\b|"
            r"\bentretien\b", "partie_c.gpa"),

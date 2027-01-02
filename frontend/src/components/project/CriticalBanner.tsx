@@ -5,7 +5,7 @@ import { premierDuMois } from '@/lib/dateParis'
 import type { ChampFormeMarche } from '@/lib/formeMarche'
 import type { ChampInsertion } from '@/lib/insertionSociale'
 import type { ChampPrestations } from '@/lib/prestationsSupplementaires'
-import type { ChampNegociation, ChampVariantes } from '@/lib/resumeAO'
+import type { ChampNegociation, ChampTranches, ChampVariantes } from '@/lib/resumeAO'
 import type { ChampUsageIA } from '@/lib/usageIA'
 import { api } from '@/services/api'
 import type { CritereJugement, SourceFait, VisiteLue } from '@/types'
@@ -35,6 +35,7 @@ export interface CriticalFieldsPayload {
     variantes_exigees?: ChampPrestations
     variantes?: ChampVariantes
     negociation?: ChampNegociation
+    tranches_optionnelles?: ChampTranches
     insertion?: ChampInsertion
   }
 }

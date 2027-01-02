@@ -17,13 +17,13 @@ from services.sujets_memoire import sujets
 EXTRAIT = "extrait_memoire"                 # son type dans la liste des pièces
 
 _NOTE = re.compile(r"(?:(?:une?|la|les?) )?(?:courte |breve )?(?:(?:note|notice|demarche|methodologie|organigramme|memoire(?! (?:technique|justificatif|methodologique)))\b|moyens (?:humains|materiels)\b|"
-                   r"organisation d(?:u|es) (?:chantier|travaux)\b|so[gs]ed\b|schema d'organisation\b(?=.*\bdechets?\b))")
+                   r"organisation d(?:u|es) (?:chantier|travaux)\b|so(?:[gs]ed|gred|paq|pre|pae)\b|schema (?:d'organisation|organisationnel)\b(?=.*\b(?:dechets?|plan d'assurance|plan de respect)\b))")
 _D_UN_AUTRE = re.compile(r"\b(?:calculs?|dimensionnement|incendie|fabricants?|produits?|entretien|maintenance|utilisation|montage|pose|incidences?|"
                          r"proposes?|equivalente?s?)\b|^(?:une? |la )?(?:note|notice) technique")
 # Ce que le mémoire effleure sans le traiter : une note entière n'en sort pas.
 _EFFLEURE = frozenset({"partie_a.fournisseurs", "partie_a.references", "partie_a.engagement_qualitatif", "partie_c.gpa", "partie_c.delai"})
 _DECHETS = frozenset({"partie_b.dechets"})
-_PLAN_DES_DECHETS = re.compile(r"(?:(?:une?|la|les?) )?(?:so[gs]ed\b|schema d'organisation\b.*\bdechets?\b)")      # « organisation » n'y est pas celle du chantier
+_PLAN_DES_DECHETS = re.compile(r"(?:(?:une?|la|les?) )?(?:so(?:[gs]ed|gred)\b|schema (?:d'organisation|organisationnel)\b.*\bdechets?\b)")      # « organisation » n'y est pas celle du chantier
 _ENVIRONNEMENT = frozenset({"partie_c.mesures_environnementales", "partie_b.environnement", "partie_b.dechets"})
 _CHANTIER_PROPRE = re.compile(r"\bchantiers? (?:propres?|verts?)\b|\b(?:limitation|maitrise|reduction) des (?:consommations|deplacements|transports)\b|"
                               r"\bconsommations et (?:des )?transports\b")

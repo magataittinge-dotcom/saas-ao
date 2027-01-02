@@ -57,7 +57,7 @@ _DETAIL = re.compile(rf",{_PRECISE}|\s(?:{_INDIQUANT})\s")     # « … des déc
 _COUPE = re.compile(rf"\s*[,(;]|{_PRECISE}|\sainsi\sque\s"
                     r"|\squi\s(?:sera|seront|est|sont)\s|\sque\s(?:le\s|la\s|l')(?:fournisseur|candidat|titulaire|entreprise|soumissionnaire)\s"
                     r"|\s(?:specifiquement\s)?(?:dedie|affecte)e?s?\s(?:au\s|a\s(?:la\s|l'|ce\s|cette\s))(?:chantier|marche|operation|projet)\b"
-                    r"|\s(?:afin\s(?:de|d')|pour\s(?:assurer|garantir|permettre))\b"
+                    r"|\s(?:afin\s(?:de|d')|pour\s(?:assurer|garantir|permettre|(?:le\s)?respect))\b"
                     r"|\s(?:prevu|utilise|employe|necessaire)e?s?\s(?:pour|a)\s(?:l'|(?:les?|la)\s?)(?:realisation|execution|prestations?|travaux|chantier|\.$)")
 _INCISE = re.compile(r"\s(?:et|ou),")         # « … et, le cas échéant, … »
 # « la composition et la provenance des matériaux » : l'article du premier nom tombe, celui des suivants aussi.
@@ -70,6 +70,7 @@ _ENUMERATION = re.compile(r"\s*\([^()]*[,;…][^()]*\)")      # « Moyens humain
 _AU_MILIEU = re.compile(r"(?<=\w)\s*\([^()]*\)\s*(?=(?:et|ou)\s)")          # « Complétude du dossier technique (fiches en outre) et cohérence avec… »
 _POSSESSIF = {"à ses ": "aux ", "de ses ": "des "}           # « la réponse à ses contraintes » : à lui seul, un titre ne dit pas de qui
 _TITRE_LONG = 80
+_DEUX_TITRES, _TIRET = 100, re.compile(r"\s[-–—]\s")
 _EXACT_LONG = 120           # au-delà, les mots mêmes de l'acheteur s'arrêtent à un groupe de mots ; sans coupe possible, ils restent entiers
 
 
@@ -126,6 +127,8 @@ def titre_court(libelle: str, exact: bool = False) -> str:
         incise = _INCISE.search(plie, 25)
         fins = [m.start() for m in _COUPE.finditer(plie, 25, incise.start() if incise else len(plie))]
         fins += [incise.start()] if incise else []
+        if len(titre) > _DEUX_TITRES:                         # « Méthodologie – organisation des prestations - Phasage à préciser en lien avec… »
+            fins += [m.start() for m in _TIRET.finditer(plie, 25)]
         if fins and (detail := _DETAIL.search(plie, 25)):     # « Planning par phase, avec chemin critique, cadences… » : rien de l'énumération
             fins = [f for f in fins if f <= detail.start()] or fins
         court = titre[:max((f for f in fins if f <= _TITRE_LONG), default=fins[0])] if fins else ""
@@ -551,6 +554,16 @@ class _Rangement:
                 if not traite(s):
                     self._garder((s.principale, *s.jumelles), _racines_precises(nom))
 
+    def pieces_a_part(self, noms: Iterable[str]) -> None:
+        """« SOPAQ », « SOGED », demandés chacun dans son fichier : le dossier les tire du mémoire (`notes_remises`), dont le plan garde donc la
+        partie, même quand aucun critère ne la note, avec la méthodologie à défaut d'un chapitre du même sujet. Un cadre imposé n'en reçoit pas."""
+        methodologie = next((c for c in self.chapitres if any(p["cle"] == "partie_c.methodologie" for p in c.parties)), None)
+        for nom in noms if not self.exact else ():
+            for s in sujets(nom):
+                cles = (s.principale, *s.jumelles)
+                if not any(p["cle"] in cles for p in self.plan()) and not any(c.cite(s.principale) for c in self.chapitres):
+                    self._garder(cles, _racines_precises(nom), du_groupe=methodologie)
+
     def reste(self) -> None:
         """Les autres parties du modèle, décochées, dans le chapitre le plus proche. Celle dont aucun chapitre ne parle (l'organigramme, quand
         l'acheteur ne demande que ses délais de livraison) ouvrirait un chapitre de plus, à la fin ; un cadre imposé n'en reçoit pas."""
@@ -565,20 +578,22 @@ class _Rangement:
             c.parties[-1]["retiree"] = True
 
 
-def proposer(criteres: Any, listes: list[dict]) -> list[dict] | None:
+def proposer(criteres: Any, listes: list[dict], a_part: Iterable[str] = ()) -> list[dict] | None:
     """Le plan proposé dans les chapitres de l'acheteur, ou None quand le dossier n'en donne pas (le plan est alors celui du
-    modèle, ``plan_memoire.proposer``). ``listes`` : ``parties_annoncees.listes_du_memoire``, et ``liste_des_notes``."""
+    modèle, ``plan_memoire.proposer``). ``listes`` : ``parties_annoncees.listes_du_memoire``, et ``liste_des_notes`` ; ``a_part`` : les pièces
+    que le dossier tire du mémoire."""
     liste = liste_du_plan(listes)
     if liste is None:
         return None
     r = _Rangement(liste)
     r.rubriques()
-    a_part = [] if liste["cadre"] else [autre for autre in listes if autre.get("chapitre")]
+    en_chapitre = [] if liste["cadre"] else [autre for autre in listes if autre.get("chapitre")]
     for autre in listes:
-        if autre is not liste and not autre.get("notes") and not any(autre is x for x in a_part):
+        if autre is not liste and not autre.get("notes") and not any(autre is x for x in en_chapitre):
             r.d_une_note(nom, autre["parties"]) if (nom := autre.get("note")) and len(autre["parties"]) > 1 else r.autres_demandes(autre["parties"])
     r.criteres(criteres)
-    for autre in a_part:
+    for autre in en_chapitre:
         r.a_part(autre["parties"])
+    r.pieces_a_part(a_part)
     r.reste()
     return valider(r.plan())

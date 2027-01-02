@@ -46,6 +46,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from services import cases_dessinees, pdf_ordre
+from services.lettres_perdues import accents_remis, sans_lettres
 
 __all__ = [
     "ERREUR_FORMAT",
@@ -140,6 +141,7 @@ def normaliser_texte_pdfium(texte: str) -> str:
       PyMuPDF (« celui-\\nci »), pour que les extraits déjà en base restent retrouvables.
       Suivi d'une fin de ligne : un seul « \\n » ;
     - lettres liées mal codées par le PDF (« prestaƟons ») → « prestations » ;
+    - accents rendus dans l'alphabet d'un Mac (« rÈalisÈ ») → « réalisé » ;
     - « \\n » final sur toute page non vide, comme PyMuPDF ; page vide → chaîne vide.
     Les ligatures, que PDFium déplie déjà, ne sont pas recréées."""
     if not texte:
@@ -148,7 +150,7 @@ def normaliser_texte_pdfium(texte: str) -> str:
     for cesure in _CESURES:
         if cesure in t:
             t = t.replace(cesure + "\n", "-\n").replace(cesure, "-\n")
-    t = delier(t)
+    t = accents_remis(delier(t))
     if not t.endswith("\n"):
         t += "\n"
     return t
@@ -166,6 +168,7 @@ class PdfLu(NamedTuple):
     pages: list[str]               # texte des pages lues, pages vides comprises (chaîne vide)
     total: int                     # nombre de pages du document (≥ len(pages) si max_pages)
     illisibles: tuple[int, ...]    # numéros (1 = première) des pages lues qui ne se chargent pas
+    sans_lettres: tuple[int, ...] = ()     # celles dont les polices ne disent plus les lettres (`lettres_perdues`) : texte vide
 
 
 def lire_document(
@@ -202,6 +205,7 @@ def _lire(source: Source, max_pages: Optional[int], on_page: Optional[Callable[[
     limite = min(max_pages, total) if max_pages else total
     textes: list[str] = []
     illisibles: list[int] = []
+    perdues: list[int] = []
     lourd = False
     try:
         for index in range(limite):
@@ -210,6 +214,9 @@ def _lire(source: Source, max_pages: Optional[int], on_page: Optional[Callable[[
             except PdfIllisible:
                 texte, page_lourde = "", False
                 illisibles.append(index + 1)
+            if sans_lettres(texte):
+                texte = ""
+                perdues.append(index + 1)
             textes.append(texte)
             lourd = lourd or page_lourde
             if on_page is not None:
@@ -222,7 +229,7 @@ def _lire(source: Source, max_pages: Optional[int], on_page: Optional[Callable[[
         # `octets` reste référencé jusqu'ici : PDFium lit dans ce tampon jusqu'à la fermeture.
         if lourd:
             _rendre_la_memoire()
-    return PdfLu(textes, total, tuple(illisibles))
+    return PdfLu(textes, total, tuple(illisibles), tuple(perdues))
 
 
 def lire_pages(source: Source, max_pages: Optional[int] = None) -> list[str]:
@@ -262,12 +269,15 @@ _IMAGE_MIN = 0.5                    # part de la page
 
 def pages_numerisees(source: Source) -> list[int]:
     """Numéros (1 = première) des pages dont le texte n'est que sur l'image : presque aucune lettre à lire, et des images sur la
-    moitié de la page au moins. Quand aucune page du document ne se lit, toute page dessinée en est (une nomenclature aux
+    moitié de la page au moins, ou des polices qui ne disent plus leurs lettres. Quand aucune page du document ne se lit, toute page dessinée en est (une nomenclature aux
     polices sans correspondance se voit et ne se lit pas)."""
     def regarder(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage, _masques: frozenset) -> tuple[int, float, bool]:
         gauche, bas, droite, haut = page.get_bbox()
         surface = max((droite - gauche) * (haut - bas), 1.0)
-        lettres = sum(c.isalnum() for c in textpage.get_text_bounded())
+        texte = textpage.get_text_bounded()
+        if surface <= _SURFACE_MAX and sans_lettres(texte):
+            return 0, 1.0, True
+        lettres = sum(c.isalnum() for c in texte)
         nombre = pdfium_c.FPDFPage_CountObjects(page)
         if lettres >= PEU_DE_TEXTE or surface > _SURFACE_MAX or not 0 < nombre <= SEUIL_OBJETS:
             return lettres, 0.0, False

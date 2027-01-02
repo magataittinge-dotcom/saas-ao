@@ -188,6 +188,13 @@ def test_a_mots_egaux_le_premier_chapitre_garde_le_sujet():
      "Moyens humains"),
     ("Les moyens prévus pour la protection des existants", "Moyens prévus pour la protection des existants"),
     ("Décrire la gestion des accès", "Gestion des accès"),
+    # Plérin : deux titres en un ; un tiret dans un titre de longueur ordinaire y reste
+    ("Méthodologie – organisation pour la réalisation des prestations - Phasage à préciser en lien avec les contraintes de la route",
+     "Méthodologie – organisation pour la réalisation des prestations"),
+    ("Moyens humains et matériels affectés à la prestation en phase réalisation pour respect des délais contractuels",
+     "Moyens humains et matériels affectés à la prestation en phase réalisation"),
+    ("Organisation du chantier - Phasage des interventions - Coordination inter-entreprises",
+     "Organisation du chantier - Phasage des interventions - Coordination inter-entreprises"),
 ])
 def test_une_phrase_du_reglement_devient_un_titre(libelle, titre):
     assert pc.titre_court(libelle) == titre
@@ -1129,6 +1136,40 @@ def test_changer_de_plan_garde_les_fiches_et_les_parties_de_l_entreprise():
 def test_fourniture_d_un_document_ne_parle_pas_des_fournisseurs(titre, sujet):
     """Brest : l'organigramme que le cadre demande recevait les fiches des fournisseurs."""
     assert sujets(titre)[0].principale == sujet
+
+
+@pytest.mark.parametrize("titre", ["Recyclage des matériaux lors de la déconstruction du mur", "Le réemploi des matériaux", "Évacuation des matériaux"])
+def test_recycler_des_materiaux_ne_parle_pas_des_fournisseurs(titre):
+    assert "partie_a.fournisseurs" not in {cle for s in sujets(titre) for cle in (s.principale, *s.gardees, *s.jumelles)}
+
+
+# ── Les pièces de l'offre tirées du mémoire ─────────────────────────────────
+
+SANS_QUALITE = ("Le mémoire technique comprendra :\n- la méthodologie de réalisation ;\n- les moyens humains et matériels ;\n"
+                "- le recyclage des matériaux.\nArticle 7. Jugement")
+
+
+def _rangee(plan, cle):
+    """(gardée, titre de son chapitre) de cette partie."""
+    return next((not p["retiree"], p["chapitre"]["titre"]) for p in plan if p["cle"] == cle)
+
+
+def test_la_piece_tiree_du_memoire_garde_sa_partie_au_plan():
+    """Plérin : aucun critère ne note la qualité, mais le SOPAQ est exigé dans son fichier ; sans la partie, il sortait vide."""
+    listes, cle = _listes(SANS_QUALITE), "partie_b.qualite_ouvrages"
+    assert _rangee(pc.proposer([], listes), cle)[0] is False
+    assert _rangee(pc.proposer([], listes, ["SOPAQ", "SOGED"]), cle) == (True, "Méthodologie de réalisation")
+    assert _rangee(pc.proposer([], listes, ["Sous-détail de prix"]), cle)[0] is False
+
+
+def test_une_piece_dont_le_plan_parle_deja_n_y_ajoute_rien():
+    listes = _listes(SANS_QUALITE)
+    assert _gardees(pc.proposer([], listes, ["SOGED"])) == _gardees(pc.proposer([], listes))       # « le recyclage des matériaux » est sa partie
+
+
+def test_un_cadre_impose_ne_recoit_pas_la_partie():
+    listes = _listes(CADRE, cadre=True)
+    assert _gardees(pc.proposer([], listes, ["SOPAQ"])) == _gardees(pc.proposer([], listes))
 
 
 # ── Un cadre par critère ──────────────────────────────────────────────────────────

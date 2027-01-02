@@ -71,7 +71,8 @@ def _ranges(contenu, nom, criteres=None):
 @pytest.mark.parametrize("nom", ["Note environnementale", "Mémoire environnemental", "Notice hygiène et sécurité", "Une note sur la gestion des déchets", "Démarche qualité",
                                  "Moyens humains et matériels affectés au chantier", "Les moyens matériels", "Organigramme du chantier",
                                  "Note d’organisation du chantier", "Organisation du chantier", "Méthodologie d’exécution",
-                                 "SOSED", "Le SOGED", "Schéma d’organisation et de gestion des déchets"])
+                                 "SOSED", "Le SOGED", "Schéma d’organisation et de gestion des déchets",
+                                 "Schéma Organisationnel de Gestion et d'Elimination des Déchets (SOGED)", "SOPAQ", "Le SOPRE", "SOGRED"])
 def test_ce_que_le_memoire_contient(nom):
     assert cles_de(nom)
 
@@ -108,6 +109,17 @@ def test_un_sigle_seul_dit_ce_qu_il_abrege(nom, dit):
     lue = classer(_exigence(nom))
     assert (lue.canonical_type, lue.label) == ("extrait_memoire", dit)
     assert cles_de(lue.label) == {"partie_b.dechets"}
+
+
+@pytest.mark.parametrize("nom, dit, parties", [
+    ("Schéma Organisationnel du Plan d'Assurance Qualité (SOPAQ)", "Schéma Organisationnel du Plan d'Assurance Qualité (SOPAQ)", {"partie_b.qualite_ouvrages"}),
+    ("SOPAQ", "Schéma organisationnel du plan d’assurance qualité (SOPAQ)", {"partie_b.qualite_ouvrages"}),
+    ("SOPRE", "Schéma organisationnel du plan de respect de l’environnement (SOPRE)", {"partie_c.mesures_environnementales", "partie_b.environnement", "partie_b.dechets"})])
+def test_le_schema_du_plan_qualite_et_celui_de_l_environnement_sortent_du_memoire(nom, dit, parties):
+    """Un département les demande avec l'offre, à côté du mémoire, sans en donner de modèle."""
+    lue = classer(_exigence(nom))
+    assert (lue.group, lue.canonical_type, lue.label) == ("synorix", "extrait_memoire", dit)
+    assert cles_de(lue.label) == parties
 
 
 def test_la_piece_ajoutee_qui_la_remplace():

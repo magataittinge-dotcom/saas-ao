@@ -143,6 +143,25 @@ def test_un_bordereau_rempli_sans_le_nom_de_l_entreprise_n_est_pas_a_relire_pour
     assert "raison sociale" in _depose(tmp_path, [(ENTETE, ("Fouille", "m³", "12,00", "14,40"))], "acte_engagement_template")["motif"]
 
 
+def test_un_bordereau_qui_decrit_ses_prix_sans_tableau(tmp_path):
+    """Plérin : vingt pages de texte, une par prix. C'est le modèle de l'acheteur, complété ; il ne demande le nom de personne."""
+    modele = [f"Prix {n}. Ce prix rémunère au mètre cube la fourniture et la pose de l'ouvrage numéro {n}." for n in range(1, 9)]
+    trame = "\n".join([*modele, "Le responsable qualité sera rattaché à la direction de la qualité"])
+    remplis = [*modele, "Le responsable qualité sera rattaché à la direction de la qualité", "Le mètre cube : 120,00 € HT"]
+
+    def motif(blocs, trame):
+        chemin = tmp_path / "bpu.docx"
+        chemin.write_bytes(_en_docx(blocs))
+        rendu = formulaires_remplis.controler(chemin, "bpu_template", raison_sociale="Maçonnerie Exemple", siret=None, trame=trame)
+        assert rendu["tableau"]["notes"][0].endswith("la forme n'est pas vérifiée")
+        return rendu.get("motif")
+
+    assert motif(remplis, trame) is None
+    assert "encore le modèle de l’acheteur" in motif(remplis[:-1], trame)
+    assert "raison sociale" in motif(["Une lettre qui n'a rien à voir avec le bordereau, signée par la direction de la société."], trame)
+    assert "raison sociale" in motif(remplis, "")
+
+
 def test_une_lecture_interrompue_se_dit_et_ne_se_refait_pas_dans_l_api(controle, monkeypatch):
     def echoue(_chemin):
         raise TravailPdfiumEchoue("delai", "trop long")
