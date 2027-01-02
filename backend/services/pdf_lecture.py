@@ -117,9 +117,15 @@ class PdfIllisible(Exception):
 _CESURES = ("\x02", "￾")
 
 # Lettres liées d'un PDF fait avec Word dont la table des caractères est fausse : « prestaƟons », « oƯre », « ceƩe ».
-# Aucun mot français n'emploie ces lettres ; un nom étranger ne les porte pas collées à une minuscule.
+# Aucun mot français n'emploie ces lettres ; un nom étranger ne les porte pas collées à une minuscule. Certains lecteurs rangent la même lettre
+# seize plans plus haut, et un copier-coller la porte jusque dans un classeur (« sec\U0010019fon 25 mm² »).
 LETTRES_LIEES = {"Ɵ": "ti", "Ʃ": "tt", "ƫ": "tti", "Ư": "ff", "Ō": "ft", "Ň": "fl"}
+LETTRES_LIEES |= {chr(0x100000 + ord(lettre)): liees for lettre, liees in LETTRES_LIEES.items()}
 _LIEE = re.compile("(?<=[a-zà-öø-ÿœ])[{0}]|[{0}](?=[a-zà-öø-ÿœ])".format("".join(LETTRES_LIEES)))
+
+
+def delier(texte: str) -> str:
+    return _LIEE.sub(lambda m: LETTRES_LIEES[m.group()], texte)
 
 
 def normaliser_texte_pdfium(texte: str) -> str:
@@ -139,7 +145,7 @@ def normaliser_texte_pdfium(texte: str) -> str:
     for cesure in _CESURES:
         if cesure in t:
             t = t.replace(cesure + "\n", "-\n").replace(cesure, "-\n")
-    t = _LIEE.sub(lambda m: LETTRES_LIEES[m.group()], t)
+    t = delier(t)
     if not t.endswith("\n"):
         t += "\n"
     return t

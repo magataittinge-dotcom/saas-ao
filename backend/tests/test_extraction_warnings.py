@@ -195,10 +195,11 @@ def test_xlsx_renomme_en_xls_lu_par_le_chemin(tmp_path):
     from services.document_processor import DocumentProcessor
     classeur = openpyxl.Workbook()
     classeur.active.append(["Lot 01", "Démolition Gros œuvre"])
+    classeur.active.append(["2.1", "Câble cuivre isolé, sec\U0010019fon 25 mm²"])       # recopié d'un PDF mal codé
     chemin = tmp_path / "DPGF.xls"
     classeur.save(chemin)
     text, _pages, warning = DocumentProcessor().extract_ex(chemin, "DPGF.xls")
-    assert "Démolition Gros œuvre" in text and warning is None
+    assert "Démolition Gros œuvre" in text and "section 25 mm²" in text and warning is None
 
 
 # ─── Intégration : le warning survit à la phase différée et remonte à l'UI ───

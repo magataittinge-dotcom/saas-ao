@@ -9,7 +9,7 @@ from typing import Iterator, List, Optional, Tuple, Union
 from services import cases_dessinees
 from services.journaux import motif
 from services.mots_coupes import recoller
-from services.pdf_lecture import ERREUR_MOT_DE_PASSE, PdfIllisible, lire_document
+from services.pdf_lecture import ERREUR_MOT_DE_PASSE, PdfIllisible, delier, lire_document
 
 from services.garde_archives import controler_archive_office, controler_tableur
 from services.lecture_doc import texte_doc
@@ -274,7 +274,7 @@ class DocumentProcessor:
             sans_valeur = compter_formules_sans_valeur(fichier)
         finally:
             fichier.close()
-        return "\n".join(lines), (avertissement_formules(sans_valeur) if sans_valeur else None)
+        return delier("\n".join(lines)), (avertissement_formules(sans_valeur) if sans_valeur else None)
 
 
 def _texte_cellule_xls(cellule) -> str:

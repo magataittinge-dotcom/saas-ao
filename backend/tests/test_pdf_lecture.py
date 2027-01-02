@@ -47,6 +47,7 @@ def test_normalisation_vers_la_forme_pymupdf(brut, attendu):
 @pytest.mark.parametrize("brut, attendu", [
     ("Les prestaƟons, l’entreƟen et ceƩe oƯre", "Les prestations, l’entretien et cette offre\n"),
     ("Ɵtre du marché, chiƯrage, insuƯisants, soŌware, aƫré, réŇexion", "titre du marché, chiffrage, insuffisants, software, attiré, réflexion\n"),
+    ("sec\U0010019fon, informa\U0010019fque, o\U001001afre", "section, informatique, offre\n"),
     ("Ʃ = 12 m², ƟƟ, Ō 40, ZONE ƟA", "Ʃ = 12 m², ƟƟ, Ō 40, ZONE ƟA\n"),
 ])
 def test_lettres_liees_mal_codees_par_word(brut, attendu):
