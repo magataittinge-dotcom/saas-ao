@@ -747,7 +747,8 @@ def _reponses_annoncees(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
 def _libelles_a_repondre(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
     """« ENTRETIEN », « Organisation, planning : », « Cliquez ou appuyez ici pour entrer du texte. », « Moyens humains : » et son invite : le titre
     en capitales fait le chapitre, chaque libellé au-dessus d'un champ vide en est une rubrique. Le titre d'au-dessus (« VALEUR TECHNIQUE ») n'est que
-    le critère ; ce qui précède le premier, le mode d'emploi du cadre. Vide si un champ n'a ni libellé ni titre."""
+    le critère ; ce qui précède le premier, le mode d'emploi du cadre. « Organisation, planning | - Nature des tâches… », dans le tableau des
+    résultats attendus, va à la rubrique de ce nom. Vide si un champ n'a ni libellé ni titre."""
     def titre(ligne: Ligne) -> bool:
         brut = ligne.brut.strip()
         return len(brut) <= INTITULE_MAX and en_capitales(brut) and not brut.endswith(":") and not t.revient(ligne)
@@ -759,13 +760,20 @@ def _libelles_a_repondre(t: Texte, lignes: Iterable[Ligne]) -> list[Rubrique]:
         dessus = ecrites[avant + 1:place]
         if (n := next((n for n in range(len(dessus) - 1, -1, -1) if titre(dessus[n])), None)) is not None:
             tete, dessus = dessus[n], dessus[n + 1:]
-            consignes = [x.brut.strip() for x in dessus[:-1] if not t.revient(x)]
-            sortie.append(Rubrique(0, "", tete.brut.strip(), tete.debut, tete.fin, tete.fin, consignes, case=not dessus))
+            lues = [x.brut.strip().split("\t") for x in dessus[:-1] if not t.revient(x)]
+            consignes = ["\t".join(cases[_cle(cases[0]).endswith(_cle(tete.brut)):]) for cases in lues]           # « 3- Entretien », la case du critère
+            sortie.append(Rubrique(0, "", tete.brut.strip(), tete.debut, tete.fin, tete.fin, [*filter(None, consignes)], case=not dessus))
         elif not dessus or not sortie:
             return []
         if dessus:
             libelle_ = dessus[-1]
-            sortie.append(Rubrique(1, "", libelle_.brut.strip(), libelle_.debut, ecrites[place].fin, libelle_.fin, case=True))
+            chapitre = next(r for r in reversed(sortie) if r.niveau == 0)
+            siennes = [x for x in chapitre.texte if "\t" in x and _cle(x.split("\t")[0]) == _cle(libelle_.brut)]
+            chapitre.texte = [x for x in chapitre.texte if x not in siennes]
+            sortie.append(Rubrique(1, "", libelle_.brut.strip(), libelle_.debut, ecrites[place].fin, libelle_.fin,
+                                   [x.split("\t", 1)[1] for x in siennes], case=True))
+    for r in sortie:
+        r.texte = [x.replace("\t", " : ") for x in r.texte]
     return sortie if sum(r.niveau == 0 for r in sortie) > 1 else []
 
 

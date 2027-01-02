@@ -19,6 +19,7 @@ from services.lecture_ods import texte_cellule
 from services.lecture_xls import feuilles_xls, ouvrir_xls
 from services.lecture_xlsx import ouvrir_xlsx
 from services.numeros_word import Numeros
+from services.tableau_en_image import Images
 from services.ole2 import SIGNATURE as SIGNATURE_OLE2
 from services.tableur_formules import avertissement_formules, compter_formules_sans_valeur
 
@@ -407,7 +408,9 @@ def corps_docx(source) -> Iterator[tuple]:
         # pas lire davantage, il rend le flux illisible.
         with archive.open(info) as flux:
             numeros = Numeros.lire(archive, principale, _parseur())
+            images = Images(archive, principale, _parseur())
             for bloc in _blocs_du_corps(flux):
+                images.en_tableaux(bloc)
                 yield bloc, numeros
 
 
