@@ -346,7 +346,8 @@ def test_un_additif_depose_avec_le_dossier_le_corrige(client, dossier):
 
 def test_une_reponse_de_l_acheteur_ne_se_compte_pas_deux_fois(client, dossier, monkeypatch):
     """Les deux passes lisent ses réponses, et chacune les dit à sa façon. La date de remise qu'il recopie avec l'année d'avant n'engage personne."""
-    reponses = "RÉPONSES AUX QUESTIONS\nDate limite de remise des offres : 12/03/2026 à 12h00\n1 Réponse : Chiffrage à l'unité.\n2 Réponse : en inox."
+    reponses = ("RÉPONSES AUX QUESTIONS\nDate limite de remise des offres : 12/03/2026 à 12h00\n1 Réponse : Chiffrage à l'unité.\n2 Réponse : Le piège est en inox, avec sa grille.\n"
+                "3 Réponse : 4 points de fixation par garde-corps.\n4 Réponse : 6 points de fixation par garde-corps.")
     dites = {1: ["Chiffrer l'article 17MA0605 (piège à eau) à l'unité.", "Prévoir 4 points de fixation par garde-corps."],
              2: ["Chiffrer le piège à eau (art. 17MA0605) à l'unité.", "Le piège à eau (art. 17MA0605) est en inox, avec sa grille.",
                  "Respecter la date limite de remise des offres : 12/03/2026 à 12h00.", "Prévoir 6 points de fixation par garde-corps."]}
@@ -355,8 +356,12 @@ def test_une_reponse_de_l_acheteur_ne_se_compte_pas_deux_fois(client, dossier, m
         def _sync_call(self, texte, systeme, passe="", *_a, **_k):
             if "RÉPONSES AUX QUESTIONS" not in texte:
                 return super()._sync_call(texte, systeme, passe)
-            return {"requirements": [{"exigence": e, "source_excerpt": e[:30], "priority": "obligatoire", "category": "technique",
-                                      "source_document": "Réponses.pdf"} for e in dites[1 if passe.startswith("passe1") else 2]], "infos_marche": {}}
+            rang = 1 if passe.startswith("passe1") else 2
+            extraits = ["Chiffrage à l'unité.", "Le piège est en inox, avec sa grille.", "Date limite de remise des offres : 12/03/2026",
+                        f"{2 * rang + 2} points de fixation par garde-corps."]
+            return {"requirements": [{"exigence": e, "source_excerpt": extrait, "priority": "obligatoire", "category": "technique",
+                                      "source_document": ["Questions-réponses", "autre"][rang - 1]}
+                                     for e, extrait in zip(dites[rang], extraits[::3] if rang == 1 else extraits)], "infos_marche": {}}
 
     monkeypatch.setattr(analysis, "DCEAnalyzer", Lecteur)
     _publier(dossier, "Réponses.pdf", reponses)

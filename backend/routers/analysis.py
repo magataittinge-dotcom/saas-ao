@@ -854,8 +854,10 @@ def _run_analysis_job_corps(
         for spec, r2 in results:
             vaut = du_lot(spec["lot_id"], lots_detectes)
             communes = [r for r in commun_reqs if vaut(r.get("exigence"), r.get("source_excerpt"))]
-            reqs2 = _dedup_against(_bien_datees(r2.get("requirements", []), noms_additifs, echeance), communes, noms_additifs)
-            _anchor_requirements_safe(db, project_id, reqs2, spec["lot_id"])
+            reqs2 = _dedup_against(r2.get("requirements", []), communes)
+            _anchor_requirements_safe(db, project_id, reqs2, spec["lot_id"])      # dit la pièce de chacune, que l'IA nomme à sa façon
+            reqs2 = _bien_datees(reqs2, noms_additifs, echeance)
+            reqs2 = [r for r, dite in zip(reqs2, deja_dites(reqs2, communes, noms_additifs)) if not dite]
             rangees = _persist_scope(db, project_id, reqs2, spec["lot_id"], completer=spec["lot_id"] in en_place)
             delivered_lots.add(spec["lot_id"])
             all_requirements.extend(en_place.get(spec["lot_id"], []) + rangees)
@@ -886,14 +888,13 @@ def _bien_datees(exigences: list, additifs: set[str], echeance: dict | None) -> 
     return [e for e in exigences if e.get("source_document") not in additifs or not mal_datee(e.get("exigence") or "", jour)]
 
 
-def _dedup_against(new_reqs: list, existing: list, additifs: frozenset | set = frozenset()) -> list:
+def _dedup_against(new_reqs: list, existing: list) -> list:
     """Écarte les exigences déjà présentes dans le tronc commun : le même texte, en entier (deux exigences qui commencent pareil n'en font
     pas une : « … avec garantie minimale de 8 M€… », puis « … de 2 M€… »), ou le même passage dit autrement : les deux passes lisent un
     additif, et l'IA n'y met pas deux fois les mêmes mots."""
     seen = {forme(r.get("exigence")) for r in existing}
     nouvelles = [r for r in new_reqs if forme(r.get("exigence")) not in seen]
-    nouvelles = [r for r, connue in zip(nouvelles, rapprocher(nouvelles, existing)) if connue is None]
-    return [r for r, dite in zip(nouvelles, deja_dites(nouvelles, existing, additifs)) if not dite]
+    return [r for r, connue in zip(nouvelles, rapprocher(nouvelles, existing)) if connue is None]
 
 
 def _anchor_requirements_safe(db: Session, project_id: str, requirements: list,
