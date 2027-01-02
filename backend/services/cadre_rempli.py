@@ -210,6 +210,7 @@ def _ouvrir(cadre: bytes):
 def ouvrir_le_cadre(cadre: bytes):
     """Un cadre de mémoire : ses encadrés de paragraphes y sont des cases où répondre, une par question."""
     cible = _ouvrir(cadre)
+    _toutes_les_lignes(cible)                                # un cadre démesuré se refuse avant qu'on y cherche des encadrés
     en_cases(cible.element.body, lambda el: _page_en_twips(cible, el))
     for tableau in [el for el in _corps(cible.element.body) if el.tag == _TBL]:
         en_rangees(tableau, lambda p: _vierge(p) and not _porte(p))
