@@ -228,6 +228,17 @@ def codes_non_ecrits(codes: set[str], texte: str) -> set[str]:
     return {c for c in codes if c.lower().replace(" ", "") not in t}
 
 
+_INTITULE = re.compile(r"(?i:(?:certificats?|qualifications?|certifications?|attestations?|labels?)\s+(?:de\s+(?:la\s+)?qualifications?\s+)?(?:professionnel\w*\s+)?)"
+                       r"[:«\"“\s]*([A-ZÀ-Ý].{6,80}?)[\s»\"”(,]*(?i:\bou\s.{0,30}?[ée]quivalent.*)?$")
+
+
+def intitule_du_certificat(nom: Optional[str]) -> Optional[str]:
+    """« Certificat de qualification « Aménagements paysagers - confirmé » ou équivalent » → « Aménagements paysagers - confirmé » : celui que le
+    règlement nomme sans citer d'organisme. None pour « Certificats de qualification professionnelle » ou « Qualibat 2112 »."""
+    lu = None if habilitations_citees(nom or "") else _INTITULE.match((nom or "").strip())
+    return lu[1] if lu else None
+
+
 def nom_du_certificat(nom: str, codes: Iterable[str]) -> str:
     """« Qualibat 1312 », « Qualibat 5212/5431 » : le code dit laquelle des centaines de qualifications est demandée."""
     codes = sorted(codes)

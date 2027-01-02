@@ -737,3 +737,35 @@ def test_la_migration_0052_ajoute_puis_retire_les_colonnes(moteur):  # noqa: F81
     assert set(du_modele) - set(colonnes()) == {("compliance_items", "piece"), ("checklist_items", "quand"), ("checklist_items", "condition")}
     jouer(m.upgrade), jouer(m.upgrade)
     assert colonnes() == du_modele
+
+
+def test_un_certificat_nomme_par_son_intitule_a_sa_ligne():
+    """Deux certificats de paysagiste et un Qualibat tenaient sur une ligne, que la Qualibat du coffre-fort suffisait à remplir."""
+    def ligne(nom, **quoi):
+        return _demande(f"Fournir : {nom}", _piece("qualification", nom, **quoi))
+    creation, entretien, qualibat = ("Certificat Aménagements paysagers - confirmé ou équivalent", "Certificat « Entretien d'espaces verts confirmé »", "Qualibat 4411")
+    assert _lignes(*map(ligne, (creation, entretien, qualibat))) == [
+        ("autre", creation, "depot", None), ("autre", entretien, "depot", None), ("qualibat_rge", qualibat, "depot", None)]
+    assert _lignes(ligne("Certificats de qualification professionnelle"), ligne("Certificats FNTP 5121"))[0][0] == "qualibat_rge"
+    exigee = ligne("Certificat Aménagements paysagers", si="au_choix")                # la preuve est exigée, son nom au choix
+    assert _lignes(SimpleNamespace(**vars(exigee), priority="obligatoire")) == [("autre", "Certificat Aménagements paysagers, ou équivalent", "depot", None)]
+
+
+@pytest.mark.parametrize("phrase, extrait, condition", [
+    ("Dans le cas où il s'agit de terres stockées avant le marché, un rapport détaillé doit faire partie de la proposition.", "un rapport détaillé doit faire partie", "autre"),
+    ("Si des terres sont apportées, le candidat joint un rapport détaillé à son offre.", "le candidat joint un rapport détaillé", "autre"),
+    ("Le candidat joint un rapport détaillé à son offre, si possible illustré.", "un rapport détaillé à son offre", None),
+    ("Dans le cas où l'entreprise le souhaite. Un rapport détaillé est joint à son offre, avec ses photos.", "Un rapport détaillé est joint", None),
+])
+def test_la_condition_qui_ouvre_la_phrase_vaut_pour_la_piece(db_session, test_org, phrase, extrait, condition):
+    """L'extrait de l'analyse commençait après « Dans le cas où » : une pièce demandée à quelques-uns manquait au dossier de tous."""
+    db_session.add(Project(id="p-cond", organization_id=test_org.id, name="AO"))
+    db_session.add(ProjectDocument(id="cctp-cond", project_id="p-cond", file_name="CCTP.pdf", file_url="/uploads/projects/p-cond/CCTP.pdf", type="cctp",
+                                   extracted_text=f"4.2 - Terres\nLes terres sont analysées.\n{phrase}\n4.3 - Semis\nLe semis se fait au printemps."))
+    db_session.add(ComplianceItem(project_id="p-cond", exigence_text="Joindre un rapport détaillé sur les terres", category="offre", priority="obligatoire",
+                                  status="non_couvert", lot="_commun", source_document="CCTP.pdf", source_page=1, source_excerpt=extrait,
+                                  piece=_piece("autre", "Rapport détaillé sur les terres")))
+    db_session.commit()
+    generate_checklist_from_db(db_session, "p-cond", test_org.id)
+    [ligne] = [l for l in db_session.query(ChecklistItem).filter_by(project_id="p-cond") if "Rapport" in l.details]
+    assert (ligne.condition, lire_obligation(ligne)) == (condition, "si_concerne" if condition else "obligatoire")

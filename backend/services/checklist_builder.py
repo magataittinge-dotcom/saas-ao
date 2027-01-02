@@ -57,10 +57,10 @@ from services.journaux import motif
 from services.lots_cites import en_tete
 from services.notes_remises import EXTRAIT
 from services.page_annexe import attestation_de_visite
-from services.pieces_demandees import AUTRE_CONDITION, OU_DEVIS
+from services.pieces_demandees import AUTRE_CONDITION, DEPOT, OU_DEVIS
 from services.pieces_par_lot import PROPRE_AU_MARCHE, TRAMES, VISITE, avec_l_attestation_de_visite, avec_les_cadres, decliner
 from services.pieces_recues import pieces_recues
-from services.signature_demandee import peut_se_signer, suite_signee
+from services.signature_demandee import normaliser, peut_se_signer, suite_signee
 from services.texte_libre import abreger
 from services.vault_classifier import remplacees
 from services.version_de_piece import recentes_d_abord
@@ -312,8 +312,14 @@ def _situer(item: ChecklistItem, line, lecteurs: dict, citation: Optional[dict] 
         lecteur.signature_d_ensemble(line.source_excerpt, citation) or not _demande(item)[0] and lecteur.signature_du_pli(item.document_type_required))
     if voulue:
         item.source_in_rc = f"{item.source_in_rc} (« {abreger(voulue.rstrip(' .:'), _DEMANDE_MAX)} », signature : oui)"
+    if item.condition is None and item.quand == DEPOT and _SOUS_CONDITION.match(normaliser(item.source_in_rc)):
+        item.condition = AUTRE_CONDITION
     if item.document_type_required == CAHIER:
         item.status = statut_sans_depot(item)
+
+
+# « Dans le cas où il s'agit de matériaux stockés avant le marché, un rapport détaillé… » : la condition ouvre la phrase, l'extrait l'avait laissée.
+_SOUS_CONDITION = re.compile(r"\W*(?:dans (?:le cas|l.hypothese) (?:ou\b|d)|au cas ou\b|en cas d|en presence d|s.il\b|si\b|lorsqu)[^.;]{3,250}?,")
 
 
 def _demande(item: ChecklistItem) -> tuple:

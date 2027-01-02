@@ -22,7 +22,7 @@ from datetime import date
 from typing import List, Optional
 
 from services.accords import mot
-from services.equipe_dossier import CERTIFICATS_A_CODES, SS3, SS4, codes_non_ecrits, habilitations_citees, nom_du_certificat
+from services.equipe_dossier import CERTIFICATS_A_CODES, SS3, SS4, codes_non_ecrits, habilitations_citees, intitule_du_certificat, nom_du_certificat
 from services.heure_paris import aujourdhui
 from services.mots_cles import motif
 from services.pieces_demandees import AU_CHOIX, CAPACITES_TIERS, GROUPEMENT, SOUS_TRAITANCE
@@ -56,8 +56,6 @@ _AMIANTE = ("amiante_ss3", "amiante_ss4")
 # Les autres que nomme une pièce demandée : « Qualification OPQIBI 1901 », « Certificat Qualipaysage ». « Certificats de qualification
 # professionnelle » n'en nomme aucune.
 _NOM_PROPRE = re.compile(r"\b(?!BTP\b|DCE\b|CCTP\b|CCAP\b|DC\d)[A-Z][A-Z0-9]{2,}\b|\bQuali(?!fi|t|dad)\w{3,}|\bQualit['’]\w+")
-_INTITULE = re.compile(r"(?i:(?:certificats?|qualifications?|certifications?|attestations?|labels?)\s+(?:de\s+(?:la\s+)?qualifications?\s+)?(?:professionnel\w*\s+)?)"
-                       r"[:«\"“\s]*([A-ZÀ-Ý].{6,80}?)[\s»\"”(,]*(?i:\bou\s.{0,30}?[ée]quivalent.*)?$")
 _GRANDS_MOTS = re.compile(r"[a-z]{4,}")
 
 _CA_REQ_RE = re.compile(r"\bchiffres?\s+d\W{0,2}affaires")
@@ -185,8 +183,8 @@ def _eval_qualifications(compliance_items, vault_docs, declares: Optional[dict] 
         if not quals and piece.get("type") == "qualification" and (propres := _NOM_PROPRE.findall(nom)):
             quals, a_lire[nom] = [nom], list(map(_norm, propres))
         # « Certificat Aménagements paysagers - confirmé ou équivalent » : ni sigle ni marque, mais un intitulé
-        if not quals and piece.get("type") == "qualification" and (lu := _INTITULE.match(nom)) and (mots := _GRANDS_MOTS.findall(_norm(lu[1]))):
-            quals, a_lire[lu[1]] = [lu[1]], mots
+        if not quals and piece.get("type") == "qualification" and (lu := intitule_du_certificat(nom)):
+            quals, a_lire[lu] = [lu], _GRANDS_MOTS.findall(_norm(lu))
         if not quals and piece.get("type") == "qualification":
             sans_nom = sans_nom or req
         for qual in quals:

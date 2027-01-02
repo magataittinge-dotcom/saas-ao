@@ -291,8 +291,8 @@ def test_un_certificat_sans_marque_est_nomme_par_son_intitule():
     """Le règlement demandait deux certificats de paysagiste et un Qualibat : l'écran ne parlait que du Qualibat."""
     dit = _comp(_build(reqs=[*PAYSAGES, QUALIBAT_REQ], vault=[_VaultDoc("qualibat", "valid")]), "qualifications")
     assert "Aménagements paysagers - confirmé, Entretien d'aménagements paysagers confirmé. Pas encore dans votre coffre-fort." in dit["explication"]
-    ferme = _comp(_build(reqs=[_certificat("Certification Travail en hauteur", "Le candidat produit sa certification.")], vault=[_VaultDoc("urssaf")]), "qualifications")
-    assert ferme["statut"] == "ko" and ferme["explication"] == "Qualification exigée, pas encore dans votre coffre-fort : Travail en hauteur."
+    ferme = _comp(_build(reqs=[_certificat("Certification Soudage sur site","Le candidat produit sa certification.")], vault=[_VaultDoc("urssaf")]), "qualifications")
+    assert ferme["statut"] == "ko" and ferme["explication"] == "Qualification exigée, pas encore dans votre coffre-fort : Soudage sur site."
 
 
 def test_le_certificat_d_entretien_n_est_pas_celui_de_creation():
