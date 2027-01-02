@@ -43,7 +43,7 @@ import { poidsHorsPrix, type RattachementCriteres } from '@/lib/memoireCriteres'
 import { pourcent } from '@/lib/utils'
 import type { CriticalFieldsPayload } from '@/components/project/CriticalBanner'
 import { avertirAvantRedaction } from '@/lib/usageIA'
-import { parCommandes, planningDemande } from '@/lib/formeMarche'
+import { delaisNotes, parCommandes, planningDemande } from '@/lib/formeMarche'
 
 export { DocumentView }
 
@@ -471,6 +471,7 @@ export default function StepMemoire({ project }: Props) {
               projectId={project.id}
               delaiDuDossier={champsCritiques?.fields.delai_execution?.value}
               parCommandes={parCommandes(champsCritiques?.fields.forme_marche)}
+              delaisNotes={delaisNotes(criteres)}
               planningDemande={piecesIllisibles || planningDemande(pieces, criteres)}
               visite={champsCritiques?.fields.visite_site?.value}
               variables={variables}

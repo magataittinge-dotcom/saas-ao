@@ -36,6 +36,8 @@ interface Props {
   delaiDuDossier?: string | null
   /** Un accord-cadre à bons de commande : le délai est celui d'une commande, facultatif, et il n'y a pas de planning d'ensemble. */
   parCommandes?: boolean
+  /** Les délais de commande que le règlement note, dans ses mots ; vide : aucun. */
+  delaisNotes?: string
   /** Le dossier demande ou note un planning : ses phases se donnent, même pour un accord-cadre. */
   planningDemande?: boolean
   /** Ce que le dossier dit de la visite du site : demandée ou possible, sa date se donne avec l'essentiel ; sinon, dans les options. */
@@ -64,7 +66,7 @@ export function LigneProfil({ donnees }: { donnees: DonneesEntreprise | null }) 
  * est dans le repli est facultatif (le titre du repli le dit une fois).
  */
 export default function FormulaireMemoire({
-  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer, onVoirSource, delaiDuDossier, parCommandes = false,
+  projectId, variables, onVariables, onPreflight, hasMemoire, enCours, attente = null, erreur, echec = false, onGenerer, onVoirSource, delaiDuDossier, parCommandes = false, delaisNotes = '',
   planningDemande = false, visite,
 }: Props) {
   // R23 — un seul compte : les informations indispensables de Mon entreprise (identité, moyens, certifications).
@@ -74,6 +76,7 @@ export default function FormulaireMemoire({
     onVariables({ ...variables, [cle]: e.target.value })
   const [visiteFausse, setVisiteFausse] = useState(false)      // une date mal écrite : le mémoire partirait sans la visite
   const manque = !variables.nb_ouvriers || (!parCommandes && !variables.delai)
+  const notes = parCommandes && delaisNotes && `Le règlement note\u00a0: ${delaisNotes}. Ce que vous ne dites pas ici reste à compléter dans le mémoire.`
   const ouvriers = variables.nb_ouvriers === '' ? null : Number(variables.nb_ouvriers)
   const visitePrevue = visite?.statut === 'obligatoire' || visite?.statut === 'facultative'
   const champVisite = (
@@ -96,8 +99,8 @@ export default function FormulaireMemoire({
               onChange={(n) => onVariables({ ...variables, nb_ouvriers: n == null ? '' : String(Math.round(n)) })}
             />
           </GroupeChamp>
-          <GroupeChamp libelle={parCommandes ? 'Délai d’une commande courante (facultatif)' : 'Délai estimé'}
-            aide={delaiDuDossier ? `Dans le dossier\u00a0: ${espacesFr(delaiDuDossier)}` : parCommandes ? 'Exemple\u00a0: travaux commencés 10 jours après la commande' : 'Exemple\u00a0: 3 mois'}>
+          <GroupeChamp libelle={notes ? 'Vos délais (facultatif)' : parCommandes ? 'Délai d’une commande courante (facultatif)' : 'Délai estimé'}
+            aide={notes || (delaiDuDossier ? `Dans le dossier\u00a0: ${espacesFr(delaiDuDossier)}` : parCommandes ? 'Exemple\u00a0: travaux commencés 10 jours après la commande' : 'Exemple\u00a0: 3 mois')}>
             <Champ value={variables.delai} onChange={maj('delai')} />
           </GroupeChamp>
           {visitePrevue && champVisite}

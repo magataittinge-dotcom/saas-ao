@@ -40,6 +40,12 @@ export function planningDemande(pieces: readonly ChecklistItem[] | undefined, cr
     || criteres.some((c) => [c, ...(c.sous_criteres ?? [])].some((s) => /planning|calendrier/i.test(s.nom)))
 }
 
+/** Les délais de commande que le règlement note (« Délai pour la remise du chiffrage »…), dans ses mots : l’entreprise seule peut les donner. */
+export function delaisNotes(criteres: readonly CritereJugement[]): string {
+  const noms = criteres.flatMap((c) => c.sous_criteres ?? []).map((s) => s.nom.trim()).filter((nom) => /^d[ée]lais?\b/i.test(nom))
+  return espacesFr(noms.map((nom) => nom.charAt(0).toLowerCase() + nom.slice(1)).join('\u00a0; '))
+}
+
 const NOMS = { bons_de_commande: 'Accord-cadre à bons de commande', marches_subsequents: 'Accord-cadre à marchés subséquents' }
 
 /** « 1 an, reconductible 3 fois (4 ans au plus) » */

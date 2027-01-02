@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formeMarche, planningDemande, type FormeMarche } from '@/lib/formeMarche'
+import { delaisNotes, formeMarche, planningDemande, type FormeMarche } from '@/lib/formeMarche'
 import { pointsAVerifier } from '@/lib/resumeAO'
 import type { ChecklistItem, CritereJugement } from '@/types'
 
@@ -57,6 +57,13 @@ test('un planning est demandé quand sa pièce est dans la liste, ou quand le r�
   assert.equal(planningDemande(undefined, critere('Valeur technique', 'Fiches techniques', 'Cohérence du planning')), true)
   assert.equal(planningDemande([], critere('Calendrier d’exécution')), true)
   assert.equal(planningDemande(piece('dc1_template'), critere('Délai d’une commande')), false)
+})
+
+test('les délais que le règlement note, dans ses mots, et rien d’autre', () => {
+  const criteres = [{ nom: 'Délais', poids: 15, sous_criteres: [{ nom: 'Délai pour la remise du chiffrage', poids: null }, { nom: 'Délais d’intervention urgente', poids: null }] },
+    { nom: 'Valeur technique', poids: 50, sous_criteres: [{ nom: 'Planning et respect des délais', poids: 10 }] }] as CritereJugement[]
+  assert.equal(delaisNotes(criteres), 'délai pour la remise du chiffrage\u00a0; délais d’intervention urgente')
+  assert.equal(delaisNotes(criteres.slice(1)), '')
 })
 
 test('la forme du marché est dans « À vérifier avant de vous engager », avec son passage', () => {
