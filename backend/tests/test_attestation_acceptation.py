@@ -34,8 +34,8 @@ def _dit(nom, phrase, societe=SOCIETE, pieces=PIECES) -> list[str]:
 def test_toutes_les_pieces_du_dossier_avec_les_mots_de_la_demande():
     lignes = _dit(TOUT, PHRASE)
     assert lignes[0] == "Attestation d’acceptation sans réserve des pièces du DCE"
-    declare = next(l for l in lignes if l.startswith("Je soussigné"))
-    assert "Camille Exemple, agissant en qualité de Gérance au nom de Toits d" in declare and "toutes les pièces" in declare
+    declare = next(l for l in lignes if "atteste" in l)
+    assert "Camille Exemple (Gérance), au nom de Toits d" in declare and "toutes les pièces" in declare
     assert "les accepter sans aucune réserve. Ces pièces sont notamment" in declare
     assert [next(f for _, f in PIECES if f in l) for l in lignes if any(f in l for _, f in PIECES)] == [f for _, f in PIECES]
     assert any("Lot" in l and "n° 1 – Couverture" in l.replace("\u00a0", " ") for l in lignes) and not any("ynorix" in l for l in lignes)
@@ -45,7 +45,7 @@ def test_la_seule_piece_que_la_demande_nomme():
     """« Du CCAP, sans modification » : rien d'autre, et ce que l'entreprise n'a pas donné reste à écrire."""
     lignes = _dit("Attestation d'acceptation du CCAP", "Une attestation d’acceptation du CCAP sans modification, datée, signée et tamponnée.", {"nom": "Toits d'Oust"})
     assert [f for _, f in PIECES if any(f in l for l in lignes)] == ["CCAP v2.pdf"]
-    declare = next(l for l in lignes if l.startswith("Je soussigné"))
+    declare = next(l for l in lignes if "atteste" in l)
     assert "les accepter sans modification" in declare and declare.count("…………") >= 2 and "des pièces suivantes" in declare
 
 

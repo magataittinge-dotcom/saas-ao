@@ -73,12 +73,12 @@ def _entete(marche: Mapping[str, str], lot: str) -> Iterator[md.Paragraphe]:
 
 def _declaration(nom: str, phrase: str, identite: Mapping[str, str], pieces: Collection[tuple[str, str]]) -> Iterator[md.Bloc]:
     reserve = next((" ".join(m[0].lower().split()) for texte in (phrase, nom) if (m := _RESERVE.search(texte))), "")
-    qui = [identite.get("signataire") or _POINTS, identite.get("qualite") or _POINTS]
+    qui = f"{identite.get('signataire') or _POINTS} ({identite.get('qualite') or _POINTS})"
     societe = ", ".join(dit for dit in (identite.get("adresse"), identite.get("siret") and f"SIRET {identite['siret']}") if dit)
     toutes, lignes = _citees(nom, phrase, pieces)
     lesquelles = "des pièces suivantes" if lignes and not toutes else "de toutes les pièces"
     yield md.Paragraphe([
-        md.Segment(f"Je soussigné(e) {qui[0]}, agissant en qualité de {qui[1]} au nom de "), md.Segment(identite.get("nom") or _POINTS, gras=True),
+        md.Segment(f"{qui}, au nom de "), md.Segment(identite.get("nom") or _POINTS, gras=True),
         md.Segment(f"{f', {societe}' if societe else ''}, atteste avoir pris connaissance {lesquelles} du dossier de consultation des entreprises et les accepter"
                    f"{f' {reserve}' if reserve else ''}{'. Ces pièces sont notamment :' if lignes and toutes else ' :' if lignes else '.'}")])
     if lignes:
