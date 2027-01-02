@@ -48,8 +48,8 @@ def controler(chemin: Path, type_: str, *, raison_sociale: str, siret: Optional[
         except Exception as exc:        # délai, mémoire, serveur occupé : jamais relu dans l'API
             logger.warning("Lecture d'un formulaire rempli impossible : %s", cause(exc))
             texte = None
-        releve["motif"] = (controle_formulaire_rempli(texte, raison_sociale=raison_sociale, siret=siret)
-                           or (autre_marche.motif(texte, type_, marche, trame=trame) if marche else None)
+        releve["motif"] = (controle_formulaire_rempli(texte, raison_sociale=raison_sociale, siret=siret, trame=trame, connu=type_ != "autre")
+                           or (autre_marche.motif(texte, type_, marche, trame=trame if type_ == montant_offre.ACTE else "") if marche else None)
                            or motif_encore_a_remplir(*formulaires_preremplis.ce_qui_reste(chemin, type_, modele)))
         if type_ == montant_offre.ACTE:
             releve["montants"] = montant_offre.lire(texte, trame)

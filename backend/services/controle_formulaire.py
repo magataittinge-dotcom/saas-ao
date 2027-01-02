@@ -35,6 +35,13 @@ MOTIF_AUTRE_NOM = ("Synorix n’a trouvé ni votre raison sociale ni votre SIRET
                    "relisez-le avant le dépôt.")
 
 
+MOTIF_VIERGE = "Ce fichier est encore le modèle de l’acheteur, rien n’y est écrit : remplissez-le, puis déposez-le de nouveau."
+
+# Ce qui montre, dans le modèle vierge, une place où l'entreprise se nomme. Un questionnaire n'en a parfois aucune.
+_OU_SE_NOMMER = re.compile(
+    r"\b(?:raison sociale|denomination|siret|siren|nom commercial|noms? (?:et prenoms? )?(?:du|de l|de la|des) \w+|soussignee?s?|cachet|signature|signataire"
+    r"|represente\w*)\b|\b(?:candidat|entreprise|societe|soumissionnaire|titulaire|nom)s?\s*[:.…_]")
+
 _AVANCE = {AUCUNE: "Aucune case n’est cochée pour l’avance", TOUTES: "Toutes les cases sont cochées pour l’avance"}
 
 
@@ -80,9 +87,12 @@ def contient_siret(texte: str, siret: Optional[str]) -> bool:
     return re.search(rf"(?<!\d){chiffres}(?!\d)", _chiffres_colles(texte)) is not None
 
 
-def controle_formulaire_rempli(texte: Optional[str], *, raison_sociale: str, siret: Optional[str]) -> Optional[str]:
+def controle_formulaire_rempli(texte: Optional[str], *, raison_sociale: str, siret: Optional[str], trame: str = "",
+                               connu: bool = True) -> Optional[str]:
     """``None`` si le formulaire porte la raison sociale ou le SIRET de l'entreprise ; sinon le motif « À relire »
-    à afficher (une phrase, sans « manquant », « incomplet » ni « absent »). ``texte`` à None : sa lecture a échoué."""
+    à afficher (une phrase, sans « manquant », « incomplet » ni « absent »). ``texte`` à None : sa lecture a échoué.
+    ``trame`` : le texte du modèle vierge. Le même, rien n'y est écrit ; et s'il n'a pas de place pour le nom, ce nom n'y est pas
+    attendu, sauf dans un formulaire ``connu`` (DC1, DC2, acte d'engagement), dont les cases sont parfois des images."""
     if texte is None:
         return MOTIF_NON_LU
     if len(re.sub(r"\s", "", texte or "")) < _TEXTE_MINIMAL:
@@ -93,4 +103,9 @@ def controle_formulaire_rempli(texte: Optional[str], *, raison_sociale: str, sir
         return MOTIF_PROFIL
     if contient_raison_sociale(texte, raison_sociale) or contient_siret(texte, siret):
         return None
+    if len(re.sub(r"\s", "", trame)) >= _TEXTE_MINIMAL:
+        if _forme(texte) == _forme(trame):
+            return MOTIF_VIERGE
+        if not connu and not _OU_SE_NOMMER.search(sans_accents(trame).lower()):
+            return None
     return MOTIF_AUTRE_NOM
