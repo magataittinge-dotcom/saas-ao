@@ -108,6 +108,31 @@ def _nombres(exigence: tuple) -> frozenset:
     return frozenset(re.findall(r"\d+", re.sub(r"(?<=\d)\s(?=\d{3}(?!\d))", "", " | ".join(t or "" for t in exigence))))
 
 
+_ARTICLE = re.compile(r"\b(?=[0-9]*[A-Z])[A-Z0-9]{2,}\d{3,}\b")     # « 17MA0605 » : l'article du bordereau
+
+
+def deja_dites(relevees: list[dict], connues: list[dict], pieces: set[str]) -> list[bool]:
+    """Une réponse de l'acheteur, lue par les deux passes, se relève deux fois en d'autres mots : « Chiffrer l'article 17MA0605 (piège à eau) à
+    l'unité », « Chiffrer le piège à eau (art. 17MA0605) à l'unité ». Dite : même pièce parmi `pieces`, la moitié de ses mots, et le même article
+    ou les mêmes nombres. Celle qui demande une pièce à remettre que l'autre ne demande pas reste."""
+    def lue(exigence: dict) -> tuple:
+        texte = exigence.get("exigence") or ""
+        return ({mot for mot in forme(texte).split() if len(mot) >= 4 and not mot.isdigit()}, _nombres((texte,)), set(_ARTICLE.findall(texte)))
+
+    libres = [(c.get("source_document"), c.get("piece"), *lue(c)) for c in connues if c.get("source_document") in pieces]
+    dites = []
+    for exigence in relevees:
+        mots, nombres, articles = lue(exigence)
+        rang = next((i for i, (piece, demandee, autres, leurs_nombres, leurs_articles) in enumerate(libres)
+                     if piece == exigence.get("source_document") and (not exigence.get("piece") or demandee)
+                     and 2 * len(mots & autres) >= max(len(mots), len(autres), 1)
+                     and (articles & leurs_articles or nombres == leurs_nombres)), None)
+        dites.append(rang is not None)
+        if rang is not None:
+            del libres[rang]
+    return dites
+
+
 def rapprocher(relevees: list[dict], connues: list) -> list:
     """Pour chaque exigence que l'analyse vient de relever, celle déjà connue qui dit la même chose, sinon None : même texte, ou
     même passage du dossier s'il ne porte qu'une exigence de part et d'autre. Un nombre qui change (date, montant, durée) fait une

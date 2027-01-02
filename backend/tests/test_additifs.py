@@ -344,6 +344,28 @@ def test_un_additif_depose_avec_le_dossier_le_corrige(client, dossier):
     assert champ["source"]["document"] == "Additif n°1.pdf" and "19/03/2027 à 11h30" in champ["source"]["excerpt"]
 
 
+def test_une_reponse_de_l_acheteur_ne_se_compte_pas_deux_fois(client, dossier, monkeypatch):
+    """Les deux passes lisent ses réponses, et chacune les dit à sa façon. La date de remise qu'il recopie avec l'année d'avant n'engage personne."""
+    reponses = "RÉPONSES AUX QUESTIONS\nDate limite de remise des offres : 12/03/2026 à 12h00\n1 Réponse : Chiffrage à l'unité.\n2 Réponse : en inox."
+    dites = {1: ["Chiffrer l'article 17MA0605 (piège à eau) à l'unité.", "Prévoir 4 points de fixation par garde-corps."],
+             2: ["Chiffrer le piège à eau (art. 17MA0605) à l'unité.", "Le piège à eau (art. 17MA0605) est en inox, avec sa grille.",
+                 "Respecter la date limite de remise des offres : 12/03/2026 à 12h00.", "Prévoir 6 points de fixation par garde-corps."]}
+
+    class Lecteur(_Lecteur):
+        def _sync_call(self, texte, systeme, passe="", *_a, **_k):
+            if "RÉPONSES AUX QUESTIONS" not in texte:
+                return super()._sync_call(texte, systeme, passe)
+            return {"requirements": [{"exigence": e, "source_excerpt": e[:30], "priority": "obligatoire", "category": "technique",
+                                      "source_document": "Réponses.pdf"} for e in dites[1 if passe.startswith("passe1") else 2]], "infos_marche": {}}
+
+    monkeypatch.setattr(analysis, "DCEAnalyzer", Lecteur)
+    _publier(dossier, "Réponses.pdf", reponses)
+    _analyser(client, "lot1")
+    lues = [e["exigence_text"] for e in client.get(f"/api/projects/{AO}/compliance?lot=lot1").json() if e["source_document"] == "Réponses.pdf"]
+    assert lues == dites[1] + [dites[2][1], dites[2][3]]
+    assert _lire(client)["echeance"]["date"] == "2027-03-12"
+
+
 def test_le_passage_d_un_changement_se_lit_sans_mot_coupe(client, dossier):
     projet = dossier.get(Project, AO)
     texte = ("Le pouvoir adjudicateur informe les candidats d'une modification du calendrier de la présente consultation. La date limite de "
