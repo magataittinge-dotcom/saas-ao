@@ -103,6 +103,7 @@ _SUR_CRITERES = re.compile(r"criteres? (de|d')\s*(jugement|attribution|notation|
 _SUR_VALIDITE = re.compile(r"(duree|delai|periode) de validite|validite des offres|valable \d+")
 _SUR_VARIANTES = re.compile(r"\bvariantes?\b")
 _DUREE = re.compile(r"\b(\d+) (?:jours?|mois)\b")
+_DEUX_CITATIONS = re.compile(r"« [^»]+ », puis « ")
 
 
 def parle_de_prix(*textes: str) -> bool:
@@ -153,7 +154,7 @@ def _sur_fait_connu(texte: str, faits: Optional[dict]) -> bool:
     return bool(
         (faits.get("criteres") and _SUR_CRITERES.search(t))
         or ("validite_offres_jours" in faits and _SUR_VALIDITE.search(t) and len(set(_DUREE.findall(t))) < 2)      # deux durées : un désaccord
-        or ("variantes_autorisees" in faits and _SUR_VARIANTES.search(t))
+        or ("variantes_autorisees" in faits and _SUR_VARIANTES.search(t) and not _DEUX_CITATIONS.search(t))      # refusées ici, permises là
     )
 
 
@@ -263,7 +264,6 @@ def fusionner(*listes: Iterable[dict], maximum: int = MAX_POINTS) -> list[dict]:
 
 _SUR_LOTS = re.compile(r"\ballot(?:i|issement)\w*")
 _SUR_VISITE = re.compile(r"\bvisites?\b")
-_SUR_VARIANTES = re.compile(r"\bvariantes?\b")
 _SUR_REMISE = re.compile(r"\b(?:date|jour|heure)s?\b[^?]{0,60}\b(?:remise|reception|depot) des (?:offres|plis)")
 _VISITE_AU_REGLEMENT = {
     "conseillée": "Le règlement conseille la visite du site",

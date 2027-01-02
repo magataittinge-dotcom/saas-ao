@@ -142,7 +142,9 @@ def test_un_reglement_qui_les_refuse_puis_les_permet():
     dits = ["Variante Sans", "Les variantes sont autorisées, sans obligation de répondre à la solution de base."]
     assert champ == {"contredit": dits} and source["document"] == "RC.pdf" and "variantes sont autorisées" in source["excerpt"]
     assert vp.du_lot({"value": champ, "source": source}, "lot2") == {"value": {"autorisees": None, "sur": [], "contredit": dits}, "source": source}
-    [question] = pe.normaliser(pe.du_texte([_piece(LES_DEUX)]))
+    lus = pe.faits_connus(None, {"variantes_autorisees": False})            # ce que l'analyse a lu ne la fait pas taire
+    [question] = pe.normaliser(pe.du_texte([_piece(LES_DEUX)]), faits=lus)
+    assert not pe.normaliser([{"question": "Les variantes sont-elles autorisées ?", "pourquoi": "", "extrait": "x"}], faits=lus)
     assert "« Variante Sans », puis « Les variantes sont autorisées, sans" in question["question"] and question["question"].endswith("si les variantes sont autorisées ?")
     assert pe.precedes([{"question": "Les variantes sont-elles admises ?", "pourquoi": "", "extrait": "x"}], [question]) == [question]
 
