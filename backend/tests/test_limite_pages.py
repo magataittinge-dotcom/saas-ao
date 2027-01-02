@@ -376,6 +376,24 @@ def test_une_ligne_sous_le_titre_peut_la_dire(dessous, pages):
         assert limite_par_chapitre([{**partie, "sous": [{}]}]) is None      # une rubrique du chapitre, peut-être
 
 
+@pytest.mark.parametrize("case, pages", [
+    ("Note de motivation pour un bâtiment passif (1 A4 maximum) : compétences et moyens", 1), ("Note de motivation (2 pages maximum) : compétences", 2),
+    ("Moyens humains (CV d'une page maximum) : organigramme", None), ("Note de motivation (format A4) : compétences", None),
+    ("Décrire l'équipe, avec une note (1 page maximum) : compétences", None),
+])
+def test_la_note_qui_est_toute_la_reponse_d_une_case_donne_sa_longueur(case, pages):
+    partie = {"id": "a", "libelle": "Passif", "details": case, "sous": [], "case": True, "source": {"type": "cadre", "extrait": "3.1. PASSIF"}}
+    lue = limite_par_chapitre([partie])
+    assert (lue and lue["pages"]) == pages and (not lue or lue["source"]["extrait"] == case.split(" : ")[0])
+    assert limite_par_chapitre([{**partie, "case": False}]) is None         # hors d'un tableau, la note n'est qu'une des choses demandées
+
+
+def test_un_a4_est_une_page():
+    for dit, pages in (("un mémoire technique de 20 A4 maximum", 20), ("un mémoire technique de 20 pages A4 maximum", 20), ("un mémoire technique au format A4", None)):
+        lue = limite_de_pages([{"texte": f"Le candidat remettra {dit}.", "source": {"type": "champ", "document": "RC.pdf"}}])
+        assert (lue and lue["pages"]) == pages, dit
+
+
 def test_les_mots_de_l_analyse_ne_fixent_pas_la_longueur_d_un_chapitre():
     partie = {"id": "a", "libelle": "Moyens", "details": "", "source": {"type": "exigence", "extrait": "Moyens : 2 pages maximum"}}
     assert limite_par_chapitre([partie]) is None and limite_par_chapitre([]) is None

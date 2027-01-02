@@ -772,7 +772,7 @@ def _rangees_notees(t: Texte, lignes: list[Ligne]) -> list[Rubrique]:
         titre = (dite[:coupe.start()] if coupe else dite).strip()
         if len(titre) > MAX_TITRE:
             return []
-        sortie.append(Rubrique(0, numero[1], titre, depart, ligne.debut + len(ligne.brut), depart + len(titre), [dite[coupe.end():].strip()] if coupe else [], case=True))
+        sortie.append(Rubrique(0, numero[1], titre, depart - len(numero[0].lstrip()), ligne.debut + len(ligne.brut), depart + len(titre), [dite[coupe.end():].strip()] if coupe else [], case=True))
     return sortie if len(sortie) >= 2 else []
 
 

@@ -353,8 +353,12 @@ def _racines_de_tete(nom: str) -> frozenset[str]:
 
 def _chapitre_du_critere(nom: str, titres: dict[str, frozenset[str]]) -> str | None:
     """Le chapitre dont le titre redit le sous-critère : au moins deux mots précis, et les deux tiers de ce qu'il annonce avant « : » ou
-    « ( ». Le détail qui suit peut courir sur plusieurs chapitres (« déchets, provenance des matériaux, nuisances »)."""
+    « ( ». Le détail qui suit peut courir sur plusieurs chapitres (« déchets, provenance des matériaux, nuisances »), ou dire lequel de
+    ceux qu'il annonce (« Sécurité : coordination avec le CSPS », chapitres « Sécurité : prévention » et « Sécurité : CSPS »)."""
     racines = _racines_de_tete(nom)
+    precis = [chapitre for chapitre, mots in titres.items() if racines < mots <= _racines_precises(nom)]
+    if racines and len(precis) == 1:
+        return precis[0]
     communs = {chapitre: len(racines & mots) for chapitre, mots in titres.items()}
     proche = max(communs, key=communs.__getitem__, default=None)
     return proche if proche and communs[proche] >= 2 and 3 * communs[proche] >= 2 * len(racines) else None

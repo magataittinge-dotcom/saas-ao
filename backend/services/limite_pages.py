@@ -346,7 +346,7 @@ class _Lue(NamedTuple):
     dit: int                     # où le nombre de pages est écrit en entier
 
 
-_PAGES = re.compile(r"\b(?:pages?|feuilles?|feuillets?)\b")
+_PAGES = re.compile(r"\b(?:pages?|feuilles?|feuillets?)\b|(?:(?<=\d )|(?<=\bun ))a ?4\b")          # « 1 A4 maximum »
 # « - Planning », puis « Ce document est limité à… » à la ligne : une nouvelle phrase.
 _A_LA_LIGNE = re.compile(r"\n\s*(?=(?:Ce|Cet|Cette|Le|La|L['’]|Les|Il|Elle|Un|Une|Pour|Dans|Tout|Chaque|Seules|Au-delà|Celui|Celle|En|Si|Ne|Nombre|"
                          r"Longueur|Volume|Format|Taille|Limite|Limité)\b)")
@@ -594,6 +594,10 @@ def _de_ce_document(partie: dict) -> dict | None:
                     "source": {**partie["source"], "extrait": _extrait(t, lue)[:MAX_EXTRAIT]}}
 
 
+# « 3.1 PASSIF », et dans la même case « Note de motivation (1 A4 maximum) : compétences, moyens » : cette note est toute la réponse
+_TOUTE_LA_REPONSE = re.compile(r"\W*(?:une? )?(?:note|fiche|lettre|document|texte|presentation)\b([^.:;()\n]{0,120})\([^()\n]{0,40}\)(?=\s*:)")
+
+
 def _du_chapitre(partie: dict) -> dict | None:
     """Celle que dit son titre, ou une ligne qui ne dit qu'elle, dessous. Deux lignes, ou des sous-rubriques : on ne sait plus de quoi."""
     source, details = partie["source"], (partie.get("details") or "").split("\n")
@@ -603,6 +607,8 @@ def _du_chapitre(partie: dict) -> dict | None:
     if lue := next(filter(None, (_par_morceau(titre) or _au_bout(titre, libelle)
                                  for titre in (_son_titre(ecrit, libelle) for ecrit in (source.get("extrait") or "", details[0])))), None):
         return {**lue, "source": source}
+    if partie.get("case") and (note := _TOUTE_LA_REPONSE.match(fond(details[0]))) and (lue := _au_bout(ecrite := details[0][:note.end()], details[0][:note.end(1)])):
+        return {**lue, "source": {**source, "extrait": ecrite[:MAX_EXTRAIT]}}
     dessous = [] if partie.get("sous") else [(ligne, lue) for ligne in details[:_LIGNES_DESSOUS] if (lue := _au_bout(ligne))]
     return {**dessous[0][1], "source": {**source, "extrait": dessous[0][0][:MAX_EXTRAIT]}} if len(dessous) == 1 else None
 
